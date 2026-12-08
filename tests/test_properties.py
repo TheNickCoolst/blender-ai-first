@@ -488,6 +488,10 @@ def syntax_rule(code):
         compiles = False
     except ValueError:
         return None
+    if sys.version_info < clientlib.BLENDER_PYTHON:
+        # An older Python here leaves the check to Blender's own (syntax_error says None).
+        return None if said is None else "checked on a Python older than Blender's: {!r}".format(
+            said)
     if compiles != (said is None):
         return "compiles {!r}, syntax_error says {!r}".format(compiles, said)
     if said and not said.startswith(("line ", "your code")):
