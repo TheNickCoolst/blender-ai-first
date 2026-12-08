@@ -124,6 +124,41 @@ def test_budget():
         os.environ["BLENDER_AI_FIRST_RENDER_BUDGET"] = "0"
 
 
+def test_bpy_retry():
+    """Windows on ARM, now and then: "DLL load failed while importing bpy", and a job ended at
+    0 frames. The job runs once more in a process of its own; twice at most, other errors not."""
+    import subprocess
+    import clientlib
+    work = tempfile.mkdtemp(dir=".")
+    # A bpy that does not load in the first process, and loads in the next.
+    with open(os.path.join(work, "bpy.py"), "w", encoding="utf-8") as fh:
+        fh.write("import os\n"
+                 "if int(os.environ.get('AIF_JOB_TRIES', '0')) < int(os.environ['FAILS']):\n"
+                 "    raise ImportError(os.environ['WHY'])\n")
+    script = os.path.join(work, "job.py")
+    with open(script, "w", encoding="utf-8") as fh:
+        fh.write(clientlib.JOB_IMPORT + "print('ran, pid', os.getpid(), 'tries', "
+                 "os.environ.get('AIF_JOB_TRIES', '0'))\n")
+
+    def run(fails, why="DLL load failed while importing bpy: The specified module could not "
+                      "be found."):
+        environ = dict(os.environ, PYTHONPATH=work, FAILS=str(fails), WHY=why)
+        environ.pop("AIF_JOB_TRIES", None)
+        done = subprocess.run([sys.executable, script], capture_output=True, text=True,
+                              env=environ, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    code, text = run(1)
+    check("bpy did not load: once more, says so, and the job runs", code == 0 and
+          text.startswith("bpy did not load, once more: DLL load failed") and
+          "tries 1" in text, text)
+    code, text = run(3)
+    check("three times not: the job ends with the error", code != 0 and
+          text.count("once more") == 2 and "ImportError: DLL load failed" in text, text)
+    code, text = run(1, why="No module named 'bpy'")
+    check("another ImportError: no second try", code != 0 and "once more" not in text, text)
+
+
 def test_help():
     code, text = cli("help", "render")
     check("help render: --detach, jobs, wait",
@@ -141,7 +176,8 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_detach, test_cancel, test_timeout, test_budget, test_help):
+            for test in (test_detach, test_cancel, test_timeout, test_budget, test_bpy_retry,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)

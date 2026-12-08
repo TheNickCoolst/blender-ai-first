@@ -76,6 +76,12 @@ def main():
                 if "failed" in text or len(files) < 4:
                     bad += 1
                     dump(directory)
+                for path in glob.glob(os.path.join(folder, "blender-*.out")):
+                    with open(path, encoding="utf-8", errors="replace") as fh:
+                        body = fh.read()
+                    if "once more" in body:
+                        print("RETRIED", path, body[:400], flush=True)
+                    os.remove(path)
         finally:
             os.chdir(HERE)
             stop(process)
