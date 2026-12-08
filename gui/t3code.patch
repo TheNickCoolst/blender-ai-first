@@ -1,0 +1,323 @@
+diff --git a/apps/web/src/closedViewStore.ts b/apps/web/src/closedViewStore.ts
+index 8b648230..3293b0bc 100644
+--- a/apps/web/src/closedViewStore.ts
++++ b/apps/web/src/closedViewStore.ts
+@@ -65,6 +65,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
+     case "diff":
+     case "files":
+     case "pull-requests":
++    case "blender":
+       return surface.id === surface.kind;
+     case "preview":
+       return surface.resourceId === null || typeof surface.resourceId === "string";
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 4fe45eae..c6a0e040 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2710,6 +2710,7 @@ export default function ChatView(props: ChatViewProps) {
+   const {
+     activateRightPanelSurfaceStable,
+     addDeviceSurfaceStable,
++    addBlenderSurfaceStable,
+     addDiffSurfaceStable,
+     addFilesSurfaceStable,
+     addPullRequestSurfaceStable,
+@@ -4610,6 +4611,7 @@ export default function ChatView(props: ChatViewProps) {
+           onAddPullRequest={addPullRequestSurfaceStable}
+           onAddPullRequests={addPullRequestsSurfaceStable}
+           onAddDevice={addDeviceSurfaceStable}
++          onAddBlender={addBlenderSurfaceStable}
+           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+           browserAvailable={canOperatePreview && browserAvailable}
+           terminalAvailable={activeProject !== null && canOperateTerminal}
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index a2419a47..de359a2a 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -51,6 +51,7 @@ import {
+ import { CSS } from "@dnd-kit/utilities";
+ import {
+   Bot,
++  Box,
+   CircleDotIcon,
+   Smartphone,
+   ChevronDown,
+@@ -182,6 +183,8 @@ export interface RightPanelTabsProps {
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
+   onAddDevice: () => void;
++  /** blender-ai-first: the live 3D view of Blender. Absent where it is not offered. */
++  onAddBlender?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -370,6 +373,8 @@ function RightPanelEmptyState(props: {
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
+   onAddDevice: () => void;
++  /** blender-ai-first: the live 3D view of Blender. Absent where it is not offered. */
++  onAddBlender?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -446,6 +451,19 @@ function RightPanelEmptyState(props: {
+       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddBlender
++      ? [
++          {
++            label: msg("3D view"),
++            description: msg("Follow what the agent builds in Blender, live."),
++            icon: Box,
++            shortcut: "3",
++            available: true,
++            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
++            onClick: props.onAddBlender,
++          },
++        ]
++      : []),
+     ...(props.onAddSideChat
+       ? [
+           {
+@@ -636,6 +654,8 @@ function surfaceTitle(
+   switch (surface.kind) {
+     case "diff":
+       return resolve(msg("Diff"));
++    case "blender":
++      return resolve(msg("3D"));
+     case "files":
+       return resolve(msg("Files"));
+     case "file":
+@@ -728,6 +748,8 @@ function SurfaceIcon({
+       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
+     case "diff":
+       return <FileDiff className="size-3 shrink-0" />;
++    case "blender":
++      return <Box className="size-3 shrink-0" />;
+     case "files":
+       return <Files className="size-3 shrink-0" />;
+     case "file":
+@@ -1363,6 +1385,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddBlender
++      ? [
++          {
++            label: msg("3D view"),
++            description: msg("Follow what the agent builds in Blender, live."),
++            icon: Box,
++            shortcut: "3",
++            available: true,
++            disabledReason: messages(SURFACE_DISABLED_REASONS.device),
++            onClick: props.onAddBlender,
++          },
++        ]
++      : []),
+     ...(props.onAddSideChat
+       ? [
+           {
+@@ -1892,6 +1927,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+             onAddPullRequest={props.onAddPullRequest}
+             onAddPullRequests={props.onAddPullRequests}
+             onAddDevice={props.onAddDevice}
++            onAddBlender={props.onAddBlender}
+             onAddSideChat={props.onAddSideChat}
+             browserAvailable={props.browserAvailable}
+             terminalAvailable={props.terminalAvailable}
+diff --git a/apps/web/src/components/blender/BlenderLivePanel.tsx b/apps/web/src/components/blender/BlenderLivePanel.tsx
+new file mode 100644
+index 00000000..e6425c56
+--- /dev/null
++++ b/apps/web/src/components/blender/BlenderLivePanel.tsx
+@@ -0,0 +1,78 @@
++/**
++ * blender-ai-first: the live 3D view of the scene an agent builds in a headless Blender.
++ *
++ * The page comes from `python3 gui/live.py` of blender-ai-first (http://127.0.0.1:8737/ unless
++ * VITE_BLENDER_LIVE_URL or localStorage "blender-live-url" names another). It sends the scene as
++ * glTF after every change; this panel only frames it, and says how to start it when it is not up.
++ */
++import { Box } from "lucide-react";
++import { useEffect, useState } from "react";
++
++const DEFAULT_URL = "http://127.0.0.1:8737/";
++
++export function blenderLiveUrl(): string {
++  let url: string | undefined;
++  try {
++    url = globalThis.localStorage?.getItem("blender-live-url") ?? undefined;
++  } catch {
++    url = undefined;
++  }
++  url ||= (import.meta.env as Record<string, string | undefined>).VITE_BLENDER_LIVE_URL;
++  url ||= DEFAULT_URL;
++  return url.endsWith("/") ? url : `${url}/`;
++}
++
++type Reachability = "probing" | "up" | "down";
++
++export default function BlenderLivePanel(props: { visible: boolean }) {
++  const url = blenderLiveUrl();
++  const [reach, setReach] = useState<Reachability>("probing");
++
++  useEffect(() => {
++    if (reach === "up") return;
++    let cancelled = false;
++    const probe = async () => {
++      try {
++        const response = await fetch(`${url}state`, { cache: "no-store" });
++        if (!cancelled) setReach(response.ok ? "up" : "down");
++      } catch {
++        if (!cancelled) setReach("down");
++      }
++    };
++    void probe();
++    const timer = setInterval(probe, 2000);
++    return () => {
++      cancelled = true;
++      clearInterval(timer);
++    };
++  }, [reach, url]);
++
++  if (reach !== "up") {
++    return (
++      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
++        <Box className="size-8 opacity-60" />
++        <div className="font-medium text-foreground">3D view of Blender</div>
++        <div className="max-w-80">
++          {reach === "probing"
++            ? "Looking for the live view…"
++            : "Start the live view in the blender-ai-first folder, it shows up here by itself:"}
++        </div>
++        {reach === "down" ? (
++          <code className="rounded bg-muted px-2 py-1 font-mono text-foreground text-xs">
++            python3 gui/live.py
++          </code>
++        ) : null}
++        <div className="text-xs opacity-70">{url}</div>
++      </div>
++    );
++  }
++  return (
++    <iframe
++      title="Blender live 3D view"
++      src={url}
++      className="min-h-0 w-full flex-1 border-0 bg-[#1d2026]"
++      style={{ visibility: props.visible ? "visible" : "hidden" }}
++      onError={() => setReach("down")}
++    />
++  );
++}
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index 8dd12632..0d4c4052 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -42,6 +42,7 @@ const PreviewPanel = lazy(() =>
+   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
+ );
+ const DiffPanel = lazy(() => import("../DiffPanel"));
++const BlenderLivePanel = lazy(() => import("../blender/BlenderLivePanel"));
+ const DevicePanel = lazy(() =>
+   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
+ );
+@@ -126,6 +127,12 @@ export function RightPanelSurfaceContent(props: {
+           surface={surface}
+         />
+       );
++    case "blender":
++      return (
++        <Suspense fallback={null}>
++          <BlenderLivePanel visible={visible} />
++        </Suspense>
++      );
+     case "diff":
+       return (
+         <Suspense fallback={null}>
+diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
+index 79deb1d5..a3b32b6b 100644
+--- a/apps/web/src/components/chat/useRightPanelActions.ts
++++ b/apps/web/src/components/chat/useRightPanelActions.ts
+@@ -184,6 +184,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     useRightPanelStore.getState().open(activeThreadRef, "device");
+   };
+   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
++  const addBlenderSurface = () => {
++    if (!activeThreadRef) return;
++    useRightPanelStore.getState().open(activeThreadRef, "blender");
++  };
++  const addBlenderSurfaceStable = useStableCallback(addBlenderSurface);
+   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
+     if (!activeThreadRef || !activeProject) return;
+     useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
+@@ -366,6 +371,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     shortcuts,
+     activateRightPanelSurfaceStable,
+     addDeviceSurfaceStable,
++    addBlenderSurfaceStable,
+     addDiffSurfaceStable,
+     addFilesSurfaceStable,
+     addPullRequestSurfaceStable,
+diff --git a/apps/web/src/reopenClosedView.ts b/apps/web/src/reopenClosedView.ts
+index 49a94902..241e2f07 100644
+--- a/apps/web/src/reopenClosedView.ts
++++ b/apps/web/src/reopenClosedView.ts
+@@ -145,6 +145,9 @@ export async function reopenClosedView(
+       }
+       break;
+     }
++    case "blender":
++      panels.open(ref, "blender");
++      break;
+     case "device":
+       if (surface.target) {
+         panels.openDevice(ref, surface.target);
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index 745c538e..07ad5cd9 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
+   "thread",
+   "linked-thread",
+   "workflow-run",
++  "blender",
+ ] as const;
+ export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
+ 
+@@ -61,6 +62,8 @@ export type RightPanelSurface =
+       splitDirection?: "horizontal" | "vertical";
+     }
+   | { id: "diff"; kind: "diff" }
++  /** blender-ai-first: the live 3D view of the scene the agent builds in Blender (gui/live.py). */
++  | { id: "blender"; kind: "blender" }
+   | {
+       id: "files";
+       kind: "files";
+@@ -319,10 +322,14 @@ interface PanelTerminalObservation {
+   readonly snapshotId: string | symbol;
+ }
+ 
++/**
++ * blender-ai-first: a thread starts with its right panel open on the live 3D view, so the person
++ * follows what the agent does in Blender. Closing the tab is kept like any other panel state.
++ */
+ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+-  isOpen: false,
+-  activeSurfaceId: null,
+-  surfaces: [],
++  isOpen: true,
++  activeSurfaceId: "blender",
++  surfaces: [{ id: "blender", kind: "blender" }],
+ };
+ 
+ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+@@ -352,6 +359,8 @@ const singletonSurface = (
+       return { id: "pull-requests", kind };
+     case "device":
+       return { id: "device", kind };
++    case "blender":
++      return { id: "blender", kind };
+   }
+ };
+ 
