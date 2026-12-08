@@ -369,14 +369,14 @@ def test_effects():
                 'light("SUN", "Sun", 3, rot=(50, 0, 30))\n'
                 'camera((0, -7, 2.0), (0, 0, 1.2))\n'
                 'render_setup(64, 36, samples=8, engine="CYCLES")\n'
-                # Cycles 5 builds a grid of each volume before it renders, 7 s an object on
-                # the runners whatever the size; marched as before 5 it takes 0.1 s and looks
-                # the same at this size.
-                'if hasattr(bpy.context.scene.cycles, "volume_biased"):\n'
-                '    bpy.context.scene.cycles.volume_biased = True\n'
-                'result = [round(x, 2) for x in bpy.data.objects["Smoke"].dimensions]')
-    check("smoke: a column as wide as size and twice as high", found == [1.0, 1.0, 2.0],
+                'result = [[round(x, 2) for x in bpy.data.objects["Smoke"].dimensions], '
+                'getattr(bpy.context.scene.cycles, "volume_biased", True)]')
+    check("smoke: a column as wide as size and twice as high",
+          isinstance(found, list) and found[0] == [1.0, 1.0, 2.0],
           str(found))
+    # Cycles 5 builds a grid of each volume first: 7 s an object, marched 0.1 s.
+    check("smoke: Cycles marches its volume (Cycles 5: 7 s an object otherwise)",
+          isinstance(found, list) and found[1] is True, str(found))
     code, text = cli("do", "look a.jpg --frame 1; look b.jpg --frame 24")
     found = get('import numpy as np, os\n'
                 'img = [np.array(bpy.data.images.load(os.path.abspath(n)).pixels[:]).reshape('
