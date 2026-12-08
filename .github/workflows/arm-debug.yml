@@ -67,10 +67,12 @@ jobs:
         run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
       - name: debug jobs
         run: python -u tests/_arm_debug.py "${{ steps.python.outputs.python-path }}"
+        env:
+          ROUNDS: "80"
       - name: test_jobs and friends
         shell: bash
         run: |
-          for t in test_jobs test_parallel test_nogpu test_jobs test_parallel; do python -u tests/$t.py "${{ steps.python.outputs.python-path }}" | grep -v "^ok" || true; done
+          for t in test_jobs test_jobs test_jobs test_jobs test_nogpu; do python -u tests/$t.py "${{ steps.python.outputs.python-path }}" | grep -v "^ok" || true; done
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"

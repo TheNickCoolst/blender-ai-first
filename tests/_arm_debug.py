@@ -57,8 +57,8 @@ def main():
             new_scene(24)
             get(SCENE)
             for n in range(int(os.environ.get("ROUNDS", "20"))):
-                code, text = cli("render", "out/d%d" % n, "--detach", "--start", "1", "--end", "3")
-                job = text.split(":")[0]
+                code, text = cli("render", "out/d%d" % n, "--detach", "4", "--start", "1", "--end", "4")
+                job = text.split(" ")[0].rstrip(":")
                 print(n, text.strip(), flush=True)
                 time.sleep(0.3)
                 folder = glob.glob(os.path.join(directory, "jobs-*"))[0]
@@ -66,14 +66,14 @@ def main():
                     pid = int(fh.read())
                 print("  pid", pid, "pid_alive", clientlib.pid_alive(pid), "exit", exit_code(pid),
                       flush=True)
-                code, text = cli("wait", job, "--timeout", "60")
+                code, text = cli("wait", "--timeout", "60")
                 files = os.listdir("out/d%d" % n) if os.path.isdir("out/d%d" % n) else []
                 print("  wait:", text.strip(), files, "exit", exit_code(pid), flush=True)
                 time.sleep(2)
                 files = os.listdir("out/d%d" % n) if os.path.isdir("out/d%d" % n) else []
                 print("  2 s later:", files, "pid_alive", clientlib.pid_alive(pid), "exit",
                       exit_code(pid), flush=True)
-                if "failed" in text or len(files) < 3:
+                if "failed" in text or len(files) < 4:
                     bad += 1
                     dump(directory)
         finally:
