@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove all objects and unused data, set the frame range
+  clear(frames=1, fps=24)   empty the scene and unused data, set frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -320,7 +320,11 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   exposure(target=0.45, width=48, every=None)   set the view exposure so the picture's mean
       is about target, by small test renders; every=N: keyed every N frames, the
       brightness kept as the light changes; returns the stops
-Moves go on top of the motion the camera has and add up; one aimed at a target stays aimed.
+  chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+      look=1.0)   the camera follows target from behind, turning with its way lag seconds
+      late, looking at it; keyed frame by frame
+Moves go on top of the motion the camera has and add up (chase() keys its own); one aimed
+at a target stays aimed.
 ## animation: keyframes
   key(ob, frame, *paths, interp="LINEAR", **values)   set values and keyframe them:
       key(ob, 24, location=(0,0,2)); one axis: location_z=2; rot=, rot_z= in degrees;
@@ -380,6 +384,18 @@ thins at a bent joint.
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+## people: figures that walk somewhere, stand, gesture; crowds
+  walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
+      where it stands through points [(x, y), ...], turning at corners, feet not sliding,
+      then stands; returns the frame it arrives at
+  idle(arm, frames=96, amount=1.0, start=None, seed=0)   stands alive: breathes, sways from
+      foot to foot; looped; arms and head stay free
+  gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
+      from frame on, back to how it stood; returns the frame it ends at
+  crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
+      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
+      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
       falls and collides (ACTIVE) or stays (PASSIVE); shape MESH BOX SPHERE too
@@ -8274,6 +8290,574 @@ def emit(ob, count=200, frames=None, lifetime=48, speed=2.0, size=0.05, shape=No
     ob.show_instancer_for_render = True
     bpy.context.view_layer.update()
     return settings
+
+
+# -----------------------------------------------------------------------------
+# Characters in motion: a figure that walks to places with its feet on the ground, stands
+# breathing, waves and nods; a crowd of them; a camera that follows one. By hand each is the
+# armature turned about the wrong point, a walk that slides, hundreds of keys.
+
+def _people_anchor(arm):
+    """The point of the armature (its own space) a figure stands on: under its hips, else
+    under the middle of its bones."""
+    root = _walk_find(arm).get(("root", None))
+    if root:
+        head = arm.data.bones[root].head_local
+        return Vector((head.x, head.y, 0.0))
+    bones = list(arm.data.bones)
+    if not bones:
+        return Vector((0.0, 0.0, 0.0))
+    middle = sum((b.head_local for b in bones), Vector()) / len(bones)
+    return Vector((middle.x, middle.y, 0.0))
+
+
+def _people_heading(direction):
+    """The turn about Z (radians) that makes a figure facing -Y face direction (x, y)."""
+    return math.atan2(direction[0], -direction[1])
+
+
+def _people_place(arm, anchor, where, heading):
+    """(location, rotation_euler) of arm so its anchor is over where (x, y), turned heading
+    radians about Z, its height and tilt kept."""
+    from mathutils import Euler
+    rot = arm.rotation_euler.copy() if arm.rotation_mode == 'XYZ' else \
+        arm.matrix_world.to_euler('XYZ')
+    rot.z = heading
+    offset = Euler(rot, 'XYZ').to_matrix() @ Vector((anchor.x * arm.scale.x,
+                                                     anchor.y * arm.scale.y, 0.0))
+    return (Vector((where[0] - offset.x, where[1] - offset.y, arm.location.z)), rot)
+
+
+def _people_stands(arm, anchor):
+    """(x, y) where the figure of arm stands now, and its heading in radians."""
+    at = arm.matrix_world @ anchor
+    front = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+    return (at.x, at.y), _people_heading(front)
+
+
+def _people_keys(ob, path, rows, interp='LINEAR'):
+    """Key ob's path at many frames at once: rows [(frame, value or (x, y, z))]. Faster than
+    keyframe_insert frame by frame."""
+    for frame, value in rows:
+        setattr(ob, path, value)
+        ob.keyframe_insert(path, frame=frame)
+    for curve in _fcurves(ob):
+        if curve.data_path == path:
+            for point in curve.keyframe_points:
+                point.interpolation = interp
+
+
+def _people_bake(arm, paths, first, last, settle):
+    """The looped curves of paths (walk_cycle's) become keys on every frame from first to last
+    without the loop, then the bones go back to how they stand over settle frames and stay."""
+    import numpy as np
+    for curve in list(_fcurves(arm)):
+        if curve.data_path not in paths:
+            continue
+        before = [tuple(p.co) for p in curve.keyframe_points if p.co.x < first - 0.5]
+        rows = before + [(f, curve.evaluate(f)) for f in range(first, last + 1)]
+        for mod in list(curve.modifiers):
+            curve.modifiers.remove(mod)
+        bone = curve.data_path.split('"')[1]
+        if curve.data_path.endswith("location"):
+            rest = 0.0
+        else:
+            rest = _walk_base(arm, bone)[curve.array_index]
+        rows.append((last + settle, rest))
+        curve.keyframe_points.clear()
+        curve.keyframe_points.add(len(rows))
+        curve.keyframe_points.foreach_set("co", np.array(rows, dtype=np.float32).ravel())
+        for point in curve.keyframe_points:
+            point.interpolation = 'LINEAR'
+        curve.keyframe_points[-2].interpolation = 'BEZIER'
+        curve.update()
+
+
+def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
+    """The figure of arm (figure(), auto_rig(), any armature walk_cycle() walks) walks from
+    where it stands through points [(x, y), ...] to the last one, facing where it goes and
+    turning at the corners, from frame start (the scene's) at the speed of its steps, so the
+    feet do not slide (the steps a little shorter or longer to end on a whole step), then
+    stands. The armature is moved and turned about the point under its hips. Again: replaced
+    from start on. Returns the frame it arrives at: clear() enough frames."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("walk_to: {:s} is no armature: figure() or rig() one".format(arm.name))
+    try:
+        points = [(float(p[0]), float(p[1])) for p in points]
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("walk_to: points are [(x, y), ...], not {!r}".format(points)) from None
+    if not points:
+        raise ValueError("walk_to: points are [(x, y), ...], at least one")
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    anchor = _people_anchor(arm)
+    bones = _walk_find(arm)
+    paths = {'pose.bones["{:s}"].rotation_euler'.format(bones[key]) for key in bones
+             if key[0] != "root"}
+    if ("root", None) in bones:
+        paths.add('pose.bones["{:s}"].location'.format(bones[("root", None)]))
+    # Again: it starts where it stood at start, then everything keyed from start on goes.
+    scene.frame_set(start)
+    here, _heading = _people_stands(arm, anchor)
+    for path in paths | {"location", "rotation_euler"}:
+        _unkey(arm, path, start - 0.5, 1e9)
+    route = [Vector(here)]
+    for point in points:
+        if (Vector(point) - route[-1]).length > 1e-3:
+            route.append(Vector(point))
+    lengths = [(b - a).length for a, b in zip(route, route[1:])]
+    total = sum(lengths)
+    if total < 1e-3:
+        raise ValueError("walk_to: the figure stands at {:s} already".format(
+            "({:.2f}, {:.2f})".format(*here)))
+    steps = max(1, round(total / stride))
+    speed = walk_cycle(arm, frames, total / steps, lift, start)
+    fps = scene.render.fps / scene.render.fps_base
+    end = start + max(1, round(total / speed * fps))
+    _people_bake(arm, paths, start, end, max(4, frames // 3))
+    headings = [_people_heading(b - a) for a, b in zip(route, route[1:])]
+    for i in range(1, len(headings)):
+        # The short way round.
+        while headings[i] - headings[i - 1] > math.pi:
+            headings[i] -= 2 * math.pi
+        while headings[i] - headings[i - 1] < -math.pi:
+            headings[i] += 2 * math.pi
+    corners = [sum(lengths[:i]) for i in range(1, len(lengths))]
+    blend = min(0.75, max(0.25, total / steps))
+    rows_loc, rows_rot = [], []
+    for frame in range(start, end + 1):
+        done = total * (frame - start) / (end - start)
+        k, walked = 0, done
+        while k < len(lengths) - 1 and walked > lengths[k]:
+            walked -= lengths[k]
+            k += 1
+        where = route[k] + (route[k + 1] - route[k]) * min(1.0, walked / lengths[k])
+        heading = headings[0]
+        for i, corner in enumerate(corners):
+            t = max(0.0, min(1.0, (done - corner + blend) / (2 * blend)))
+            heading += (headings[i + 1] - headings[i]) * t * t * (3 - 2 * t)
+        loc, rot = _people_place(arm, anchor, where, heading)
+        rows_loc.append((frame, loc))
+        rows_rot.append((frame, rot))
+    arm.rotation_mode = 'XYZ'
+    _people_keys(arm, "location", rows_loc)
+    _people_keys(arm, "rotation_euler", rows_rot)
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+def idle(arm, frames=96, amount=1.0, start=None, seed=0):
+    """The figure of arm stands alive: it breathes (spine and chest), its hips sway from foot
+    to foot a little, a loop of frames from start (the scene's), repeating. amount 0.5 calm,
+    2 restless; seed: another figure, another rhythm. Arms and head stay free for gesture().
+    Again, or after walk_cycle(): replaced. Returns arm."""
+    import random as _random
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("idle: {:s} is no armature: figure() or rig() one".format(arm.name))
+    if not isinstance(frames, int) or isinstance(frames, bool) or frames < 24:
+        raise ValueError("idle: frames is a whole number, 24 or more, not {!r}".format(frames))
+    if not 0.0 <= amount <= 5.0:
+        raise ValueError("idle: amount is 0 to 5, not {!r}".format(amount))
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    shift = _random.Random(seed).random()
+    found = _walk_find(arm)
+    root = found.get(("root", None))
+    chest = [b.name for b in arm.data.bones if b.name != root and any(
+        word in b.name.lower() for word in ("chest", "spine", "torso"))]
+    if not root and not chest:
+        raise ValueError("idle: no hips, spine or chest among the bones: {:s}".format(
+            " ".join(b.name for b in arm.data.bones)))
+    keyed = []
+    breaths = max(1, round(frames / scene.render.fps * 0.25))
+    steps = 8 * breaths
+    for name in chest:
+        bone = arm.pose.bones[name]
+        path = 'pose.bones["{:s}"].rotation_euler'.format(name)
+        _unkey(arm, path, -1e9, 1e9)
+        base = _walk_base(arm, name, keep=True)
+        axis, sign = _walk_axis(arm, name, Vector((0.0, -1.0, 0.0)))
+        bone.rotation_mode = 'XYZ'
+        for i in range(steps + 1):
+            # Breathing in lifts the chest back a little, out lets it sink forward.
+            phase = i / steps
+            angle = base.copy()
+            angle[axis] -= sign * math.radians(1.2 * amount) * math.sin(
+                2 * math.pi * (breaths * phase + shift))
+            bone.rotation_euler = angle
+            bone.keyframe_insert("rotation_euler", frame=start + phase * frames)
+        keyed.append(path)
+    if root:
+        bone = arm.pose.bones[root]
+        path = 'pose.bones["{:s}"].location'.format(root)
+        _unkey(arm, path, -1e9, 1e9)
+        to_bone = arm.data.bones[root].matrix_local.to_3x3().inverted()
+        side, up = to_bone @ Vector((1.0, 0.0, 0.0)), to_bone @ Vector((0.0, 0.0, 1.0))
+        for i in range(9):
+            phase = i / 8
+            sway = math.sin(2 * math.pi * (phase + shift))
+            # The weight on one foot, the hip a little lower as it passes the middle.
+            bone.location = side * 0.012 * amount * sway - up * 0.004 * amount * (
+                1 - abs(sway))
+            bone.keyframe_insert("location", frame=start + phase * frames)
+        keyed.append(path)
+    for curve in _fcurves(arm):
+        if curve.data_path in keyed:
+            for point in curve.keyframe_points:
+                point.interpolation = 'BEZIER'
+                point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            cycles = next((m for m in curve.modifiers if m.type == 'CYCLES'), None) or \
+                curve.modifiers.new('CYCLES')
+            cycles.mode_before = cycles.mode_after = 'REPEAT'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return arm
+
+
+_GESTURES = {"wave": 36, "point": 30, "cheer": 32, "nod": 20, "shake": 24}
+
+
+def _gesture_bone(arm, words, side=None):
+    """The name of the first bone whose name has one of words (and the side), or None."""
+    for word in words:
+        hits = [b.name for b in arm.data.bones if word in b.name.lower() and
+                (side is None or _walk_side(b.name) == side)]
+        if hits:
+            return min(hits, key=len)
+    return None
+
+
+def _gesture_aim(pb, direction):
+    """The Euler (XYZ) that turns the pose bone pb so it points along direction (armature
+    space), its parent as posed now."""
+    if pb.parent is not None:
+        frame = pb.parent.matrix.to_3x3() @ (pb.parent.bone.matrix_local.to_3x3().inverted() @
+                                             pb.bone.matrix_local.to_3x3())
+    else:
+        frame = pb.bone.matrix_local.to_3x3()
+    want = (frame.inverted() @ Vector(direction)).normalized()
+    return Vector((0.0, 1.0, 0.0)).rotation_difference(want).to_euler('XYZ')
+
+
+def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
+    """The figure of arm makes a gesture from frame (the current one) on and comes back to
+    how it stood: wave (the hand of side up, waving), point (forward), cheer (both arms up),
+    nod (yes), shake (no). frames: how long (36 wave, 30 point, 32 cheer, 20 nod, 24 shake at
+    24 fps). Bones looped by walk_cycle() are refused; idle() leaves arms and head free.
+    Returns the frame it ends at."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("gesture: {:s} is no armature: figure() or rig() one".format(
+            arm.name))
+    if kind not in _GESTURES:
+        raise ValueError("gesture: kind is {:s}, not {!r}".format(" ".join(_GESTURES), kind))
+    side = str(side).upper()[:1]
+    if side not in ("L", "R"):
+        raise ValueError("gesture: side is L or R, not {!r}".format(side))
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    frame = scene.frame_current if frame is None else int(frame)
+    length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
+    if length < 8:
+        raise ValueError("gesture: frames is 8 or more, not {!r}".format(frames))
+    if kind in ("nod", "shake"):
+        head = _gesture_bone(arm, ("head",)) or _gesture_bone(arm, ("neck",))
+        if head is None:
+            raise ValueError("gesture: no head or neck bone for {:s}".format(kind))
+        names = [head]
+    else:
+        sides = ("L", "R") if kind == "cheer" else (side,)
+        names = []
+        for s in sides:
+            upper = _walk_find(arm).get(("arm", s))
+            lower = _gesture_bone(arm, ("forearm", "lower_arm", "lowerarm", "elbow"), s)
+            if upper is None or lower is None:
+                raise ValueError("gesture: {:s} needs an upper arm and a forearm on side {:s}; "
+                                 "bones: {:s}".format(kind, s, " ".join(
+                                     b.name for b in arm.data.bones)))
+            names += [upper, lower]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n)
+               for n in names) and any(m.type == 'CYCLES' for m in curve.modifiers):
+            raise ValueError("gesture: {:s} is looped by walk_cycle(); a gesture needs it "
+                             "free: on a figure that stands or idle()s".format(
+                                 curve.data_path.split('"')[1]))
+    scene.frame_set(frame)
+    for name in names:
+        arm.pose.bones[name].rotation_mode = 'XYZ'
+    base = {name: arm.pose.bones[name].rotation_euler.copy() for name in names}
+    for name in names:
+        _unkey(arm, 'pose.bones["{:s}"].rotation_euler'.format(name), frame + 0.5,
+               frame + length + 0.5)
+    poses = []   # (share of the gesture, {bone: Euler})
+
+    def at(share, **directions):
+        pose = {}
+        for name, direction in directions.items():
+            pb = arm.pose.bones[name]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            bpy.context.view_layer.update()
+            pose[name] = pb.rotation_euler.copy()
+        for name in directions:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        poses.append((share, pose))
+
+    def armdir(s):
+        return 1.0 if arm.data.bones[_walk_find(arm)[("arm", s)]].head_local.x >= \
+            _people_anchor(arm).x else -1.0
+
+    if kind == "wave":
+        upper, lower = names
+        out = armdir(side)
+        for name in names:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        pb_u = arm.pose.bones[upper]
+        raised = _gesture_aim(pb_u, (out, -0.15, 0.35))
+        pb_u.rotation_euler = raised
+        bpy.context.view_layer.update()
+        rows = [(0.22, (out * 0.1, -0.2, 1.0))]
+        for k, share in enumerate((0.34, 0.46, 0.58, 0.7, 0.8)):
+            rows.append((share, (out * (0.55 if k % 2 == 0 else -0.25), -0.2, 1.0)))
+        lowers = []
+        for share, direction in rows:
+            pb = arm.pose.bones[lower]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            lowers.append((share, pb.rotation_euler.copy()))
+        pb_u.rotation_euler = base[upper]
+        arm.pose.bones[lower].rotation_euler = base[lower]
+        bpy.context.view_layer.update()
+        poses = [(0.22, {upper: raised}), (0.8, {upper: raised})] + \
+            [(share, {lower: angle}) for share, angle in lowers]
+    elif kind == "point":
+        upper, lower = names
+        out = armdir(side)
+        at(0.3, **{upper: (out * 0.25, -1.0, 0.15)})
+        pose = poses[-1][1]
+        arm.pose.bones[upper].rotation_euler = pose[upper]
+        bpy.context.view_layer.update()
+        at(0.3, **{lower: (out * 0.2, -1.0, 0.2)})
+        arm.pose.bones[upper].rotation_euler = base[upper]
+        bpy.context.view_layer.update()
+        both = {**poses[0][1], **poses[1][1]}
+        poses = [(0.3, both), (0.72, both)]
+    elif kind == "cheer":
+        rows = {}
+        for k in range(0, len(names), 2):
+            upper, lower = names[k], names[k + 1]
+            out = armdir(_walk_side(upper))
+            pb = arm.pose.bones[upper]
+            # Up, the elbows down once (a pump), up again.
+            for share, lift in ((0.2, 1.0), (0.4, 0.2), (0.6, 1.0), (0.78, 1.0)):
+                pb.rotation_euler = _gesture_aim(pb, (out * (0.4 if lift > 0.5 else 0.9), -0.1,
+                                                      lift))
+                bpy.context.view_layer.update()
+                low = arm.pose.bones[lower]
+                low.rotation_euler = _gesture_aim(low, (out * 0.25, -0.1, 1.0))
+                rows.setdefault(share, {})[upper] = pb.rotation_euler.copy()
+                rows[share][lower] = low.rotation_euler.copy()
+                low.rotation_euler = base[lower]
+            pb.rotation_euler = base[upper]
+            bpy.context.view_layer.update()
+        poses = sorted(rows.items())
+    else:
+        head = names[0]
+        if kind == "nod":
+            axis, sign = _walk_axis(arm, head, Vector((0.0, -1.0, 0.0)))
+            moves = ((0.25, 16.0), (0.5, -3.0), (0.75, 12.0))
+        else:
+            # Shaking the head: about its own length, the axis that points up.
+            axis, sign = 1, 1
+            moves = ((0.17, 22.0), (0.42, -22.0), (0.67, 16.0), (0.85, -8.0))
+        for share, degrees in moves:
+            angle = base[head].copy()
+            angle[axis] += sign * math.radians(degrees)
+            poses.append((share, {head: angle}))
+    end = frame + length
+    for name in names:
+        pb = arm.pose.bones[name]
+        rows = [(frame, base[name])] + [(frame + share * length, pose[name])
+                                       for share, pose in poses if name in pose] + \
+            [(end, base[name])]
+        for f, angle in rows:
+            pb.rotation_euler = angle
+            pb.keyframe_insert("rotation_euler", frame=f)
+        pb.rotation_euler = base[name]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n) for n in names):
+            for point in curve.keyframe_points:
+                if frame - 0.01 <= point.co.x <= end + 0.01:
+                    point.interpolation = 'BEZIER'
+                    point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+_CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21",
+                 "#a86b4c", "#d9a27a")
+
+
+def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
+          variants=3, spacing=0.9, facing=None):
+    """count people of figure() on the ground in an area (x, y) around at, none closer than
+    spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
+    their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
+    way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
+    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
+    with the name: replaced. Returns their armatures."""
+    import random as _random
+    if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
+        raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
+    if motion not in ("idle", "walk", "stand"):
+        raise ValueError("crowd: motion is idle, walk or stand, not {!r}".format(motion))
+    if not isinstance(variants, int) or not 1 <= variants <= 12:
+        raise ValueError("crowd: variants is 1 to 12, not {!r}".format(variants))
+    width, depth = float(area[0]), float(area[1])
+    if width <= 0 or depth <= 0:
+        raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
+    rng = _random.Random(seed)
+    scene = bpy.context.scene
+    _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
+    for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
+        bpy.data.meshes.remove(mesh)
+    # Where they stand: darts thrown at the area, kept if far enough from the others.
+    spots = []
+    tries = 0
+    while len(spots) < count and tries < count * 200:
+        tries += 1
+        spot = (at[0] + (rng.random() - 0.5) * width, at[1] + (rng.random() - 0.5) * depth)
+        if all((spot[0] - x) ** 2 + (spot[1] - y) ** 2 >= spacing ** 2 for x, y in spots):
+            spots.append(spot)
+    if len(spots) < count:
+        raise ValueError("crowd: {:d} people {:.2g} m apart do not fit in {:g} x {:g} m, only "
+                         "{:d}: a bigger area or less spacing".format(
+                             count, spacing, width, depth, len(spots)))
+    bases = []
+    for k in range(min(variants, count)):
+        body, arm = figure("{:s} {:d}".format(name, k + 1), height=rng.uniform(1.55, 1.95),
+                           build=rng.uniform(0.85, 1.25), color=rng.choice(_CROWD_COLORS),
+                           loc=(0.0, 0.0, at[2]), face=False)
+        body.data["aif_crowd"] = name
+        bases.append((body, arm))
+    rigs = []
+    for i in range(count):
+        if i < len(bases):
+            body, arm = bases[i]
+        else:
+            source_body, source_arm = bases[i % len(bases)]
+            arm = source_arm.copy()
+            arm.animation_data_clear()
+            arm.name = "{:s} {:d} Rig".format(name, i + 1)
+            scene.collection.objects.link(arm)
+            body = source_body.copy()
+            body.name = "{:s} {:d}".format(name, i + 1)
+            scene.collection.objects.link(body)
+            body.parent = arm
+            for mod in body.modifiers:
+                if mod.type == 'ARMATURE':
+                    mod.object = arm
+            # Its own skin tone on a mesh it shares.
+            if body.material_slots:
+                body.material_slots[0].link = 'OBJECT'
+                body.material_slots[0].material = pbr(
+                    "{:s} Skin {:d}".format(name, i % len(_CROWD_COLORS) + 1),
+                    _CROWD_COLORS[(i * 5 + seed) % len(_CROWD_COLORS)], roughness=0.6)
+        body["aif_crowd"] = arm["aif_crowd"] = name
+        heading = math.radians(facing if facing is not None else rng.uniform(-180.0, 180.0))
+        anchor = _people_anchor(arm)
+        arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
+        rigs.append(arm)
+    bpy.context.view_layer.update()
+    first, last = scene.frame_start, scene.frame_end
+    fps = scene.render.fps / scene.render.fps_base
+    for i, arm in enumerate(rigs):
+        if motion == "idle":
+            idle(arm, frames=rng.randint(80, 120), amount=rng.uniform(0.7, 1.3),
+                 seed=seed * 1000 + i)
+        elif motion == "walk":
+            cycle = rng.randint(22, 28)
+            speed = walk_cycle(arm, frames=cycle, stride=rng.uniform(0.42, 0.58),
+                               start=first - rng.randint(0, cycle - 1))
+            ahead = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+            ahead.z = 0.0
+            ahead.normalize()
+            begin = arm.location.copy()
+            _unkey(arm, "location", -1e9, 1e9)
+            _people_keys(arm, "location", [
+                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            for curve in _fcurves(arm):
+                if curve.data_path == "location":
+                    curve.extrapolation = 'LINEAR'
+    scene.frame_set(scene.frame_current)
+    return rigs
+
+
+def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+          look=1.0):
+    """The camera follows target (a figure's armature, a car, anything that moves) from
+    behind: distance m back, height m up, side m to the right, looking at the point look m
+    above it, frame by frame over frames (start, end), the scene's. It turns with the way the
+    target goes, lag seconds behind (0: at once), so a corner is a smooth swing; while the
+    target stands, behind its back. Keys the camera's location and rotation in those frames;
+    a Track To of the camera is muted (it aims itself). Returns the camera."""
+    target = _object_of(target)
+    cam = _move_cam(cam)
+    if target == cam:
+        raise ValueError("chase: the camera cannot follow itself")
+    if distance <= 0 or lag < 0:
+        raise ValueError("chase: distance over 0 and lag 0 or more, not {!r}, {!r}".format(
+            distance, lag))
+    scene = bpy.context.scene
+    start, end = _move_frames(frames)
+    fps = scene.render.fps / scene.render.fps_base
+    anchor = _people_anchor(target) if target.type == 'ARMATURE' else Vector()
+    keep = scene.frame_current
+    places, fronts = [], []
+    for f in range(start, end + 1):
+        scene.frame_set(f)
+        world = target.matrix_world
+        places.append((world @ anchor).copy())
+        front = world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+        fronts.append(Vector((front.x, front.y, 0.0)))
+    scene.frame_set(keep)
+    alpha = 1.0 if lag <= 0 else 1.0 - math.exp(-1.0 / (lag * fps))
+    way = None
+    rows_loc, rows_rot = [], []
+    _unkey(cam, "location", start - 0.5, end + 0.5)
+    _unkey(cam, "rotation_euler", start - 0.5, end + 0.5)
+    for i, place in enumerate(places):
+        before, after = places[max(0, i - 1)], places[min(len(places) - 1, i + 1)]
+        moving = Vector((after.x - before.x, after.y - before.y, 0.0))
+        want = moving if moving.length > 0.2 / fps else (
+            fronts[i] if fronts[i].length > 1e-6 else Vector((0.0, -1.0, 0.0)))
+        want.normalize()
+        if way is None:
+            way = want
+        else:
+            way = way.lerp(want, alpha)
+            if way.length < 1e-6:
+                way = want
+            way.normalize()
+        right = Vector((way.y, -way.x, 0.0))
+        spot = place - way * distance + Vector((0.0, 0.0, height)) + right * side
+        aim = place + Vector((0.0, 0.0, look))
+        rows_loc.append((start + i, spot))
+        rows_rot.append((start + i, (aim - spot).to_track_quat('-Z', 'Y').to_euler('XYZ')))
+    for con in cam.constraints:
+        if con.type in {'TRACK_TO', 'DAMPED_TRACK', 'LOCKED_TRACK'}:
+            con.mute = True
+    cam.rotation_mode = 'XYZ'
+    # Euler angles that do not jump by a whole turn between frames.
+    for k in range(1, len(rows_rot)):
+        rows_rot[k][1].make_compatible(rows_rot[k - 1][1])
+    _people_keys(cam, "location", rows_loc)
+    _people_keys(cam, "rotation_euler", rows_rot)
+    scene.frame_set(keep)
+    return cam
 
 
 # -----------------------------------------------------------------------------
