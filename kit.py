@@ -12041,7 +12041,7 @@ def _frame_print(scene, frame):
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
-    materials = {}
+    materials, meshes = {}, set()
     for instance in depsgraph.object_instances:
         ob = instance.object
         if ob.original.hide_render:
@@ -12057,8 +12057,14 @@ def _frame_print(scene, frame):
             corners = np.empty(len(data.loops), dtype=np.int32)
             data.loops.foreach_get("vertex_index", corners)
             digest.update(corners.tobytes())
-            # Every attribute: UVs, smooth or sharp faces, material of each face, colors.
+            # Every attribute: UVs, smooth or sharp faces, material of each face, colors. Of
+            # the mesh as it is set too: a change that tagged nothing for an update (foreach_set
+            # in Blender 4.x) is not in the evaluated one yet, a render sees it.
             digest.update(_attributes_print(data))
+            base = ob.original.data
+            if base is not None and base.name_full not in meshes:
+                meshes.add(base.name_full)
+                digest.update(_attributes_print(base))
         elif ob.type in ('LIGHT', 'CAMERA') or data is not None:
             digest.update(repr(_rna_values(data, 0)).encode("utf-8"))
         for slot in ob.material_slots:
