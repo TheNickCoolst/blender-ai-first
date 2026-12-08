@@ -2546,6 +2546,16 @@ def _memory_return():
     import ctypes
     import sys
 
+    global _relieve
+    if sys.platform == "darwin":
+        try:
+            relieve = ctypes.CDLL(None).malloc_zone_pressure_relief
+            relieve.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            relieve.restype = ctypes.c_size_t
+            _relieve = relieve
+        except (OSError, AttributeError):
+            pass
+        return
     if not sys.platform.startswith("linux"):
         return
     try:
@@ -2554,6 +2564,23 @@ def _memory_return():
     except (OSError, AttributeError):
         # Not glibc (musl).
         pass
+
+
+# macOS: malloc_zone_pressure_relief of libmalloc, set by `_memory_return`; None elsewhere.
+_relieve = None
+
+
+def _memory_relieve():
+    """
+    After a request of more than MMAP_FROM bytes: macOS's malloc keeps the freed blocks of such
+    a request in a cache of its own, Blender stayed 70 MB larger after three requests of 16 MB
+    (test_fuzz). Hands them back to the system. glibc does that by itself (`_memory_return`).
+    """
+    if _relieve is not None:
+        try:
+            _relieve(None, 0)
+        except Exception:
+            pass
 
 
 def _close_after_answer(connection, wait=1.0):
@@ -2621,6 +2648,7 @@ def _connection_handle(state, connection):
 
             response = None
             request = None
+            big = len(line) > MMAP_FROM
             if len(line) > REQUEST_SIZE_MAX:
                 response = {"ok": False, "error": "The request is too large"}
             elif not line.endswith(b"\n"):
@@ -2724,6 +2752,10 @@ def _connection_handle(state, connection):
             finally:
                 if job is not None:
                     job["sent"].set()
+            if big:
+                # Its memory back to the system now, not with the next big one (macOS).
+                line = request = job = None
+                _memory_relieve()
             if close:
                 _close_after_answer(connection)
                 return
