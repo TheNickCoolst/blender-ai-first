@@ -241,11 +241,19 @@ def _aif_kit_load(version, directory, sources=None, keep=8):
 
 
 def kit_sources():
-    """[(name, text)] of kit.py and qc.py."""
+    """[(name, text)] of kit.py and qc.py, then the Blender side of each extension
+    (extensions/NAME.blender.py): they run after the kit, in its namespace."""
     sources = []
     for name in BLENDER_SIDE:
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
             sources.append((name, fh.read()))
+    for name, path in extension_files(EXTENSION_KIT):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                sources.append(("extensions/" + name + EXTENSION_KIT, fh.read()))
+        except (OSError, UnicodeDecodeError) as ex:
+            print("extension {:s}: {:s}".format(name, getattr(ex, "strerror", None) or str(ex)),
+                  file=sys.stderr)
     return sources
 
 
@@ -289,12 +297,12 @@ def reference():
     # Only the string, up to the next three quotes: parsing all of kit.py took 100 ms.
     start = source.find('\nREFERENCE = """') + len("\nREFERENCE = ")
     end = source.find('"""', start + 3)
-    if start >= len("\nREFERENCE = ") and end > 0:
-        return Reference(ast.literal_eval(source[start:end + 3]))
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REFERENCE":
-            return Reference(node.value.value)
-    raise RuntimeError("kit.py has no REFERENCE")
+    if not (start >= len("\nREFERENCE = ") and end > 0):
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REFERENCE":
+                return Reference(node.value.value + extension_reference())
+        raise RuntimeError("kit.py has no REFERENCE")
+    return Reference(ast.literal_eval(source[start:end + 3]) + extension_reference())
 
 
 class Reference:
@@ -1053,6 +1061,8 @@ def trim_error(error, shift=0):
         match = re.match(r'  File "(.*?)", line (\d+)(?:, in (.*))?$', line)
         if match:
             name, number, function = match.groups()
+            if name.startswith("<extensions/"):
+                files[name] = name[1:-1]
             keep = name in files
             if keep:
                 number = int(number) - (shift if name == "<ai-first>" else 0)
@@ -1067,7 +1077,7 @@ def command_error(error):
     """What went wrong in a command other than `run`. The agent wrote none of its code, so the
     lines of that code and of kit.py would only mislead it: the message is all it gets."""
     return "\n".join(line for line in trim_error(error).split("\n")
-                     if not re.match(r"line \d+ of (your code|kit\.py|qc\.py)", line))
+                     if not re.match(r"line \d+ of (your code|kit\.py|qc\.py|extensions/)", line))
 
 
 def blender_python(version):
@@ -2384,12 +2394,166 @@ def detach_spec(text):
     return hosts
 
 
+# Extensions: new commands and helpers without editing clientlib.py or kit.py. Each file
+# extensions/NAME.py (and each in the folders of BLENDER_AI_FIRST_EXTENSIONS, separated by
+# os.pathsep) runs here when a command starts, with `command` and `clientlib` given:
+#
+#     @command("hello", help="say hello", arguments=[("who", dict(nargs="?", default="you"))])
+#     def hello(args, blender, out):
+#         out(blender.run("result = hello_text({!r})".format(args.who), kit=True))
+#
+# extensions/NAME.blender.py runs in Blender after kit.py and qc.py, in their namespace: its
+# public functions are helpers in `run` like add() or camera(). docs/extensions.md has it all.
+EXTENSION_KIT = ".blender.py"
+# name: Extension, filled by load_extensions().
+EXTENSIONS = {}
+_EXTENSIONS_LOADED = []
+# The extension being loaded: what its @command calls are filed under.
+_EXTENSION_LOADING = []
+
+
+def extension_dirs():
+    """The folders extensions come from: extensions/ next to this file, then those of
+    BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts."""
+    dirs = [os.path.join(HERE, "extensions")]
+    dirs += [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
+             if path.strip()]
+    return dirs
+
+
+def extension_files(suffix=".py"):
+    """[(name, path)] of the extension files ending in `suffix`, sorted by name. ".py": the
+    client side (not NAME.blender.py); EXTENSION_KIT: the Blender side. Names starting with _
+    are left out (a place for code the extensions share)."""
+    found = {}
+    for directory in extension_dirs():
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for file_name in names:
+            if not file_name.endswith(suffix) or file_name.startswith(("_", ".")):
+                continue
+            if suffix != EXTENSION_KIT and file_name.endswith(EXTENSION_KIT):
+                continue
+            found.setdefault(file_name[:-len(suffix)], os.path.join(directory, file_name))
+    return sorted(found.items())
+
+
+class Extension:
+    """A command an extension adds: its function(args, blender, out), the help line, the
+    arguments as argparse takes them, whether it needs a running Blender, and its entry for
+    `help NAME` (made from the arguments when the extension gives none)."""
+
+    def __init__(self, name, function, help, arguments, blender, reference, origin):
+        self.name = name
+        self.function = function
+        self.help = help or (function.__doc__ or "").strip().split("\n")[0]
+        self.arguments = []
+        for flags, options in arguments:
+            self.arguments.append(((flags,) if isinstance(flags, str) else tuple(flags),
+                                   dict(options)))
+        self.blender = blender
+        self.reference = reference
+        self.origin = origin
+        # The REFERENCE of its file: lines for `help`, the helpers of its Blender side.
+        self.notes = None
+
+    def synopsis(self):
+        """hello WHO [--loud]: as the entries of the built-in commands begin."""
+        words = [self.name]
+        for flags, options in self.arguments:
+            if flags[0].startswith("-"):
+                words.append("[{:s}]".format(flags[0]))
+            else:
+                word = options.get("metavar") or flags[0].upper()
+                words.append("[{:s}]".format(word) if options.get("nargs") in ("?", "*")
+                             else word)
+        return " ".join(words)
+
+    def call(self, args, blender, out):
+        """Run it. Returns (exit code, characters of code read from a file), as command()."""
+        done = self.function(args, blender, out)
+        if isinstance(done, tuple):
+            return done
+        return (0 if done is None else int(done)), 0
+
+
+def extension_command(name, help="", arguments=(), blender=True, reference=None):
+    """`command` in an extension: files the function under `name` as a client.py command.
+    arguments: [(flags, options)], flags "who" or ("-l", "--loud"), options as for argparse's
+    add_argument. blender=False: it runs without a Blender (then its `blender` is None).
+    reference: the lines of `help NAME` after the first, each indented by 4 spaces."""
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
+        raise ValueError("a command name has only a-z 0-9 -: {!r}".format(name))
+
+    def register(function):
+        origin = _EXTENSION_LOADING[-1] if _EXTENSION_LOADING else "?"
+        if name in EXTENSIONS:
+            raise ValueError("{:s} is a command of the extension {:s} already".format(
+                name, EXTENSIONS[name].origin))
+        EXTENSIONS[name] = Extension(name, function, help, arguments, blender, reference,
+                                     origin)
+        return function
+    return register
+
+
+def load_extensions():
+    """Run the client side of every extension once: {name: Extension} of the commands they
+    add. One that fails is left out with a line on stderr; the rest and the tool go on."""
+    if _EXTENSIONS_LOADED:
+        return EXTENSIONS
+    _EXTENSIONS_LOADED.append(True)
+    module = sys.modules[__name__]
+    for name, path in extension_files():
+        namespace = {"__name__": "aif_extension_" + name.replace("-", "_"), "__file__": path,
+                     "command": extension_command, "clientlib": module}
+        before = dict(EXTENSIONS)
+        _EXTENSION_LOADING.append(name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                code = compile(fh.read(), path, "exec")
+            exec(code, namespace)
+        except Exception as ex:  # noqa: BLE001, an extension must not break the tool
+            EXTENSIONS.clear()
+            EXTENSIONS.update(before)
+            print("extension {:s} not loaded: {:s}: {:s}".format(name, type(ex).__name__, str(ex)),
+                  file=sys.stderr)
+        finally:
+            _EXTENSION_LOADING.pop()
+        for added in set(EXTENSIONS) - set(before):
+            EXTENSIONS[added].notes = namespace.get("REFERENCE")
+    return EXTENSIONS
+
+
+def extension_reference():
+    """The topic `extensions` of `help`: an entry for each command the extensions add, and the
+    lines an extension gives in its REFERENCE (its helpers). Empty without extensions."""
+    extensions = load_extensions()
+    if not extensions:
+        return ""
+    lines, notes = [], []
+    for extension in extensions.values():
+        lines.append("  {:s}   {:s}".format(extension.synopsis(), extension.help))
+        for line in (extension.reference or "").strip("\n").split("\n"):
+            if line.strip():
+                lines.append("      " + line.strip())
+        text = getattr(extension, "notes", None)
+        if text and text not in notes:
+            notes.append(text)
+    for text in notes:
+        lines += [line for line in text.strip("\n").split("\n") if line.strip()]
+    return "\n## extensions: commands and helpers of extensions/ (docs/extensions.md)\n" + \
+        "\n".join(lines) + "\n"
+
+
 def build_parser():
     parser = Parser(prog="client.py", description=__doc__.split("\n")[0])
     parser.add_argument("--pid", type=int, help="process ID of the Blender to talk to")
     parser.add_argument("--name", dest="blender_name", metavar="NAME",
                         help="the Blender of that name, start --name starts it: several at once")
     commands = parser.add_subparsers(dest="command", required=True)
+    built_in = commands
     start = commands.add_parser("start", help="start a headless Blender, unless one runs")
     start.add_argument("--blender", help="the Blender to start, or a Python with bpy")
     start.add_argument("--no-gpu", action="store_true", help="never draw: Cycles on the CPU in "
@@ -2609,6 +2773,17 @@ def build_parser():
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
+    # The commands of the extensions (extensions/NAME.py), after the built-in ones: a name
+    # that is taken already is refused when the extension loads.
+    for name, extension in list(load_extensions().items()):
+        if name in built_in.choices:
+            print("extension {:s}: {:s} is a built-in command, left out".format(
+                extension.origin, name), file=sys.stderr)
+            del EXTENSIONS[name]
+            continue
+        sub = built_in.add_parser(name, help=extension.help)
+        for flags, options in extension.arguments:
+            sub.add_argument(*flags, **options)
     return parser
 
 
@@ -2663,6 +2838,8 @@ def command(args, blender, out, stdin):
     # helpers say on stderr is ("no GPU drawing ..."), and counted.
     blender.output = lambda text: None
     blender.output_error = lambda text: out(text, sys.stderr)
+    if name in EXTENSIONS:
+        return EXTENSIONS[name].call(args, blender, out)
     if name in ("help", "recipe"):
         # Printed already, Blender or not: here it is only counted.
         return args.help_exit, 0
@@ -4141,6 +4318,8 @@ def main(argv=None, stdin=None):
         args.help_exit = show_help(args.names, out)
     if args.command == "recipe":
         args.help_exit = show_recipe(args.name, args.to, out)
+    if args.command in EXTENSIONS and not EXTENSIONS[args.command].blender:
+        return EXTENSIONS[args.command].call(args, None, out)[0]
     try:
         blender = Blender(pid=args.pid)
     except (RuntimeError, OSError) as ex:
