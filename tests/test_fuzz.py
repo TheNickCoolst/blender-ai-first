@@ -354,6 +354,7 @@ def main():
         process, session = start(blender, directory)
         try:
             fuzz = Fuzz(session, process)
+            cases = []
             check("the channel is the default one: a Unix socket, TCP on Windows",
                   bool(session.get("socket")) == (os.name != "nt"), str(session.get("socket")))
             for name, run in (
@@ -372,10 +373,29 @@ def main():
                      unicode_code),
                     ("150 seeded random requests: an answer for each", random_bytes)):
                 fuzz.case(name, lambda run=run: run(session))
-            rss = [r for r in fuzz.rss if r is not None]
-            check("Blender's memory grew by less than {:g} MB over all cases".format(
-                RSS_GROWTH_MAX), rss and max(rss) - rss[0] < RSS_GROWTH_MAX,
-                "{!s} MB".format(rss))
+                cases.append((name, run))
+            # A second round: a leak grows again, a high-water mark does not. The first round
+            # may raise it once (64 MB after 40 connections at once on macOS Intel, where no
+            # mallopt gives memory back), so the growth counted is that of the second, from
+            # its start to its end: while 16 MB requests are read it peaks for a while (230 MB
+            # with the 5.4 alpha) and then comes back.
+            first = len(fuzz.rss)
+            for name, run in cases:
+                fuzz.case(name + " (again)", lambda run=run: run(session))
+            rss = [r for r in fuzz.rss[first - 1:] if r is not None]
+            check("Blender's memory grew by less than {:g} MB over a second round of all "
+                  "cases".format(RSS_GROWTH_MAX), rss and rss[-1] - rss[0] < RSS_GROWTH_MAX,
+                  "{!s} MB, first round {!s} MB".format(rss, fuzz.rss[:first]))
+            before = fuzz.ping_rss()
+            held = ask(session, type="exec", code="import numpy as _np\n_big = _np.ones("
+                       "300 * 1024 * 1024 // 8)\nresult = 1")
+            during = fuzz.ping_rss()
+            ask(session, type="exec", code="del _big")
+            after = fuzz.ping_rss()
+            check("ping's rss_mb is the memory now, not the peak (macOS: task_info): up by "
+                  "300 MB while a step holds it, down again once it is freed",
+                  bool(held and held.get("ok")) and during - before > 250 and
+                  during - after > 250, "{} {} {} MB".format(before, during, after))
         finally:
             harness.stop(process)
             if process.poll() is None:

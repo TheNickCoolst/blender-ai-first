@@ -697,6 +697,8 @@ class _Timer:
     __slots__ = (
         "armed",
         "condition",
+        "seen",
+        "woken",
     )
 
     def __init__(self):
@@ -705,6 +707,13 @@ class _Timer:
         self.condition = threading.Condition()
         # The `_Watchdog` of the step that runs, while its time is not up.
         self.armed = None
+        # How often `arm` and `disarm` woke the thread, and up to which of those it has looked
+        # at `armed` since: until then it was told to wake but may not run yet. In its wait
+        # it then looks asleep to `_until_parked`, and ran Python once a step's operator let
+        # go of Python's lock: Blender 4.5 crashed (Windows, and Linux with
+        # BLENDER_AI_FIRST_TIMER=thread, every other run of test_channel).
+        self.woken = 0
+        self.seen = 0
         ready = threading.Event()
         threading.Thread(target=self._run, args=(ready,), name="ai_first_timer",
                          daemon=True).start()
@@ -715,17 +724,32 @@ class _Timer:
         """Stop the code of ``watchdog`` once its time is up (its thread, before the code)."""
         with self.condition:
             self.armed = watchdog
-            self.condition.notify_all()
+            self._wake()
+        self._until_seen()
         _until_parked()
 
     def disarm(self, watchdog):
         """The code of ``watchdog`` ended."""
         with self.condition:
-            if self.armed is not watchdog:
-                return
-            self.armed = None
-            self.condition.notify_all()
+            if self.armed is watchdog:
+                self.armed = None
+                self._wake()
+        self._until_seen()
+        # Also when the time was up: the timer fired and is on its way back to its wait.
         _until_parked()
+
+    def _wake(self):
+        """Under ``condition``."""
+        self.woken += 1
+        self.condition.notify_all()
+
+    def _until_seen(self):
+        import time
+
+        end = time.monotonic() + ASLEEP_WAIT
+        while self.seen != self.woken and time.monotonic() < end:
+            # Lets go of Python's lock: the thread gets there.
+            time.sleep(0.0005)
 
     def _run(self, ready):
         import time
@@ -733,6 +757,7 @@ class _Timer:
         ready.set()
         while True:
             with self.condition:
+                self.seen = self.woken
                 watchdog = self.armed
                 if watchdog is None:
                     self.condition.wait()
@@ -2587,17 +2612,9 @@ def _memory_return():
     import ctypes
     import sys
 
-    global _relieve
     if sys.platform == "darwin":
         # Its ctypes now, before the sandbox (`_memory_mb_mac`).
         _memory_mb_mac()
-        try:
-            relieve = ctypes.CDLL(None).malloc_zone_pressure_relief
-            relieve.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-            relieve.restype = ctypes.c_size_t
-            _relieve = relieve
-        except (OSError, AttributeError):
-            pass
         return
     if not sys.platform.startswith("linux"):
         return
@@ -2607,23 +2624,6 @@ def _memory_return():
     except (OSError, AttributeError):
         # Not glibc (musl).
         pass
-
-
-# macOS: malloc_zone_pressure_relief of libmalloc, set by `_memory_return`; None elsewhere.
-_relieve = None
-
-
-def _memory_relieve():
-    """
-    After a request of more than MMAP_FROM bytes: macOS's malloc keeps the freed blocks of such
-    a request in a cache of its own, Blender stayed 70 MB larger after three requests of 16 MB
-    (test_fuzz). Hands them back to the system. glibc does that by itself (`_memory_return`).
-    """
-    if _relieve is not None:
-        try:
-            _relieve(None, 0)
-        except Exception:
-            pass
 
 
 def _close_after_answer(connection, wait=1.0):
@@ -2691,7 +2691,6 @@ def _connection_handle(state, connection):
 
             response = None
             request = None
-            big = len(line) > MMAP_FROM
             if len(line) > REQUEST_SIZE_MAX:
                 response = {"ok": False, "error": "The request is too large"}
             elif not line.endswith(b"\n"):
@@ -2795,10 +2794,6 @@ def _connection_handle(state, connection):
             finally:
                 if job is not None:
                     job["sent"].set()
-            if big:
-                # Its memory back to the system now, not with the next big one (macOS).
-                line = request = job = None
-                _memory_relieve()
             if close:
                 _close_after_answer(connection)
                 return
