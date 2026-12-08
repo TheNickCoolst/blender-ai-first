@@ -147,7 +147,7 @@ def test_stuck(agent, pid):
 
 
 def test_memory(agent):
-    """--name, the memory note and gc, in a Blender of its own that may use 1.6 times what it
+    """--name, the memory note and gc, in a Blender of its own that may use 1.2 times what it
     uses after start (Blender 5.3 starts in 175 MB on Windows, 300 MB on Linux: a fixed limit
     is past half on one and not on the other)."""
     code, out, err = agent("--name", "a b", "ping")
@@ -156,7 +156,10 @@ def test_memory(agent):
     code, out, err = agent("--name", "mem", "start", "--blender", blender_path())
     check("--name mem start: a Blender of that name", code == 0, out + err)
     try:
-        limit = round(json.loads(out)["rss_mb"] * 1.6)
+        # What it uses after start depends on how far the warm-up got: macOS CI measured 349 MB
+        # 3 s after one start and 241 MB in the next one. 1.2 times keeps half the limit
+        # (0.6 times) under the second even when it measures 40 % less than the first.
+        limit = round(json.loads(out)["rss_mb"] * 1.2)
         agent("--name", "mem", "stop")
         agent.env["BLENDER_AI_FIRST_MEMORY_MB"] = str(limit)
         agent("--name", "mem", "start", "--blender", blender_path())
