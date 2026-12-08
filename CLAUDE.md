@@ -30,7 +30,8 @@ else uses it. You see the scene only through the commands below.
    `render out/frames --changed` renders only the frames that changed.
 5. `sheet out/frames out/sheet.jpg` and read it: the check finds broken output, not ugly
    output. Judge the motion from the sheet.
-6. `save out/NAME.blend`.
+6. `save out/NAME.blend`. Then `report out/report.md` (add `--frames out/frames --video
+   out/film.mp4`): what you made, for the user, with the pictures in `out/`.
 
 ## Rules
 

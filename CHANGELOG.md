@@ -4,6 +4,10 @@ One entry per wave, newest first, condensed from [ROADMAP.md](ROADMAP.md) (the f
 what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table; their entries
 come from its summary. Item numbers refer to the list of ideas.
 
+## Unreleased
+- `vehicle()`: car, van, truck, bike and boat in their usual sizes, each wheel its own child; `drive()` moves one along its +x or to a point, the wheels rolling without slipping.
+- `report FILE`: what a session made, as Markdown for the person who asked: ready or not, the pictures and files of the folder, check, scene, steps, cost.
+
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).
 - `simulate` command (bake; `--detach` in a second Blender, `--apply`); check `E sim-explodes`, `E fell-through`.
