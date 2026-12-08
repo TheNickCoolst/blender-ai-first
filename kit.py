@@ -415,8 +415,8 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
       (m) or in a vertex group; curl, clump 0 to 1: twisted, in tufts; Cycles and EEVEE
 ## render: settings and output
   render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-      device="CPU", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
-      EEVEE, CYCLES (denoised) or WORKBENCH; device GPU: Cycles on the GPU or an error; sizes
+      device="AUTO", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
+      EEVEE, CYCLES (denoised) or WORKBENCH; device AUTO: an NVIDIA GPU if any; sizes
       even (video); flat_colors: no tone mapping; quality draft: half size, 8 samples
   render DIR [--start --end --every N --missing --changed --draft --estimate --detach N --wait]
       frames DIR/0001.png ...; --start/--end N: from, to; --every N: every Nth; --missing:
@@ -1805,11 +1805,53 @@ def _engine(scene, engine, samples):
         scene.cycles.denoising_prefilter = 'FAST'
 
 
+# The GPU Cycles renders on with device="AUTO", found once: (kind, names) or None.
+_AUTO_GPU = []
+# Kinds whose kernels come ready to run: HIP, Metal and oneAPI build theirs at the first render,
+# minutes, so AUTO leaves them to device="GPU".
+_AUTO_GPU_KINDS = ("OPTIX", "CUDA")
+
+
+def _auto_gpu():
+    """A real GPU for Cycles, with ready kernels (_AUTO_GPU_KINDS): its kind, else None. Not a
+    virtual machine's (Apple Paravirtual device: a render there never ends), not with
+    BLENDER_AI_FIRST_GPU=off. Asked once a session."""
+    if not _AUTO_GPU:
+        found = None
+        addon = bpy.context.preferences.addons.get("cycles")
+        if addon is not None and not _gpu_off():
+            prefs = addon.preferences
+            before = prefs.compute_device_type
+            for kind in _AUTO_GPU_KINDS:
+                try:
+                    prefs.compute_device_type = kind
+                except TypeError:
+                    continue
+                prefs.get_devices()
+                devices = [d for d in prefs.devices if d.type == kind and
+                           "paravirtual" not in d.name.lower()]
+                if devices:
+                    found = kind
+                    for device in prefs.devices:
+                        device.use = device in devices
+                    break
+            if found is None:
+                with contextlib.suppress(TypeError):
+                    prefs.compute_device_type = before
+        _AUTO_GPU.append(found)
+    return _AUTO_GPU[0]
+
+
 def _device(scene, device):
-    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is)."""
+    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is);
+    AUTO: on a GPU with ready kernels where there is one (_auto_gpu), else the CPU."""
     kind = str(device).upper()
+    if kind == "AUTO":
+        if hasattr(scene, "cycles"):
+            scene.cycles.device = 'GPU' if _auto_gpu() else 'CPU'
+        return
     if kind not in ("CPU", "GPU"):
-        raise ValueError("no device {!r}, use CPU or GPU".format(device))
+        raise ValueError("no device {!r}, use CPU, GPU or AUTO".format(device))
     if kind == "GPU" and use_gpu() == "CPU":
         raise RuntimeError("no GPU for Cycles in this Blender (doctor lists its devices): "
                            "render_setup(..., device=\"CPU\")")
@@ -1823,7 +1865,7 @@ _DRAFT_SUBDIVISION = 1
 
 
 def render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-                 device="CPU", quality="final"):
+                 device="AUTO", quality="final"):
     scene = bpy.context.scene
     kind = str(quality).lower()
     if kind not in ("final", "draft"):
