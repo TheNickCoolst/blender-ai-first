@@ -2399,6 +2399,9 @@ def _qc37_covered(scene):
     shift = 1 - scene.frame_start
     covered = set()
     for item in _title_list(scene):  # noqa: F821, kit.py
+        if item["kind"] == "watermark":
+            # Small, in a corner: the picture is still the frame.
+            continue
         first = item["start"] + shift
         covered.update(range(first, first + item["frames"]))
     return covered
@@ -2598,10 +2601,53 @@ def qc_video(video, directory, expect=None):
     return found
 
 
-def qc_run(directory=None, video=None, expect=None):
+# check DIR --loop: the film is to play again and again. The step from the last frame to the first
+# is looked at like a step from one frame to the next: this many times the usual one is a jump.
+_LOOP_JUMP = 3.0
+# At most this many steps between frames are measured, spread over the film.
+_LOOP_STEPS = 48
+
+
+def _qc38_loop(directory, expect=None):
+    """W loop-jump: the last frame does not lead into the first as frames lead into the next.
+    W loop-double: the last frame is the first again, shown twice in a loop."""
+    import numpy as np
+    files, _extra = _scene_frames(directory, expect)
+    numbers = sorted(files)
+    if len(numbers) < 3:
+        return []
+    cache = {}
+
+    def picture(number):
+        if number not in cache:
+            cache[number] = _small(aif_pixels(  # noqa: F821, kit.py
+                os.path.join(directory, files[number])), 80)
+        return cache[number]
+    pairs = list(zip(numbers, numbers[1:]))
+    if len(pairs) > _LOOP_STEPS:
+        pairs = [pairs[round(i * (len(pairs) - 1) / (_LOOP_STEPS - 1))]
+                 for i in range(_LOOP_STEPS)]
+    steps = sorted(float(np.abs(picture(a) - picture(b)).mean()) for a, b in pairs)
+    usual = steps[len(steps) // 2]
+    wrap = float(np.abs(picture(numbers[-1]) - picture(numbers[0])).mean())
+    if wrap < 1e-3 and usual > 2e-3:
+        return [["W", "loop-double", "frame {:d} is frame {:d} again: in a loop it shows twice, "
+                 "a stutter; the film ends one frame sooner (frame_end = {:d})".format(
+                     numbers[-1], numbers[0], numbers[-1] - 1)]]
+    if wrap > _LOOP_JUMP * usual + 0.01:
+        return [["W", "loop-jump", "from frame {:d} back to {:d} the picture changes {:.0f} times "
+                 "as much as from a frame to the next: the loop jumps; the last keys as the "
+                 "first, at frame_end + 1 (loop(ob), turntable())".format(
+                     numbers[-1], numbers[0], wrap / max(usual, 1e-4))]]
+    return []
+
+
+def qc_run(directory=None, video=None, expect=None, loop=False):
     found = qc_scene()
     if directory:
         found += qc_frames(directory, expect)
+        if loop:
+            found += _qc38_loop(directory, expect)
         if video:
             found += qc_video(video, directory, expect)
     # The scene's criteria last: "no E" and "no W" go by what was found before them.
