@@ -1,6 +1,10 @@
 # Every test, headless, with Blender as the bpy module from PyPI on Linux, Windows and macOS.
 # A failed test file becomes an annotation of the run with its failed checks (run_all.py writes
 # them), so the result can be read without the log.
+# A branch of this repository is tested on its push; the checks of that commit show on its pull
+# request as well. pull_request runs only for a pull request from a fork: before, every commit of
+# a pull request ran twice (push and pull_request), and the runners (20 jobs at once, 5 of them
+# macOS) queued for up to an hour.
 name: tests
 
 on:
@@ -12,12 +16,13 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
     name: ${{ matrix.os }} bpy ${{ matrix.bpy }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     # About twice what a run takes (Linux 15, Windows 25, macOS 13 minutes): a hang costs little.
     # macOS minutes count ten times in a private repository; a macOS job that hung to 90 minutes
@@ -34,18 +39,26 @@ jobs:
           - {os: ubuntu-latest, python: "3.11", bpy: "4.5.*", minutes: 35, test_seconds: 600}
           - {os: ubuntu-latest, python: "3.11", bpy: "4.2.*", minutes: 35, test_seconds: 600}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         id: python
         with:
           python-version: ${{ matrix.python }}
       - name: Libraries bpy loads (Linux)
         if: runner.os == 'Linux'
+        # Most are on the runner image already: only the missing ones are installed, and
+        # apt-get update (up to 2.5 minutes when the mirror is slow) runs only then.
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libx11-6 libxrender1 libxxf86vm1 \
-            libxfixes3 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libglx-mesa0 \
-            libgl1-mesa-dri libgomp1
+          missing=""
+          for p in libx11-6 libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 \
+                   libice6 libgl1 libegl1 libglx-mesa0 libgl1-mesa-dri libgomp1; do
+            dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || missing="$missing $p"
+          done
+          echo "missing:${missing:- none}"
+          if [ -n "$missing" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends $missing
+          fi
       # A Windows runner has no OpenGL 4.3 (no GPU, GDI only): Blender ends on EEVEE, Workbench
       # and look. Mesa's OpenGL next to python.exe draws on the CPU: its Direct3D 12 driver on
       # WARP, the software device of Windows. llvmpipe of Mesa 26 (LLVM 22) ends Blender on the
@@ -69,8 +82,10 @@ jobs:
         run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
       # Each engine in a Python of its own and through the channel: where Blender ends, the
       # log says which and how (the crash file of Blender is printed after the tests).
+      # A diagnosis (30-45 s), not a test: by hand (workflow_dispatch) only. The nightly Windows
+      # jobs and the crash files after a failure say where Blender ends.
       - name: engines (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         shell: pwsh
         run: |

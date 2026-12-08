@@ -64,6 +64,7 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
 | `server.py` | the channel inside Blender (`blender -b --python server.py` or `python3 server.py` with `bpy`) |
 | `kit.py` | helper functions the client loads into Blender once |
 | `qc.py` | quality check for scene, pictures and video |
+| `extensions/` | your own commands and helpers, without editing the files above ([docs/extensions.md](docs/extensions.md)) |
 | `ROADMAP.md` | what came in which wave |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | changes per wave; how to work on this folder |
 | `pyproject.toml`, `Dockerfile` | package and container |

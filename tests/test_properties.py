@@ -290,13 +290,18 @@ def test_scene_files():
     for source, expected in (('say: "a \\"b\\" # c"  # note', {"say": 'a "b" # c'}),
                              ("say: 'it''s' # note", {"say": "it's"}),
                              ('v: ["\\\\", "x"]', {"v": ["\\", "x"]}),
-                             ("v: [.inf, -.inf, 1e3, 07]", {"v": [float("inf"), float("-inf"),
-                                                                 1000.0, 7]})):
+                             ("v: [1e3, 07, -2.5, inf]", {"v": [1000.0, 7, -2.5, "inf"]})):
         try:
             found = clientlib.parse_scene_file(source)
         except ValueError as ex:
             found = ex
         check("scene file: {:s}".format(source), same(found, expected), repr(found))
+    try:
+        clientlib.parse_scene_file("v: [.inf, 1]")
+        said = None
+    except clientlib.SceneFileError as ex:
+        said = str(ex)
+    check("scene file: .inf, YAML's infinity, is refused in one line", said is not None, said)
     prove("scene file: a broken YAML file is one SceneFileError, never a traceback",
           broken_yaml, only_scene_errors, shrink_text, RUNS * 3)
     prove("scene file: random text is one SceneFileError, never a traceback",

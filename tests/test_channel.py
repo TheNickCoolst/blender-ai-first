@@ -72,7 +72,11 @@ def test_timeout(session):
 
     # A call into C is not interrupted, the stop comes when it returns. Before Blender 5 the
     # stop is a SIGALRM (server.py, `_quiet_install`): it ends a sleep at once.
-    new = cli("run", "-c", "result = bpy.app.version >= (5, 0, 0)")[1] == "true\n"
+    # Without SIGALRM (Windows, BLENDER_AI_FIRST_TIMER=thread) a thread keeps the time limit,
+    # as in 5.x: the sleep goes on to its end.
+    new = cli("run", "-c", "import signal\nresult = bpy.app.version >= (5, 0, 0) or "
+              "not hasattr(signal, 'setitimer')")[1] == "true\n" or \
+        os.environ.get("BLENDER_AI_FIRST_TIMER", "").strip().lower() == "thread"
     result = cli("run", "--timeout", "0.5", "-c", "import time\ntime.sleep(1.5)\nafter = 1")
     check("a long call into C is stopped when it returns" if new else
           "before Blender 5, a sleep is stopped at the limit",
