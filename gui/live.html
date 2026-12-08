@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blender live</title>
 <style>
-  :root { color-scheme: dark; --fg: #e6e6e6; --dim: #8a8f98; --bg: #16181d; --panel: rgba(22,24,29,.82);
-          --line: rgba(255,255,255,.08); --hot: #f5a524; --ok: #3ecf8e; --bad: #f2555a; }
+  :root { color-scheme: dark; --fg: #e6e6e6; --dim: #8a8f98; --bg: #16181d; --panel: rgba(22,24,29,.85);
+          --line: rgba(255,255,255,.08); --hot: #f5a524; --ok: #3ecf8e; --bad: #f2555a; --sel: #5ab0ff; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
                font: 12px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  [hidden] { display: none !important; }
   #view { position: absolute; inset: 0; }
   .bar { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px;
          align-items: center; pointer-events: none; }
@@ -18,18 +19,25 @@
   #status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
                     margin-right: 6px; background: var(--dim); vertical-align: 1px; }
   #status.ok::before { background: var(--ok); } #status.bad::before { background: var(--bad); }
-  #status.busy::before { background: var(--hot); }
+  #status.busy::before { background: var(--hot); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
   .spacer { flex: 1; }
-  button { font: inherit; white-space: nowrap; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); white-space: nowrap;
            border-radius: 6px; padding: 3px 8px; cursor: pointer; backdrop-filter: blur(6px); }
   button:hover { border-color: rgba(255,255,255,.25); } button.on { border-color: var(--hot); color: var(--hot); }
-  [hidden] { display: none !important; }
-  #steps { position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 40%; overflow: auto;
+  #bottom { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px;
+            max-height: 45%; pointer-events: none; }
+  #bottom > * { pointer-events: auto; }
+  #timeline { display: flex; gap: 8px; align-items: center; }
+  #timeline input { flex: 1; accent-color: var(--hot); min-width: 60px; }
+  #tlabel { color: var(--dim); min-width: 9em; text-align: right; font-variant-numeric: tabular-nums; }
+  #steps { overflow: auto; min-height: 0;
            background: var(--panel); border: 1px solid var(--line); border-radius: 6px; backdrop-filter: blur(6px);
            font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   #steps.closed .row { display: none; } #steps .head { padding: 4px 8px; color: var(--dim); cursor: pointer;
            font-family: ui-sans-serif, system-ui, sans-serif; }
-  .row { display: flex; gap: 8px; padding: 1px 8px; border-top: 1px solid var(--line); white-space: nowrap; }
+  .row { display: flex; gap: 8px; padding: 1px 8px; border-top: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
+  .row:hover { background: rgba(255,255,255,.04); }
   .row .n { color: var(--dim); width: 2.5em; text-align: right; flex: none; }
   .row .t { color: var(--dim); flex: none; } .row .c { overflow: hidden; text-overflow: ellipsis; }
   .row.changed .c::before { content: "~ "; color: var(--hot); }
@@ -39,6 +47,22 @@
            text-align: center; pointer-events: none; padding: 20px; }
   #empty code { color: var(--fg); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; }
   #error { color: var(--bad); }
+  #pic { position: absolute; right: 8px; top: 72px; width: 32%; max-width: 280px; min-width: 120px; cursor: zoom-in;
+         background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  #pic img { display: block; width: 100%; } #pic div { padding: 2px 6px; color: var(--dim); font-size: 11px;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pic.fresh { animation: picfresh 2s ease-out; }
+  @keyframes picfresh { from { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot); } }
+  #big { position: absolute; inset: 0; background: rgba(0,0,0,.85); display: grid; place-items: center; cursor: zoom-out; z-index: 5; }
+  #big img { max-width: 96%; max-height: 92%; }
+  #card { position: absolute; left: 8px; top: 72px; width: min(420px, calc(100% - 16px)); max-height: 45%; overflow: auto;
+          background: var(--panel); border: 1px solid var(--sel); border-radius: 6px; padding: 8px; backdrop-filter: blur(6px);
+          box-sizing: border-box; }
+  #card h3 { margin: 0 0 6px; font-size: 13px; color: var(--sel); }
+  #card .what { color: var(--dim); margin-top: 6px; }
+  #card pre { margin: 2px 0 0; padding: 6px; background: rgba(0,0,0,.3); border-radius: 4px; overflow: auto; max-height: 9em;
+              font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+  #card .x { float: right; border: 0; padding: 0 4px; background: none; }
 </style>
 </head>
 <body>
@@ -55,7 +79,17 @@
   <button id="follow" class="on" title="Frame the scene after each change">Follow</button>
   <button id="fit" title="Frame the whole scene">Fit</button>
 </div>
-<div id="steps"><div class="head">Agent steps</div></div>
+<div id="pic" hidden title="The newest picture of the agent: click to enlarge"><img alt=""><div></div></div>
+<div id="big" hidden><img alt=""></div>
+<div id="card" hidden></div>
+<div id="bottom">
+  <div id="timeline" class="pill" hidden>
+    <input id="slider" type="range" min="0" max="0" value="0" title="Earlier states of the scene">
+    <span id="tlabel"></span>
+    <button id="live" class="on" title="Back to the scene as it is now">Live</button>
+  </div>
+  <div id="steps"><div class="head">Agent steps</div></div>
+</div>
 <script type="module">
 // three.js r170 and the three addons below, one file, no network needed (vendor/README.md).
 import * as THREE from "./vendor/three-live.min.js";
@@ -85,7 +119,8 @@ camera.position.set(6, 5, 8);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 let model = null, mixer = null, sceneCamera = null, useSceneCam = false, wire = false, follow = true;
-let seenRev = -1, firstModel = true, loading = false, wanted = 0;
+let shownRev = -1, newestRev = 0, firstModel = true, pinned = false, loadToken = 0, timeline = [];
+let selected = null, selBox = null;
 const flashes = [];
 const clock = new THREE.Clock();
 
@@ -115,8 +150,7 @@ function fit(object, animate) {
   const to = center.clone().add(dir.multiplyScalar(dist));
   camera.near = Math.max(0.001, dist / 1000); camera.far = dist * 100; camera.updateProjectionMatrix();
   grid.position.y = box.min.y - 0.001;
-  const s = Math.max(1, Math.pow(10, Math.ceil(Math.log10(size))) / 2);
-  grid.scale.setScalar(s);
+  grid.scale.setScalar(Math.max(1, Math.pow(10, Math.ceil(Math.log10(size))) / 2));
   if (!animate) { camera.position.copy(to); controls.target.copy(center); return; }
   const fromP = camera.position.clone(), fromT = controls.target.clone(), t0 = performance.now();
   (function step() {
@@ -124,6 +158,14 @@ function fit(object, animate) {
     camera.position.lerpVectors(fromP, to, e); controls.target.lerpVectors(fromT, center, e);
     if (k < 1) requestAnimationFrame(step);
   })();
+}
+
+// The Blender object a three.js node belongs to: GLTFLoader keeps the original name in userData.
+const blenderName = (o) => o.userData?.name ?? o.name;
+function objectNode(o) {
+  // Up to the node right below the glTF scene: a Blender object of several materials is a group.
+  while (o.parent && o.parent !== model) o = o.parent;
+  return o;
 }
 
 // What each mesh looked like, by name: what is new or moved lights up after an update.
@@ -139,15 +181,15 @@ function signature(root) {
   return out;
 }
 
-function flash(meshes) {
+function flash(meshes, color = 0xf5a524) {
   for (const m of meshes) {
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     for (let i = 0; i < mats.length; i++) {
-      const mat = mats[i].clone();
+      const mat = mats[i].userData.baseEmissive ? mats[i] : mats[i].clone();
       if (!mat.emissive) continue;
-      mat.userData.baseEmissive = mat.emissive.clone();
+      mat.userData.baseEmissive ??= mat.emissive.clone();
       mats[i] = mat;
-      flashes.push({ mat, t0: performance.now() });
+      flashes.push({ mat, t0: performance.now(), color: new THREE.Color(color) });
     }
     m.material = Array.isArray(m.material) ? mats : mats[0];
   }
@@ -158,59 +200,141 @@ function applyWire() {
   model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) m.wireframe = wire; });
 }
 
-async function load(rev) {
-  wanted = Math.max(wanted, rev);
-  if (loading) return;
-  loading = true;
+async function loadRev(rev) {
+  const token = ++loadToken;
   try {
-    while (wanted > seenRev) {
-      const target = wanted;
-      const gltf = await new GLTFLoader().loadAsync("scene.glb?rev=" + target);
-      const next = gltf.scene;
-      next.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
-      const before = model ? signature(model) : null;
-      const after = signature(next);
-      if (model) scene.remove(model);
-      model = next;
-      scene.add(model);
-      applyWire();
-      if (before) {
-        const changed = [];
-        next.traverse((o) => { if (o.isMesh && before.get(o.name || o.uuid) !== after.get(o.name || o.uuid)) changed.push(o); });
-        if (changed.length && changed.length < 200) flash(changed);
-      }
-      mixer = null;
-      $("play").hidden = !gltf.animations.length;
-      if (gltf.animations.length) {
-        mixer = new THREE.AnimationMixer(model);
-        for (const clip of gltf.animations) mixer.clipAction(clip).play();
-        mixer.timeScale = $("play").classList.contains("on") ? 1 : 0;
-      }
-      sceneCamera = gltf.cameras[0] ?? null;
-      if (sceneCamera) { sceneCamera.aspect = camera.aspect; sceneCamera.updateProjectionMatrix(); }
-      $("cam").hidden = !sceneCamera;
-      if (!sceneCamera) { useSceneCam = false; $("cam").classList.remove("on"); }
-      if (firstModel || follow) fit(model, !firstModel);
-      firstModel = false;
-      $("empty").hidden = true;
-      seenRev = target;
+    const gltf = await new GLTFLoader().loadAsync("scene.glb?rev=" + rev);
+    if (token !== loadToken) return;  // A newer request came while this one loaded.
+    const next = gltf.scene;
+    next.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    const before = model ? signature(model) : null;
+    const after = signature(next);
+    if (model) scene.remove(model);
+    model = next;
+    scene.add(model);
+    applyWire();
+    if (before && !pinned) {
+      const changed = [];
+      next.traverse((o) => { if (o.isMesh && before.get(o.name || o.uuid) !== after.get(o.name || o.uuid)) changed.push(o); });
+      if (changed.length && changed.length < 200) flash(changed);
     }
+    mixer = null;
+    $("play").hidden = !gltf.animations.length;
+    if (gltf.animations.length) {
+      mixer = new THREE.AnimationMixer(model);
+      for (const clip of gltf.animations) mixer.clipAction(clip).play();
+      mixer.timeScale = $("play").classList.contains("on") ? 1 : 0;
+    }
+    sceneCamera = gltf.cameras[0] ?? null;
+    if (sceneCamera) { sceneCamera.aspect = camera.aspect; sceneCamera.updateProjectionMatrix(); }
+    $("cam").hidden = !sceneCamera;
+    if (!sceneCamera) { useSceneCam = false; $("cam").classList.remove("on"); }
+    if (firstModel || (follow && !pinned)) fit(model, !firstModel);
+    firstModel = false;
+    $("empty").hidden = true;
+    shownRev = rev;
+    if (selected) select(findByName(selected), false);
+    showTimeline();
   } catch (err) {
     $("error").hidden = false; $("error").textContent = "load: " + err.message;
-  } finally {
-    loading = false;
   }
 }
 
-let shownSteps = 0;
+function findByName(name) {
+  let found = null;
+  model?.traverse((o) => { if (!found && o !== model && o.parent === model && blenderName(o) === name) found = o; });
+  return found;
+}
+
+// The timeline: every scene live.py keeps; dragging back pins the view there.
+function showTimeline() {
+  const box = $("timeline"), slider = $("slider");
+  box.hidden = timeline.length < 2;
+  slider.max = Math.max(0, timeline.length - 1);
+  const at = timeline.findIndex((t) => t[0] === shownRev);
+  if (at >= 0 && document.activeElement !== slider) slider.value = at;
+  const t = timeline[at];
+  $("tlabel").textContent = t ? (t[1] ? "after step " + t[1] : "start") + " · " + t[2] : "";
+  // Pinned to an earlier scene: the steps that came after it are dimmed.
+  for (const row of $("steps").querySelectorAll(".row")) {
+    row.style.opacity = pinned && t && +row.children[0].textContent > t[1] ? "0.35" : "";
+  }
+  $("live").classList.toggle("on", !pinned);
+  $("live").textContent = pinned ? "Back to live" : "Live";
+}
+$("slider").oninput = (e) => {
+  const t = timeline[+e.target.value];
+  if (!t) return;
+  pinned = t[0] !== newestRev;
+  loadRev(t[0]);
+};
+$("live").onclick = () => { pinned = false; loadRev(newestRev); };
+
+// Click on an object: which step made it and which changed it last.
+async function select(node, fetchInfo = true) {
+  if (selBox) { scene.remove(selBox); selBox = null; }
+  if (!node) { if (fetchInfo) { selected = null; $("card").hidden = true; } return; }
+  selected = blenderName(node);
+  selBox = new THREE.BoxHelper(node, 0x5ab0ff);
+  scene.add(selBox);
+  if (!fetchInfo) return;
+  const card = $("card");
+  card.hidden = false;
+  card.innerHTML = "";
+  const close = document.createElement("button");
+  close.className = "x"; close.textContent = "✕"; close.onclick = () => select(null);
+  const title = document.createElement("h3");
+  title.textContent = selected;
+  card.append(close, title);
+  let info = null;
+  try { info = (await (await fetch("objects")).json())[selected]; } catch { info = null; }
+  const part = (label, step) => {
+    const what = document.createElement("div");
+    what.className = "what";
+    what.textContent = step ? label + " in step " + step.n + " (" + step.time + ")" : label + " before live.py looked";
+    card.append(what);
+    if (step) { const pre = document.createElement("pre"); pre.textContent = step.code; card.append(pre); }
+  };
+  if (!info) { part("Made", null); return; }
+  part("Made", info.made);
+  if (info.changed) part("Last changed", info.changed);
+}
+
+const down = new THREE.Vector2();
+renderer.domElement.addEventListener("pointerdown", (e) => down.set(e.clientX, e.clientY));
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!model || down.distanceTo(new THREE.Vector2(e.clientX, e.clientY)) > 4) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, useSceneCam && sceneCamera ? sceneCamera : camera);
+  const hit = ray.intersectObject(model, true).find((h) => h.object.isMesh && h.object.visible);
+  select(hit ? objectNode(hit.object) : null);
+});
+addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); $("big").hidden = true; } });
+
+// Click on a step: what it made or changed lights up.
+async function showStep(n) {
+  let objects = {};
+  try { objects = await (await fetch("objects")).json(); } catch { return; }
+  const hit = [];
+  for (const [name, info] of Object.entries(objects)) {
+    if (info.made?.n === n || info.changed?.n === n) {
+      findByName(name)?.traverse((o) => { if (o.isMesh) hit.push(o); });
+    }
+  }
+  if (hit.length) flash(hit, 0x5ab0ff);
+}
+
+let shownSteps = 0, pictureMtime = null;
 function show(state) {
   const status = $("status");
-  status.textContent = state.pid ? "Blender " + state.pid : state.state;
-  status.className = "pill " + (state.pid ? "ok" : state.state.startsWith("lost") ? "bad" : "busy");
+  status.textContent = state.busy ? "agent working…" : state.pid ? "Blender " + state.pid : state.state;
+  status.className = "pill " + (state.busy ? "busy" : state.pid ? "ok" : state.state.startsWith("lost") ? "bad" : "");
   status.title = state.state;
   const info = $("info");
   info.hidden = !state.rev;
-  info.textContent = state.objects + " objects · update " + state.rev + " · " + state.export_ms + " ms";
+  info.textContent = state.objects + " objects · " + state.export_ms + " ms";
   $("error").hidden = !state.error;
   $("error").textContent = state.error;
   const box = $("steps");
@@ -221,13 +345,29 @@ function show(state) {
     row.className = "row" + (s.changed ? " changed" : "") + (s.n > shownSteps && shownSteps ? " fresh" : "");
     row.innerHTML = '<span class="n"></span><span class="t"></span><span class="c"></span>';
     row.children[0].textContent = s.n; row.children[1].textContent = s.time; row.children[2].textContent = s.code;
-    row.title = s.code;
+    row.title = "Click: light up what this step made or changed\n\n" + s.code;
+    row.onclick = () => showStep(s.n);
     box.appendChild(row);
   }
   box.querySelector(".head").textContent = "Agent steps" + (last ? " (" + last + ")" : "");
   box.scrollTop = box.scrollHeight;
   shownSteps = last;
-  if (state.rev > seenRev && state.bytes) load(state.rev);
+  timeline = state.timeline || [];
+  if (state.picture && state.picture.mtime !== pictureMtime) {
+    pictureMtime = state.picture.mtime;
+    const pic = $("pic");
+    pic.querySelector("img").src = "picture?t=" + pictureMtime;
+    pic.querySelector("div").textContent = state.picture.name;
+    pic.hidden = false;
+    pic.classList.remove("fresh"); void pic.offsetWidth; pic.classList.add("fresh");
+  }
+  if (state.rev !== newestRev && state.bytes) {
+    // A smaller revision too: live.py follows another Blender now.
+    if (state.rev < newestRev) pinned = false;
+    newestRev = state.rev;
+    if (!pinned) loadRev(newestRev);
+  }
+  showTimeline();
 }
 
 function connect() {
@@ -245,6 +385,8 @@ $("wire").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire)
 $("cam").onclick = (e) => { useSceneCam = !useSceneCam; e.target.classList.toggle("on", useSceneCam); };
 $("play").onclick = (e) => { const on = e.target.classList.toggle("on"); if (mixer) mixer.timeScale = on ? 1 : 0; };
 $("steps").querySelector(".head").onclick = () => $("steps").classList.toggle("closed");
+$("pic").onclick = () => { $("big").querySelector("img").src = $("pic").querySelector("img").src; $("big").hidden = false; };
+$("big").onclick = () => { $("big").hidden = true; };
 
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
@@ -253,8 +395,9 @@ renderer.setAnimationLoop(() => {
   for (let i = flashes.length - 1; i >= 0; i--) {
     const f = flashes[i], k = (now - f.t0) / 1500;
     if (k >= 1) { f.mat.emissive.copy(f.mat.userData.baseEmissive); flashes.splice(i, 1); continue; }
-    f.mat.emissive.copy(f.mat.userData.baseEmissive).lerp(new THREE.Color(0xf5a524), 0.8 * (1 - k));
+    f.mat.emissive.copy(f.mat.userData.baseEmissive).lerp(f.color, 0.8 * (1 - k));
   }
+  if (selBox) selBox.update();
   controls.update();
   renderer.render(scene, useSceneCam && sceneCamera ? sceneCamera : camera);
 });

@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -20,6 +21,9 @@ from harness import blender_path, check, finish  # noqa: E402
 from test_watch import Agent  # noqa: E402
 
 LIVE = os.path.join(os.path.dirname(HERE), "gui", "live.py")
+# The smallest PNG: one pixel.
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
 
 
 def get(url, path, timeout=10):
@@ -75,6 +79,43 @@ def test_live(agent, url):
     agent("run", "-c", "bpy.data.objects['Box1'].location.x = 3")
     found = wait_for(url, lambda s: s["rev"] > rev)
     check("an object moved: sent again", found["rev"] > rev, str(found))
+    made = json.loads(get(url, "objects")[2]).get("Box1", {})
+    check("/objects: the step that made Box1 and the one that moved it last",
+          (made.get("made") or {}).get("code") == "add('cube', '#c0392b', 'Box1')" and
+          (made.get("changed") or {}).get("code") == "bpy.data.objects['Box1'].location.x = 3",
+          str(made))
+    step = json.loads(get(url, "step?n={:d}".format(made["made"]["n"]))[2])
+    check("/step?n=N: the whole code of step N", step.get("code") ==
+          "add('cube', '#c0392b', 'Box1')", str(step))
+    timeline = found["timeline"]
+    check("the timeline keeps every scene sent, oldest first", len(timeline) >= 3 and
+          [t[0] for t in timeline] == sorted(t[0] for t in timeline) and
+          timeline[-1][0] == found["rev"], str(timeline))
+    first = glb_names(get(url, "scene.glb?rev={:d}".format(timeline[0][0]))[2])
+    check("an earlier scene of the timeline is still served, as it was then", first is not None
+          and "Box1" not in first, str(first))
+
+    worker = threading.Thread(target=agent, args=("run", "-c", "import time\ntime.sleep(3)"))
+    worker.start()
+    seen_busy = False
+    with urllib.request.urlopen(url + "events", timeout=10) as response:
+        end = time.monotonic() + 8
+        while time.monotonic() < end and not seen_busy:
+            line = response.readline()
+            seen_busy = line.startswith(b"data: ") and json.loads(line[6:])["busy"]
+    worker.join()
+    check("a step that runs long: the page says the agent works", seen_busy)
+    found = wait_for(url, lambda s: not s["busy"])
+    check("and no more once it ended", not found["busy"], str(found))
+
+    os.makedirs(os.path.join(agent.work, "out"), exist_ok=True)
+    with open(os.path.join(agent.work, "out", "look.png"), "wb") as fh:
+        fh.write(PNG)
+    found = wait_for(url, lambda s: s["picture"] is not None, 15)
+    status, headers, data = get(url, "picture")
+    check("the newest picture in out/ of Blender's folder: named in the state, served",
+          found["picture"] and found["picture"]["name"].replace("\\", "/") == "out/look.png" and
+          data == PNG and headers["Content-Type"] == "image/png", str(found["picture"]))
 
     rev = found["rev"]
     agent("run", "-c", "out = 7\nh = 'mine'")
