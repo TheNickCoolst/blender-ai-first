@@ -205,7 +205,8 @@ _state = None
 # Running requests (main thread)
 
 def _memory_mb():
-    """Resident memory of Blender now, in MB; the peak on macOS. None if it can not be read."""
+    """Resident memory of Blender now, in MB; the peak where it can only read that (BSD).
+    None if it can not be read."""
     import os
     import sys
 
@@ -216,6 +217,10 @@ def _memory_mb():
         pass
     if os.name == "nt":
         return _memory_mb_windows()
+    if sys.platform == "darwin":
+        now = _memory_mb_mac()
+        if now is not None:
+            return now
     try:
         import resource
     except ImportError:
@@ -223,6 +228,42 @@ def _memory_mb():
     # Kilobytes on Linux, bytes on macOS.
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return round(peak / (1048576 if sys.platform == "darwin" else 1024))
+
+
+def _memory_mb_mac(found=[]):
+    """
+    The resident memory of this process on macOS: task_info(MACH_TASK_BASIC_INFO) of the
+    Mach kernel. getrusage gives only the peak there: a step that used 1 GB for a moment,
+    or one request of 16 MB, counted as grown for good, and ping's rss_mb never went down.
+    """
+    import ctypes
+
+    if not found:
+        class Info(ctypes.Structure):  # mach_task_basic_info
+            _fields_ = [("virtual_size", ctypes.c_uint64), ("resident_size", ctypes.c_uint64),
+                        ("resident_size_max", ctypes.c_uint64),
+                        ("user_time", ctypes.c_int32 * 2), ("system_time", ctypes.c_int32 * 2),
+                        ("policy", ctypes.c_int32), ("suspend_count", ctypes.c_int32)]
+        try:
+            system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            task = ctypes.c_uint32.in_dll(system, "mach_task_self_")
+            task_info = system.task_info
+            task_info.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p,
+                                  ctypes.POINTER(ctypes.c_uint32)]
+            task_info.restype = ctypes.c_int
+        except (OSError, AttributeError, ValueError):
+            found.append(None)
+            return None
+        found.append((task, task_info, Info))
+    if found[0] is None:
+        return None
+    task, task_info, Info = found[0]
+    info = Info()
+    count = ctypes.c_uint32(ctypes.sizeof(Info) // 4)
+    # MACH_TASK_BASIC_INFO is 20; KERN_SUCCESS 0.
+    if task_info(task.value, 20, ctypes.byref(info), ctypes.byref(count)) != 0:
+        return None
+    return round(info.resident_size / 1048576)
 
 
 def _memory_mb_windows():
@@ -2548,6 +2589,8 @@ def _memory_return():
 
     global _relieve
     if sys.platform == "darwin":
+        # Its ctypes now, before the sandbox (`_memory_mb_mac`).
+        _memory_mb_mac()
         try:
             relieve = ctypes.CDLL(None).malloc_zone_pressure_relief
             relieve.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
