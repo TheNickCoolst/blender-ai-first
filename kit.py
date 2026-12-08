@@ -52,6 +52,7 @@ assign is yours (back: key = _aif["key"]).
       not as remembered: TYPE[.PROP] (Scene.eevee), a node type's inputs, an op's parameters;
       find: where a name is (properties, sockets, ops); enum items that really work
 --pid N or --name NAME before a command talks to that Blender (start --name NAME: several).
+Commands write only into this folder (out/); --allow-outside before a command writes elsewhere.
 Warnings about your code come on stderr: fix them, they mean deprecated or wrong API.
 ## objects: make, copy, place and remove objects
   clear(frames=1, fps=24)   remove all objects and unused data, set frames 1 to `frames`
