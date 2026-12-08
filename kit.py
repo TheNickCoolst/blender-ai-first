@@ -8938,7 +8938,8 @@ def _slow_preview(scene):
     """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
     EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
     Not where toon materials are (Cycles has no Shader to RGB), not with
-    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine."""
+    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine. Blender 4.x knows
+    its GPU only after its first picture (no gpu.init): until then EEVEE draws there."""
     if not _PREVIEW or scene.render.engine not in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
         return False
     if os.environ.get("BLENDER_AI_FIRST_PREVIEW", "").strip().lower() == "eevee":

@@ -2,6 +2,8 @@
 the CPU draws it in place of EEVEE, 24 s -> under 1 s for the default cube at 480 x 270. The
 scene keeps EEVEE; toon materials and BLENDER_AI_FIRST_PREVIEW=eevee keep EEVEE for look too.
 Where Blender draws on a real GPU or none, look is as before: only that is checked there.
+Blender 4.x knows its GPU only after its first picture (no gpu.init), so until then look renders
+with EEVEE there.
 
     python3 tests/test_preview.py /path/to/blender       # or a Python with the bpy module
 """
@@ -37,10 +39,12 @@ def test(directory):
     run("bpy.context.scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT'"
         " in [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine']"
         ".enum_items] else 'BLENDER_EEVEE'")
+    # Blender 4.x opens its GPU context with the first picture (no gpu.init): before it, the kind
+    # of GPU is not known and look renders with EEVEE. The agent looks --fast first anyway.
+    cli("look", os.path.join(directory, "fast.jpg"), "--fast")
     began = time.perf_counter()
     code, text = cli("look", os.path.join(directory, "a.jpg"))
     seconds = time.perf_counter() - began
-    # Asked after the first picture: Blender 4.x opens its GPU context with it.
     kind = device()
     check("look of an EEVEE scene answers", code == 0 and "480x270" in text, repr(text[-300:]))
     check("the scene keeps EEVEE after look", run("result = " + EEVEE).strip() == "true")
