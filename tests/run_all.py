@@ -1,8 +1,13 @@
-"""Runs every test that works without a person, one after the other, and sums them up.
+"""Runs every test that works without a person and sums them up.
 
-    python3 tests/run_all.py [BLENDER] [--times FILE]   # BLENDER: as for the single tests
+    python3 tests/run_all.py [BLENDER] [--times FILE] [--jobs N] [test_NAME.py ...]
 
-BLENDER may also come from $AIF_BLENDER.
+BLENDER: as for the single tests; test files named: only those.
+
+BLENDER may also come from $AIF_BLENDER, N from $AIF_TEST_JOBS (1: one file after the other).
+With N > 1, N files run side by side (each test starts its own Blenders, on free ports, in
+temporary folders), the slowest first; the files that time themselves (SERIAL) run after them,
+one at a time.
 
 A test file is one line in the summary: its checks, how many failed, how long it took.
 With $GITHUB_STEP_SUMMARY set (GitHub Actions) the same numbers go there as a table, slowest
@@ -14,6 +19,7 @@ A test file that runs longer than $AIF_TEST_TIMEOUT seconds (20 minutes) is inte
 Ctrl-C, so that it ends its Blenders, and fails with what it printed so far: the last check
 before the one that hung. Without that a hang ended the CI job with no word of where.
 """
+import concurrent.futures
 import json
 import os
 import re
@@ -21,6 +27,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,16 +45,24 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
          "test_visual.py", "test_watch.py", "test_history.py",
          "test_sandbox.py", "test_sandbox_escape.py", "test_perf.py", "test_e2e.py",
          "test_unused.py", "test_longrun.py",
-         "test_run_all.py",
+         "test_run_all.py", "test_preview.py",
          "test_source_build_parity.py"]
 
+# Files that time themselves (start of a command, answers in ms, memory growth, several
+# Blenders at once): with --jobs N they run after the others, one at a time.
+SERIAL = {"test_speed.py", "test_perf.py", "test_parallel.py", "test_longrun.py",
+          "test_watch.py", "test_server.py", "test_jobs.py", "test_channel.py",
+          "test_recovery.py", "test_run_all.py"}
+# Seconds of the slow files (Linux, bpy 5.3, one at a time): with --jobs N they start first.
+SLOW = {"test_nogpu.py": 60, "test_roadmap.py": 28}
 
-def annotate(name, lines):
+
+def annotation(name, lines):
     """A GitHub Actions error annotation: one per file, its lines as the message."""
     text = "\n".join(line[:300] for line in lines[:15])[:3000]
     for plain, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
         text = text.replace(plain, escaped)
-    print("::error title={:s}::{:s}".format(name, text), flush=True)
+    return "::error title={:s}::{:s}".format(name, text)
 
 
 def interrupt(process):
@@ -139,73 +154,125 @@ def write_times(rows, times_file):
             print("could not write the times to {:s}: {:s}".format(path, str(ex)))
 
 
+def run_file(name, args, timeout):
+    """One test file, run (twice after a crash of Blender): (row, failed, text to print), the
+    row (name, checks passed, failed checks, seconds, status)."""
+    path = os.path.join(HERE, name)
+    shown = []
+    failed = False
+    start = time.monotonic()
+    code, out, late = run_test(path, args, timeout)
+    # Blender 4.x crashes now and then inside its own code (a signal: code -11): a file that
+    # failed with such a crash runs once more, the crash shown. A crash in every run still
+    # fails; a test that crashes Blender on purpose and passes runs once.
+    crashed = re.search(r"Blender ended with code (-\d+)", out)
+    passed_first = code == 0 and "all passed" in out and not re.search(r"^FAIL  ", out, re.M)
+    if crashed and not late and not passed_first and \
+            os.environ.get("AIF_TEST_RETRY", "1") != "0":
+        shown.append(failure_text(out))
+        shown.append("{:s}: Blender crashed (code {:s}), the file runs once more".format(
+            name, crashed.group(1)))
+        code, out, late = run_test(path, args, timeout)
+    else:
+        crashed = None
+    seconds = time.monotonic() - start
+    passed = len(re.findall(r"^ok    ", out, re.M))
+    fails = re.findall(r"^FAIL  (.*)$", out, re.M)
+    skipped = re.search(r"^skipped: (.*)$", out, re.M)
+    if late:
+        failed = True
+        status = "FAILED, stopped after {:.0f} s: it hung after the last check above".format(
+            timeout)
+        fails.append("hung after: " + (re.findall(r"^ok    (.*)$", out, re.M) or
+                                       ["its start"])[-1][:200])
+        shown.append(failure_text(out))
+    elif skipped:
+        status = "skipped (" + skipped.group(1) + ")"
+    elif code == 0 and not fails and "all passed" in out:
+        status = "all passed" + (" on a second run, the first crashed (code {:s})".format(
+            crashed.group(1)) if crashed else "")
+    else:
+        failed = True
+        status = "FAILED, exit {:d}".format(code)
+        shown.append(failure_text(out))
+    if failed and os.environ.get("GITHUB_ACTIONS") == "true":
+        shown.append(annotation(name, fails or out.strip().splitlines()[-12:]))
+    row = (name, passed, len(fails), seconds, status)
+    shown.append("{:<18s} {:3d} ok {:2d} failed {:6.1f} s  {:s}".format(
+        name, passed, len(fails), seconds, status))
+    return row, failed, "\n".join(shown)
+
+
+def option(args, flag, convert):
+    """The value after flag in args, both taken out of args; None without the flag. A missing
+    or wrong value: ValueError with what to write."""
+    if flag not in args:
+        return None
+    at = args.index(flag)
+    if at + 1 >= len(args):
+        raise ValueError(flag + " needs a value")
+    try:
+        value = convert(args[at + 1])
+    except ValueError:
+        raise ValueError("{:s}: not {:s}".format(flag, args[at + 1]))
+    del args[at:at + 2]
+    return value
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-    times_file = None
-    if "--times" in args:
-        at = args.index("--times")
-        if at + 1 >= len(args):
-            print("--times needs a FILE")
-            return 2
-        times_file = args[at + 1]
-        del args[at:at + 2]
+    try:
+        times_file = option(args, "--times", str)
+        jobs = option(args, "--jobs", int)
+    except ValueError as ex:
+        print(str(ex).replace("--times needs a value", "--times needs a FILE"))
+        return 2
+    if jobs is None:
+        try:
+            jobs = int(os.environ.get("AIF_TEST_JOBS", "1"))
+        except ValueError:
+            jobs = 1
+    jobs = max(1, jobs)
     try:
         timeout = float(os.environ.get("AIF_TEST_TIMEOUT", TEST_TIMEOUT))
     except ValueError:
         timeout = TEST_TIMEOUT
+    # Test files named among the arguments: only those.
+    chosen = [arg for arg in args if re.fullmatch(r"test_\w+\.py", os.path.basename(arg))]
+    args = [arg for arg in args if arg not in chosen]
+    chosen = {os.path.basename(arg) for arg in chosen}
+    names = [name for name in TESTS if os.path.exists(os.path.join(HERE, name)) and
+             (not chosen or name in chosen)]
     rows = []
-    failed = False
-    for name in TESTS:
-        path = os.path.join(HERE, name)
-        if not os.path.exists(path):
-            continue
-        start = time.monotonic()
-        code, out, late = run_test(path, args, timeout)
-        # Blender 4.x crashes now and then inside its own code (a signal: code -11): a file that
-        # failed with such a crash runs once more, the crash shown. A crash in every run still
-        # fails; a test that crashes Blender on purpose and passes runs once.
-        crashed = re.search(r"Blender ended with code (-\d+)", out)
-        passed_first = code == 0 and "all passed" in out and not re.search(r"^FAIL  ", out, re.M)
-        if crashed and not late and not passed_first and \
-                os.environ.get("AIF_TEST_RETRY", "1") != "0":
-            print(failure_text(out))
-            print("{:s}: Blender crashed (code {:s}), the file runs once more".format(
-                name, crashed.group(1)), flush=True)
-            code, out, late = run_test(path, args, timeout)
-        else:
-            crashed = None
-        seconds = time.monotonic() - start
-        passed = len(re.findall(r"^ok    ", out, re.M))
-        fails = re.findall(r"^FAIL  (.*)$", out, re.M)
-        skipped = re.search(r"^skipped: (.*)$", out, re.M)
-        if late:
-            failed = True
-            status = "FAILED, stopped after {:.0f} s: it hung after the last check above".format(
-                timeout)
-            fails.append("hung after: " + (re.findall(r"^ok    (.*)$", out, re.M) or
-                                           ["its start"])[-1][:200])
-            print(failure_text(out))
-            if os.environ.get("GITHUB_ACTIONS") == "true":
-                annotate(name, fails)
-        elif skipped:
-            status = "skipped (" + skipped.group(1) + ")"
-        elif code == 0 and not fails and "all passed" in out:
-            status = "all passed" + (" on a second run, the first crashed (code {:s})".format(
-                crashed.group(1)) if crashed else "")
-        else:
-            failed = True
-            status = "FAILED, exit {:d}".format(code)
-            print(failure_text(out))
-            if os.environ.get("GITHUB_ACTIONS") == "true":
-                annotate(name, fails or out.strip().splitlines()[-12:])
-        rows.append((name, passed, len(fails), seconds, status))
-        print("{:<18s} {:3d} ok {:2d} failed {:6.1f} s  {:s}".format(
-            name, passed, len(fails), seconds, status), flush=True)
+    failed = []
+    lock = threading.Lock()
+
+    def one(name):
+        row, bad, text = run_file(name, args, timeout)
+        with lock:
+            rows.append(row)
+            failed.append(bad)
+            print(text, flush=True)
+
+    # Side by side, the files that do not time themselves; those that do (SERIAL) after them,
+    # one at a time, in a quiet machine.
+    together = [name for name in names if name not in SERIAL] if jobs > 1 else []
+    if together:
+        print("{:d} files {:d} at a time, then {:d} one by one".format(
+            len(together), jobs, len(names) - len(together)), flush=True)
+        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+            # The slowest first: the last file does not run alone for minutes.
+            for done in [pool.submit(one, name) for name in sorted(
+                    together, key=lambda name: -SLOW.get(name, 0))]:
+                done.result()
+    for name in names:
+        if name not in together:
+            one(name)
     total = sum(row[1] for row in rows)
     write_times(rows, times_file)
     print("{:d} checks passed in {:d} files, {:s}".format(
-        total, len(rows), "something FAILED" if failed else "nothing failed"))
-    return 1 if failed else 0
+        total, len(rows), "something FAILED" if any(failed) else "nothing failed"))
+    return 1 if any(failed) else 0
 
 
 if __name__ == "__main__":

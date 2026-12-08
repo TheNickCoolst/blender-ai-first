@@ -8918,6 +8918,34 @@ def _drawing_fails(scene):
     return hasattr(gpu_module, "init") and _gpu_device() is None
 
 
+# Set while look renders its preview (_previewing): on a software GPU Cycles draws it in place
+# of EEVEE (_slow_preview).
+_PREVIEW = []
+
+
+@contextlib.contextmanager
+def _previewing():
+    """While it lasts, a render is a preview (look, critique): on a software GPU Cycles stands in
+    for EEVEE (_slow_preview)."""
+    _PREVIEW.append(True)
+    try:
+        yield
+    finally:
+        _PREVIEW.pop()
+
+
+def _slow_preview(scene):
+    """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
+    EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
+    Not where toon materials are (Cycles has no Shader to RGB), not with
+    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine."""
+    if not _PREVIEW or scene.render.engine not in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
+        return False
+    if os.environ.get("BLENDER_AI_FIRST_PREVIEW", "").strip().lower() == "eevee":
+        return False
+    return _gpu_device() == "SOFTWARE" and not _toon_materials()
+
+
 @contextlib.contextmanager
 def _stand_in(scene):
     """Cycles on the CPU renders for a while where the scene's engine needs a GPU this Blender
@@ -8927,9 +8955,12 @@ def _stand_in(scene):
     emission override, one sample. Workbench shaded (look --fast, --shading) and EEVEE render
     the scene's materials and lights at low samples: the layout, not the Workbench look."""
     engine = scene.render.engine
+    slow = False
     if not _drawing_fails(scene):
-        yield
-        return
+        slow = _slow_preview(scene)
+        if not slow:
+            yield
+            return
     import _cycles
     cycles = scene.cycles
     denoise = bool(getattr(_cycles, "with_openimagedenoise", False))
@@ -8959,7 +8990,13 @@ def _stand_in(scene):
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
         changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
-    if engine not in _STOOD_IN:
+    if slow:
+        if "preview" not in _STOOD_IN:
+            import sys
+            _STOOD_IN.add("preview")
+            print("software GPU only: Cycles on the CPU draws look's preview in place of EEVEE, "
+                  "seconds faster; render and still keep EEVEE", file=sys.stderr)
+    elif engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
         # On stderr: the commands (look, render) leave out what Blender prints.
@@ -11349,7 +11386,7 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
             extra = (_shading_settings(scene, shading) if shading else
                      _fast_settings(scene) if fast else []) + (
                 _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings):
+            with _changed(changes + extra), _png(render.image_settings), _previewing():
                 aif_render_frame(frame_before if frame is None else frame, png)
         finally:
             scene.frame_set(frame_before)
