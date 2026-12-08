@@ -57,11 +57,11 @@ import warnings
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.path.join(HERE, "server.py")
 # The files loaded into Blender, one after the other into one namespace: kit.py (REFERENCE and
-# the core helpers), the parts of the kit by area, qc.py. Each part may use what came before.
+# the core helpers), the parts of the kit by area, qc.py. Each calls the helpers of the others.
 KIT_FILES = ("kit.py", "kit_modelling.py", "kit_parts.py", "kit_materials.py",
              "kit_light_camera.py", "kit_animation.py", "kit_characters.py", "kit_physics.py",
-             "kit_output.py", "kit_script.py", "kit_sims.py", "kit_build.py", "kit_inspect.py",
-             "kit_render.py", "kit_api.py")
+             "kit_output.py", "kit_script.py", "kit_sims.py", "kit_titles.py", "kit_build.py",
+             "kit_inspect.py", "kit_render.py", "kit_api.py")
 BLENDER_SIDE = KIT_FILES + ("qc.py",)
 # What an agent types in front of every command, counted as written by it.
 COMMAND_PREFIX = "python3 client.py "
@@ -2968,6 +2968,13 @@ def command(args, blender, out, stdin):
             args.audio and os.path.abspath(args.audio)), kit=True, timeout=0)
         out("{:s}, {:d} frames".format(args.file, frames))
     elif name == "sheet":
+        if os.path.isfile(args.directory) and os.path.splitext(args.directory)[1].lower() in (
+                ".mp4", ".mov", ".mkv", ".webm", ".gif", ".avi"):
+            out.picture(args.file, blender.run(
+                "result = _aif['aif_sheet_video']({!r}, {!r}, {:d}, {:d}, {:d})".format(
+                    os.path.abspath(args.directory), target(args.file), args.count,
+                    args.columns, args.width), kit=True, timeout=0))
+            return 0, 0
         if no_folder(args.directory, out):
             return 1, 0
         if args.shots:

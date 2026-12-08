@@ -567,6 +567,8 @@ def _api_node_lines(rna, node, grep):
     lines, tail = _api_struct(rna, lambda: node, grep, title, fresh=node)
     inputs, outputs = _api_sockets(node.inputs, grep), _api_sockets(node.outputs, grep)
     lines += (["inputs:"] + inputs if inputs else []) + (["outputs:"] + outputs if outputs else [])
+    if not grep:
+        lines.append("in nodes() and geonodes(): " + _api_node_text(node))
     return lines, tail
 
 
@@ -809,6 +811,9 @@ def aif_api(words, grep=None, full=False):
             limit, hint = 30, "a longer TEXT, or --full"
         elif words[0] == "op":
             found, lines, tail = _api_op(" ".join(words[1:]), grep)
+        elif words[0] == "examples":
+            found, lines, tail = _api_examples(" ".join(words[1:]))
+            limit = 40
         elif words[0].startswith("bpy.ops.") or _api_operator(words[0]) is not None:
             found, lines, tail = _api_op(words[0], grep)
         else:

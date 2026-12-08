@@ -5,10 +5,10 @@
 # render --estimate and video --fps/--quality/--audio use the functions at the end of the file.
 
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
-    """Settings of the picture, each left as it is when None: transparent background (PNG and
-    EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them as they
-    are now."""
+    """Settings of the picture, each left as it is when None: transparent background (PNG,
+    EXR and a .webm video keep it; an .mp4 shows black there), motion_blur, time_limit seconds
+    a frame may take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them
+    as they are now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:

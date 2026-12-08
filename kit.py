@@ -28,7 +28,7 @@ its area, its entry into REFERENCE here.
 REFERENCE = """\
 `run` code has bpy, math, random, Vector and these helpers. One expression returns its value,
 else set `result = ...`; print() works. Paths: relative to your folder.
-Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
+Colors: "#rrggbb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
   clear(frames=1, fps=24)   remove all objects and unused data, set the frame range
@@ -39,7 +39,7 @@ assign is yours (back: key = _aif["key"]).
   light(kind, name, energy, loc=(0,0,0), target=None)   kind: SUN POINT SPOT AREA
   world(color, strength=1)   background color
   camera(loc, target, lens=35)   scene camera, looks at target; frame() fits all
-  key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   set values, keyframe them
+  key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   keyframe the values
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE on a GPU, else CYCLES
 ## session: the Blender, your code, files
   help [TOPIC|NAME ...]   the core; a topic; the entry of a helper or command
@@ -262,7 +262,8 @@ Patterns as in help textures: mat is a material, an object's or a name; again re
   geonodes(ob, text, name="Nodes")   a Geometry Nodes modifier from text as nodes() reads it:
       i = Input() is ob, Output(...) what it becomes; an object input takes a name
   nodes_text(target)   a node tree as the text nodes() builds again (an object: its Geometry
-      Nodes, else its material): read it, change it, build it
+      Nodes, else its material): read it, change it, build it; red links as # red: lines
+api NodeType: the node as a line of text; api examples: Geometry Nodes trees, tested.
 Type: a short name (Noise Principled ColorRamp Mix Math Bump Image Coords Output) or the
 bl_idname. Inputs by name, spaces as _ (Base_Color=), or in order. A value is a number,
 (x, y, z), "#rrggbb" or "3200K", "text", or a node above: noise (its first output),
@@ -430,8 +431,8 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
       machines (ssh); over 80 s: the first frames here, the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
-  video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
-      H.264 video; Q lossless high medium low; FILE: a sound (wav, mp3) underneath
+  video DIR FILE [--fps N] [--quality Q] [--audio FILE]   the rendered frames as a video with
+      titles: .mp4 .mov .webm (alpha kept) .gif; Q lossless high medium low
   still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
       .webp .tif; --transparent: no background (png exr webp tif)
   film(transparent=None, motion_blur=None, time_limit=None, denoise=None)   picture settings,
@@ -455,11 +456,11 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
       of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
       side | top, the camera a red cone; --shading: random xray matcap flat texture cavity
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
-      object, point, distance, which way it faces, material
+      object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
       picture, fast like look --fast, nothing rendered
-  sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames in one
-      picture; --shots: first, middle, last of each shot
+  sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames (DIR: or a
+      video) in one picture; --shots: first, middle, last of each shot
   check [DIR] [--video FILE] [--frames N]   quality gate: the scene, rendered frames and their
       video; prints only problems, E must be fixed, W is a hint; --frames: how many there are
 ## assets: import, export, deliver
@@ -477,6 +478,23 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   from_svg(path, depth=0.05, size=1, mat=None, name=None, mesh=False, loc=(0,0,0),
       rot=(90,0,0))   a logo: the filled shapes of an SVG, size across, standing like text();
       its colors as materials "SVG #rrggbb" unless mat; mesh: a mesh object
+## graphics: titles, subtitles, credits over the film; drawings, charts
+  title_card(text, start=1, length="3 s", sub=None, color="#101010", text_color="#f2f2f2",
+      fade=0.5)   a card over the picture, text in its middle, fading in and out (seconds)
+  subtitles(lines, size=0.05, color="#ffffff", clear=True)   at the bottom on a dark band:
+      lines [(from, to, text)] in seconds, "36 f" or "0:01.5", or a .srt file
+  lower_third(title, sub=None, start=1, length="4 s", color="#1d3557", text_color="#ffffff")   a
+      name and a role at the bottom left on a band, sliding in and out
+  credits(lines, start=None, length="6 s", color="#000000", text_color="#ffffff")   lines
+      rolling up over a card; start None: they end with the film
+  titles(clear=False)   the titles of the scene, a line each
+  draw(name, strokes, color="#111111", thickness=0.02, loc=(0,0,0), rot=(90,0,0), fill=None,
+      closed=False)   Grease Pencil lines: strokes [[(x, y), ...], ...] in m, standing as text
+  chart(data, kind="bar", x=None, y=None, size=(6.0,3.0), colors=None, name="Chart",
+      loc=(0,0,0), grow=None, labels=True)   bars or a line of a .csv or of rows, standing;
+      the top value size[1] high; y: a column or a list; grow (start, end): rising, keyed
+Times: frames (48), seconds ("2 s", 2.5) or "0:01.5". video sets the titles over the frames,
+which stay as rendered: look and render do not show them, sheet out/film.mp4 FILE does.
 ## recipes: code and scene files to start from
   build FILE [--add] [--code] [--to F] [--timeout S] [--plan]   a new scene (--add: into this
       one) from YAML or JSON: frames fps render world hdri sky materials objects camera steps

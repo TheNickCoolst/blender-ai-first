@@ -236,6 +236,7 @@ def nodes_text(target):
         finally:
             tree.nodes.remove(fresh)
         lines.append("{:s} = {:s}({:s})".format(names[node.name], word, ", ".join(parts)))
+    lines += ["# red: " + problem for problem in _node_problems(tree)]
     return "\n".join(lines)
 
 

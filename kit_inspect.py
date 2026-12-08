@@ -937,13 +937,24 @@ def aif_estimate(start=None, end=None, every=1, draft=False):
 
 
 def aif_encode(directory, video, fps=None, quality="high", audio=None):
-    """Cut the frames into an H.264 video inside Blender, in the size of the frames. Needs a
-    Blender with FFmpeg. quality lossless high medium low; audio: a sound file underneath."""
-    if not bpy.app.build_options.codec_ffmpeg:
-        raise RuntimeError("This Blender was built without FFmpeg")
+    """Cut the frames into a video inside Blender, in the size of the frames, with the titles of
+    the scene over them (title_card, subtitles, lower_third, credits): .mp4 .mov .mkv H.264,
+    .webm VP9 (see-through where the frames are), .gif (no sound, at most 640 wide by
+    quality). Needs a Blender with FFmpeg, but for GIF. quality lossless high medium low;
+    audio: a sound file underneath."""
+    import tempfile
     rates = {"lossless": 'LOSSLESS', "high": 'HIGH', "medium": 'MEDIUM', "low": 'LOW'}
     if quality not in rates:
         raise ValueError("quality is {:s}, not {!r}".format(" ".join(rates), quality))
+    ending = os.path.splitext(video)[1].lower()
+    gif = ending == ".gif"
+    if ending not in (".mp4", ".mov", ".mkv", ".webm", ".gif"):
+        raise ValueError("a video is .mp4 .mov .mkv .webm or .gif, not {:s}".format(
+            ending or "without an ending"))
+    if not gif and not bpy.app.build_options.codec_ffmpeg:
+        raise RuntimeError("This Blender was built without FFmpeg: video FILE.gif works without")
+    if audio is not None and gif:
+        raise ValueError("a GIF has no sound: .mp4 or .webm with --audio")
     if audio is not None and not os.path.isfile(audio):
         raise FileNotFoundError("no sound file {:s}".format(audio))
     if audio is not None and not bpy.app.build_options.audaspace:
@@ -953,16 +964,17 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
     source = bpy.context.scene
     names = _frames_of_scene(directory)
     width, height = _picture_size(os.path.join(directory, names[0]))
-    if width % 2 or height % 2:
+    if (width % 2 or height % 2) and not gif:
         # H.264 takes no odd size. Said here with the way out, before a scene is made for it.
         raise RuntimeError("frames are {:d}x{:d}, a video needs an even width and height: "
                            "render_setup() rounds them".format(width, height))
+    rate = fps or source.render.fps / source.render.fps_base
     scene = bpy.data.scenes.new("Edit")
     try:
         scene.render.resolution_x = width
         scene.render.resolution_y = height
         scene.render.resolution_percentage = 100
-        _set_fps(scene.render, fps or source.render.fps / source.render.fps_base)
+        _set_fps(scene.render, rate)
         scene.frame_start = 1
         scene.frame_end = len(names)
         scene.view_settings.view_transform = 'Standard'
@@ -970,16 +982,28 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
         strip = _strips(editor).new_image("Frames", os.path.join(directory, names[0]), 1, 1)
         for name in names[1:]:
             strip.elements.append(name)
+        _titles_into(scene, source, height)
         image = scene.render.image_settings
-        if hasattr(image, "media_type"):
-            image.media_type = 'VIDEO'
-        image.file_format = 'FFMPEG'
-        scene.render.ffmpeg.format = 'MPEG4'
-        scene.render.ffmpeg.codec = 'H264'
-        scene.render.ffmpeg.constant_rate_factor = rates[quality]
+        if gif:
+            with tempfile.TemporaryDirectory() as folder:
+                if hasattr(image, "media_type"):
+                    image.media_type = 'IMAGE'
+                image.file_format = 'PNG'
+                image.color_mode = 'RGB'
+                scene.render.filepath = os.path.join(folder, "####")
+                bpy.ops.render.render(animation=True, scene=scene.name)
+                import numpy as np
+                wide = min(width, _GIF_WIDTH[quality])
+                frames = [np.clip(_shrink(aif_pixels(os.path.join(folder, name))[:, :, :3],
+                                          wide) * 255 + 0.5, 0, 255).astype(np.uint8)
+                          for name in sorted(os.listdir(folder)) if name.endswith(".png")]
+            _gif_write(video, frames, rate)
+            return len(names)
+        _video_format(scene, video, rates[quality],
+                      ending == ".webm" and _frames_alpha(os.path.join(directory, names[0])))
         if audio is not None:
             _strips(editor).new_sound("Sound", audio, 2, 1)
-            scene.render.ffmpeg.audio_codec = 'AAC'
+            scene.render.ffmpeg.audio_codec = 'AAC' if ending != ".webm" else 'OPUS'
         scene.render.filepath = video
         bpy.ops.render.render(animation=True, scene=scene.name)
     finally:
