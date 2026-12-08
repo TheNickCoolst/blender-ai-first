@@ -41,7 +41,8 @@ else uses it. You see the scene only through the commands below.
   120 s. A stopped step leaves Blender usable, the scene as far as the code got.
 - A render longer than your tool waits: `render` renders the first frames and hands the rest
   to the background by itself (or `render out/frames --detach` at once); then `wait` (100 s at
-  most, says how far it is) until done; `jobs` shows them. Meanwhile Blender stays free.
+  most, says how far it is) until done; `jobs` shows them. Meanwhile Blender stays free:
+  build on, `video` waits for the frames by itself.
 - A command your tool killed stops its step (a render between frames); the next command says
   `previous step stopped: ...`. Continue a render with `render DIR --missing`.
 - Blender crashed: `start` names the checkpoints to `restore NAME` and its output file.

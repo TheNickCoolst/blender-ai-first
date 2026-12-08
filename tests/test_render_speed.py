@@ -11,6 +11,7 @@ on a big scene.
   took minutes before; a z-fight there is still found.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
   frame, the same picture), a look BALANCED; film(denoise="accurate") goes back.
+- video: waits for the background renders into its folder.
 - look: the same look of an unchanged frame, and critique after a look, render nothing.
 """
 import contextlib
@@ -156,6 +157,21 @@ def test_check():
           "W z-fight" in text and "Patch and W00-00" in text, text.strip())
 
 
+def test_video_waits():
+    """video right after a render that went to the background: it waits for those frames and
+    cuts them all, no jobs or wait between."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    code, text = cli("render", "vid", "--detach", "1")
+    began = time.perf_counter()
+    code2, text2 = cli("video", "vid", "vid.mp4")
+    check("video right after render --detach: waits, then all frames",
+          code == 0 and code2 == 0 and "{:d} frames".format(len(FRAMES)) in text2,
+          text.strip() + " | " + text2.strip())
+    print("video waited {:.2f} s for the background render".format(
+        time.perf_counter() - began), flush=True)
+
+
 def test_denoise():
     """render_setup cleans the passes that guide the denoiser the fast way; film() goes back;
     a look denoises BALANCED for a while and puts the scene's settings back."""
@@ -221,6 +237,7 @@ def main():
         try:
             test_render(work)
             test_check()
+            test_video_waits()
             test_denoise()
             test_look_cache()
         finally:

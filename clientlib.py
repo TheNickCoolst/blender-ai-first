@@ -2973,7 +2973,7 @@ def command(args, blender, out, stdin):
             out(" ".join(said), sys.stderr)
         return code, 0
     elif name == "video":
-        if no_folder(args.directory, out):
+        if no_folder(args.directory, out) or frames_rendering(blender, args.directory, out):
             return 1, 0
         frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r})".format(
             os.path.abspath(args.directory), target(args.file), args.fps, args.quality,
@@ -3560,6 +3560,26 @@ def show_jobs(blender, out, cancel=None):
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
     return 0
+
+
+def frames_rendering(blender, directory, out, timeout=100.0):
+    """Wait for the background renders into directory, at most `timeout` seconds: video right
+    after render cuts all the frames, with no jobs or wait between. True (and says so) where
+    some still render then: the video would miss frames."""
+    where = os.path.realpath(directory)
+    end = time.monotonic() + timeout
+    while True:
+        mine = [s for s in job_states(blender) if s.get("kind", "render") == "render" and
+                s.get("directory") and os.path.realpath(s["directory"]) == where]
+        running = [s for s in mine if s["state"] in ("starting", "running")]
+        if not running or time.monotonic() >= end:
+            break
+        time.sleep(0.25)
+    bad = running
+    if bad:
+        out("frames of {:s} are not all there: {:s}; wait, or render {:s} --missing".format(
+            directory, "; ".join(job_line(s) for s in bad), directory), sys.stderr)
+    return bool(bad)
 
 
 def wait_jobs(blender, out, job_id=None, timeout=100.0):
