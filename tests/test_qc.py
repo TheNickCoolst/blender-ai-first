@@ -17,7 +17,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import blender_path, check, check_drawn, finish, plain, start, stop  # noqa: E402
 import client  # noqa: E402
 
 NEW_FILE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
@@ -111,12 +111,14 @@ add("cube", mat, "Sign", loc=(-2.5, 0, 1.5), scale=(2, 0.2, 2))
 '''
 
 
-def cli(*argv, stdin=None):
-    """Run a client.py command like an agent. Returns (exit code, what it printed)."""
+def cli(*argv, stdin=None, raw=False):
+    """Run a client.py command like an agent. Returns (exit code, what it printed): without
+    the stand-in note where nothing draws (harness.plain), unless `raw`."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = client.main(list(argv), stdin=stdin)
-    return code, out.getvalue() + err.getvalue()
+    text = out.getvalue() + err.getvalue()
+    return code, text if raw else plain(text)
 
 
 def run(code, _what=""):
@@ -210,7 +212,8 @@ def test_gate(directory):
                "result = [share(col_srgb) for col_srgb in ((0.435, 0.561, 0.839), "
                "(0.278, 0.388, 0.678))]".format(os.path.join(work, "toon", "0001.png")))
     lit, shadow = json.loads(text)
-    check("an object with an ink outline shows its lit color and its shadow color",
+    # Toon shading (Shader to RGB) is EEVEE's: Cycles standing in has no two tones (NO_GPU).
+    check_drawn("an object with an ink outline shows its lit color and its shadow color",
           lit > 0.002 and shadow > 0.002, "lit %.3f, shadow %.3f of the picture" % (lit, shadow))
     code, text = cli("look", "look.jpg", "--width", "240")
     check("look writes a small picture and says its size",
