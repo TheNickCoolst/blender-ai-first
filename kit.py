@@ -456,10 +456,19 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   product_sheet(ob, path, views=("front","right","back","three-quarter","left","top"),
       size=480, title=None, background="#ffffff", columns=3)   ob from all sides at one
       scale, each named, the title over them; ob alone in the scene's light
-## compositing: effects on the rendered picture, its tone, LUTs
-  post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0)   effects in every frame, look
-      and still: bloom glow round bright parts (1 is clear), vignette darker corners 0-1,
-      grain 0-1, contrast -1 to 1, aberration color fringes 0-1; post(): none
+## compositing: effects on the rendered picture, a photo behind, color per shot, tone, LUTs
+  post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0, flare=0, defocus=0)   effects
+      in every frame, look and still: bloom glow round bright parts (1 is clear), vignette
+      darker corners 0-1, grain 0-1, contrast -1 to 1, aberration color fringes 0-1, flare
+      streaks and ghosts of the brightest parts 0-1, defocus depth of field by the render's
+      depth, an f-stop (1.4 strong, 8 weak), sharp at the camera's focus; post(): none
+  backdrop(path=None, fit="cover")   a photo behind what renders (cover or stretch), the
+      film transparent; tone(transform="Standard") keeps its colors; None: none
+  shadow_catcher(ob=None)   ob shows only the shadows on it, else transparent: the ground for
+      a backdrop; its material lit (pbr); Cycles; None: none
+  shot_color(start=None, look=None, exposure=None, saturation=None, warmth=None)   the color
+      from frame start (or a shot's name) to the next: look neutral warm cool golden night
+      bleach vivid noir dark bright, warmth -1 to 1; shot(color=) too; shot_color(): none
   tone(look="none", transform="AgX", exposure=None)   how light becomes color: transform AgX
       Filmic Standard (flat) "Khronos PBR Neutral" ACES (5.x); look punchy greyscale base
       high low "very high" "very low" "medium high" "medium low"; exposure in stops
@@ -491,8 +500,9 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
       side size, its middle over at, standing on the ground; returns the empty
   import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground]   load() as a command, one
       line on what came in
-  export FILE [--objects PATTERN] [--no-modifiers]   objects to obj stl ply fbx glb gltf usd
-      usdz abc, modifiers applied; read back and compared, one line
+  export FILE [--objects PATTERN] [--no-modifiers] [--for ENGINE]   objects to obj stl ply
+      fbx glb gltf usd usdz abc, modifiers applied; read back and compared: points, materials,
+      bones, the shape over the frames; --for unity unreal godot print (help exchange)
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -500,6 +510,16 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   from_svg(path, depth=0.05, size=1, mat=None, name=None, mesh=False, loc=(0,0,0),
       rot=(90,0,0))   a logo: the filled shapes of an SVG, size across, standing like text();
       its colors as materials "SVG #rrggbb" unless mat; mesh: a mesh object
+## exchange: game engines, 3D printing, a library of your own files
+  printable(ob=None, height=None, wall=0.8, bed=(220, 220, 250), fix=False)   can it be 3D
+      printed: size, volume, grams of PLA; E holes non-manifold inside-out too-big, W
+      intersect thin overhang parts; height: mm tall; fix: merge, close holes, turn faces out
+  library(text=None, add=None, kind=None, limit=10)   search your files: .blend contents,
+      models, texture sets, HDRIs, Blender's node groups; each hit is the call that brings it
+      in; add: a folder, kept; kind object material model texture hdri ...; no text: folders
+export FILE --for unity|unreal|godot|print: their settings (unity unreal: .fbx, godot: .glb,
+print: .stl), read back, then what to fix first: scale not applied, no UV, texture sizes,
+heavy meshes, bones a point follows; print: printable() of each mesh.
 ## graphics: titles, subtitles, credits over the film; drawings, charts
   title_card(text, start=1, length="3 s", sub=None, color="#101010", text_color="#f2f2f2",
       fade=0.5)   a card over the picture, text in its middle, fading in and out (seconds)
@@ -532,11 +552,12 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
       also as blender-ai-first init after pip install blender-ai-first[bpy]
 ## script: a script into a scene: shot list, criteria, storyboard
   shot(name, start, end, subject=None, framing="medium", side="front", move="static",
-      focus=None, transition="cut", lens=50)   a camera "Shot <name>" cut to at start:
+      focus=None, transition="cut", lens=50, color=None)   a camera "Shot <name>" cut to at
+      start, color: shot_color() from there:
       framing wide full medium close extreme (or a share); side front back left right
       three-quarter high low above; move static push pull orbit crane handheld follow
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
-      from, move, focus, transition}]; the range ends with the last
+      from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
       visible hidden moves still; NAME fills 10%+; NAME left of NAME; length 5 s; shots 3;
       no E, no W, no CODE; WHEN after them: in shot 2, at 24, 1-48, start, end
@@ -8638,31 +8659,74 @@ _POST = "AI Post"
 _POST_STEPS = (("bloom", "Bloom", "Strength"), ("aberration", "Chromatic Aberration", "Factor"),
                ("contrast", "Tune Image", "Contrast"), ("vignette", "Vignette", "Factor"),
                ("grain", "Film Grain", "Factor"))
+# What is done to the picture, in this order: the photo behind it first (it blurs and glows with
+# the rest), the color of each shot before the film's own contrast, vignette and grain.
+_POST_ORDER = ("backdrop", "defocus", "bloom", "flare", "aberration", "color", "contrast",
+               "vignette", "grain")
 
 
-def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
+def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0, flare=0, defocus=0):
     """Effects on the rendered picture, in every frame, look and still: bloom (a glow around
     bright parts, 1 is clear), vignette (darker corners, 0 to 1), grain (film grain, 0 to 1),
-    contrast (-1 to 1), aberration (color fringes, 0 to 1). All 0: no effects. Again: the
-    effects are set anew. Returns the compositor node tree, or None."""
+    contrast (-1 to 1), aberration (color fringes, 0 to 1), flare (streaks and ghosts of the
+    brightest parts, as a lens makes them, 0 to 1), defocus (depth of field from the render's
+    depth: the f-stop, 1.4 strong, 8 weak; sharp at the camera's focus, focus()). All 0: no
+    effects. Again: the effects are set anew; backdrop() and shot_color() stay. Returns the
+    compositor node tree, or None."""
     scene = bpy.context.scene
     amounts = {"bloom": bloom, "aberration": aberration, "contrast": contrast,
-               "vignette": vignette, "grain": grain}
-    effects = getattr(scene, "compositor_effects", None)
-    # Blender 5.0 to 5.2 have no effects: the scene's compositing node group, which takes the
-    # picture from a Render Layers node.
-    legacy = effects is None
-    if legacy and not hasattr(scene, "compositing_node_group"):
-        return _post_scene_nodes(scene, amounts)
-    if legacy:
+               "vignette": vignette, "grain": grain, "flare": flare, "defocus": defocus}
+    for key, value in amounts.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("post({:s}=) is a number, not {!r}".format(key, value))
+        if value < 0 and key != "contrast":
+            raise ValueError("post({:s}=) is 0 or more, not {!r}".format(key, value))
+    if defocus and scene.camera is None:
+        raise ValueError("post(defocus=) blurs by the camera's focus: the scene has no camera")
+    _post_own(scene)
+    scene["aif_post"] = {key: float(value) for key, value in amounts.items() if value}
+    return _post_build(scene)
+
+
+def _post_own(scene):
+    """Blender 5.0 to 5.2: a compositing node group of the scene's own (not post()'s) is not
+    replaced: an error says how to free it."""
+    if getattr(scene, "compositor_effects", None) is None and \
+            hasattr(scene, "compositing_node_group"):
         old = scene.compositing_node_group
         if old is not None and old.name != _POST:
             raise ValueError("the scene has a compositing node group of its own, {!r}: post() "
                              "would replace it; scene.compositing_node_group = None "
                              "first".format(old.name))
-    else:
-        old = effects.get(_POST)
-    if not any(amounts.values()):
+
+
+def _post_kept(scene):
+    """What post(), backdrop() and shot_color() keep in the scene: (amounts, photo, colors)."""
+    amounts = {key: float(value) for key, value in dict(scene.get("aif_post", {})).items()}
+    photo = scene.get("aif_backdrop")
+    colors = sorted([float(v) for v in row] for row in scene.get("aif_shot_color", []))
+    return amounts, (dict(photo) if photo else None), colors
+
+
+def _post_build(scene):
+    """The scene's compositor anew from what post(), backdrop() and shot_color() keep in it: the
+    photo behind, depth of field, glow and flare, fringes, the color of each shot, contrast,
+    vignette, grain, in this order. Effects of Blender 5.3, the scene's node group of 5.0 to
+    5.2, the scene's node tree before. Nothing kept: none. Returns the node tree, or None."""
+    amounts, photo, colors = _post_kept(scene)
+    wanted = bool(any(amounts.values()) or photo or colors)
+    if amounts.get("defocus"):
+        # The depth of each pixel, which the blur is measured by.
+        bpy.context.view_layer.use_pass_z = True
+    effects = getattr(scene, "compositor_effects", None)
+    # Blender 5.0 to 5.2 have no effects: the scene's compositing node group, which takes the
+    # picture from a Render Layers node.
+    legacy = effects is None
+    if legacy and not hasattr(scene, "compositing_node_group"):
+        return _post_scene_nodes(scene, amounts, photo, colors)
+    _post_own(scene)
+    old = scene.compositing_node_group if legacy else effects.get(_POST)
+    if not wanted:
         if old is not None and legacy:
             scene.compositing_node_group = None
         elif old is not None:
@@ -8673,28 +8737,60 @@ def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
         tree = bpy.data.node_groups.new(_POST, 'CompositorNodeTree')
     tree.nodes.clear()
     tree.interface.clear()
+    tree.animation_data_clear()
     if not legacy:
         tree.interface.new_socket("Image", in_out='INPUT', socket_type='NodeSocketColor')
     tree.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
     begin = tree.nodes.new("CompositorNodeRLayers" if legacy else "NodeGroupInput")
     end = tree.nodes.new("NodeGroupOutput")
     socket = begin.outputs["Image"] if legacy else begin.outputs[0]
+    layers = [begin if legacy else None]
+    place = [0]
+
+    def add(kind, label):
+        node = tree.nodes.new(kind)
+        node.name = node.label = label
+        place[0] += 1
+        node.location = (200 * place[0], 0)
+        return node
+
+    def depth():
+        if layers[0] is None:
+            # An effect of 5.3 gets the picture alone: the depth from the render's layers.
+            layers[0] = tree.nodes.new("CompositorNodeRLayers")
+            layers[0].location = (0, -300)
+        return layers[0].outputs["Depth"]
+
     shipped = {item for names in _shape_assets().values() for item in names}
-    for step, (argument, group, setting) in enumerate(_POST_STEPS):
-        if not amounts[argument]:
-            continue
-        if group == "Bloom" and group not in shipped:
-            # Blender 5.2 ships no Bloom group: the bloom of the Glare node is what it is made of.
-            node = tree.nodes.new("CompositorNodeGlare")
-            node.label = group
-            node.inputs["Type"].default_value = "Bloom"
-            node.inputs["Strength"].default_value = amounts[argument]
-        else:
-            node = essentials(group, tree, **{setting: amounts[argument]})
-        node.location = (200 * (step + 1), 0)
-        tree.links.new(socket, node.inputs[0])
-        socket = node.outputs[0]
-    end.location = (200 * (len(_POST_STEPS) + 1), 0)
+    groups = {argument: (group, setting) for argument, group, setting in _POST_STEPS}
+    for step in _POST_ORDER:
+        if step == "backdrop":
+            if photo:
+                socket = _post_photo(tree, add, socket, photo)
+        elif step == "defocus":
+            if amounts.get("defocus"):
+                socket = _post_defocus(tree, add, socket, depth(), scene, amounts["defocus"])
+        elif step == "flare":
+            if amounts.get("flare"):
+                socket = _post_flare(tree, add, socket, amounts["flare"])
+        elif step == "color":
+            if colors:
+                socket = _post_color(tree, add, socket, colors, scene)
+        elif amounts.get(step):
+            group, setting = groups[step]
+            if group == "Bloom" and group not in shipped:
+                # Blender 5.2 ships no Bloom group: the bloom of the Glare node is what it is
+                # made of.
+                node = add("CompositorNodeGlare", group)
+                node.inputs["Type"].default_value = "Bloom"
+                node.inputs["Strength"].default_value = amounts[step]
+            else:
+                node = essentials(group, tree, **{setting: amounts[step]})
+                place[0] += 1
+                node.location = (200 * place[0], 0)
+            tree.links.new(socket, node.inputs[0])
+            socket = node.outputs[0]
+    end.location = (200 * (place[0] + 1), 0)
     tree.links.new(socket, end.inputs[0])
     if legacy:
         scene.compositing_node_group = tree
@@ -8706,13 +8802,146 @@ def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
     return tree
 
 
-def _post_scene_nodes(scene, amounts):
+def _post_photo(tree, add, socket, photo):
+    """The photo of backdrop() behind the picture: at the render's size, the picture over it.
+    Returns the socket of the two."""
+    node = add("CompositorNodeImage", "Backdrop")
+    node.image = bpy.data.images.load(photo["path"], check_existing=True)
+    size = add("CompositorNodeScale", "Backdrop Size")
+    fit = photo.get("fit", "cover")
+    if "Type" in size.inputs:
+        size.inputs["Type"].default_value = "Render Size"
+        size.inputs["Frame Type"].default_value = _BACKDROP_FITS[fit].title()
+    else:
+        size.space = 'RENDER_SIZE'
+        size.frame_method = _BACKDROP_FITS[fit]
+    tree.links.new(node.outputs["Image"], size.inputs[0])
+    over = add("CompositorNodeAlphaOver", "Backdrop Over")
+    # Blender 5: Background and Foreground; before: two inputs named Image, back first.
+    back = over.inputs["Background"] if "Background" in over.inputs else over.inputs[1]
+    front = over.inputs["Foreground"] if "Foreground" in over.inputs else over.inputs[2]
+    tree.links.new(size.outputs[0], back)
+    tree.links.new(socket, front)
+    return over.outputs[0]
+
+
+def _post_defocus(tree, add, socket, depth, scene, fstop):
+    """Depth of field by the scene camera's lens and focus, at this f-stop. Returns its
+    socket."""
+    node = add("CompositorNodeDefocus", "Defocus")
+    node.scene = scene
+    node.use_zbuffer = True
+    node.f_stop = float(fstop)
+    node.blur_max = 64.0
+    tree.links.new(socket, node.inputs["Image"])
+    tree.links.new(depth, node.inputs["Z"])
+    return node.outputs[0]
+
+
+def _post_glare(node, kind, strength, **settings):
+    """A Glare node of a kind (BLOOM GHOSTS STREAKS ...) at a strength: inputs of Blender 5,
+    properties and inputs of 4.4 and 4.5, properties and mix of 4.2."""
+    if "Type" in node.inputs:
+        node.inputs["Type"].default_value = kind.title()
+        node.inputs["Quality"].default_value = "High"
+    else:
+        node.glare_type = kind
+        node.quality = 'HIGH'
+    names = {"threshold": "Threshold", "streaks": "Streaks", "fade": "Fade",
+             "angle_offset": "Streaks Angle"}
+    for key, value in settings.items():
+        if names[key] in node.inputs:
+            node.inputs[names[key]].default_value = value
+        else:
+            setattr(node, key, value)
+    if "Strength" in node.inputs:
+        node.inputs["Strength"].default_value = strength
+    else:
+        # 4.2: mix -1 is the picture alone, 1 the glare alone.
+        node.mix = max(-0.95, min(0.5, -1.0 + 0.2 * strength))
+
+
+def _post_flare(tree, add, socket, amount):
+    """Ghosts (bright copies along the lens's axis) and six streaks of the brightest parts.
+    Returns the socket after them."""
+    ghosts = add("CompositorNodeGlare", "Flare Ghosts")
+    _post_glare(ghosts, "GHOSTS", 0.25 * amount, threshold=2.0)
+    tree.links.new(socket, ghosts.inputs[0])
+    streaks = add("CompositorNodeGlare", "Flare Streaks")
+    _post_glare(streaks, "STREAKS", 0.4 * amount, threshold=2.0, streaks=6, fade=0.9,
+                angle_offset=0.2)
+    tree.links.new(ghosts.outputs[0], streaks.inputs[0])
+    return streaks.outputs[0]
+
+
+def _post_multiply(add, label):
+    """A node that multiplies the picture by a color: (node, picture in, color in, out). Mix RGB
+    before Blender 5, the Mix node of shaders from 5 on."""
+    if hasattr(bpy.types, "CompositorNodeMixRGB"):
+        node = add("CompositorNodeMixRGB", label)
+        node.blend_type = 'MULTIPLY'
+        node.inputs[0].default_value = 1.0
+        return node, node.inputs[1], node.inputs[2], node.outputs[0]
+    node = add("ShaderNodeMix", label)
+    node.data_type = 'RGBA'
+    node.blend_type = 'MULTIPLY'
+
+    def find(sockets, key):
+        return next(s for s in sockets if s.identifier == key)
+    find(node.inputs, "Factor_Float").default_value = 1.0
+    return (node, find(node.inputs, "A_Color"), find(node.inputs, "B_Color"),
+            find(node.outputs, "Result_Color"))
+
+
+def _shot_tint(warmth):
+    """The color the picture is multiplied by for a warmth from -1 (blue) to 1 (orange): a
+    black body from 13000 K to 3250 K against 6500 K, its brightness kept."""
+    if not warmth:
+        return (1.0, 1.0, 1.0)
+    rgb = [c / w for c, w in zip(_kelvin_linear(6500.0 * 2.0 ** -warmth),
+                                 _kelvin_linear(6500.0))]
+    luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    return tuple(c / luma for c in rgb)
+
+
+def _post_color(tree, add, socket, colors, scene):
+    """The color of each shot: exposure, saturation, warmth, keyed where each starts, held
+    (constant) to the next. Returns the socket after them."""
+    exposure = add("CompositorNodeExposure", "Shot Exposure")
+    saturation = add("CompositorNodeHueSat", "Shot Saturation")
+    _node, picture, tint, out = _post_multiply(add, "Shot Warmth")
+    tree.links.new(socket, exposure.inputs["Image"])
+    tree.links.new(exposure.outputs[0], saturation.inputs["Image"])
+    tree.links.new(saturation.outputs[0], picture)
+    targets = (exposure.inputs["Exposure"], saturation.inputs["Saturation"], tint)
+    rows = [list(row) for row in colors]
+    if rows[0][0] > scene.frame_start:
+        # Before the first shot with a color: the picture as it is.
+        rows.insert(0, [scene.frame_start, 0.0, 1.0, 0.0])
+    for start, stops, amount, warmth in rows:
+        targets[0].default_value = stops
+        targets[1].default_value = amount
+        targets[2].default_value = _shot_tint(warmth) + (1.0,)
+        if len(rows) > 1:
+            for target in targets:
+                target.keyframe_insert("default_value", frame=int(start))
+    for curve in _fcurves(tree):
+        if "Shot " in curve.data_path:
+            for point in curve.keyframe_points:
+                point.interpolation = 'CONSTANT'
+    return out
+
+
+def _post_scene_nodes(scene, amounts, photo=None, colors=()):
     """post() before Blender 5: nodes in the scene's own compositing tree, between its Render
     Layers and Composite node, all named "{_POST} ...". No grain there (no noise node)."""
     scene.use_nodes = True
     tree = scene.node_tree
     for node in [node for node in tree.nodes if node.name.startswith(_POST)]:
         tree.nodes.remove(node)
+    curves = _fcurves(tree)
+    for curve in [c for c in curves if '"' + _POST in c.data_path]:
+        curves.remove(curve)
 
     def first(kind):
         return next((n for n in tree.nodes if n.bl_idname == kind), None) or tree.nodes.new(kind)
@@ -8732,28 +8961,29 @@ def _post_scene_nodes(scene, amounts):
         tree.links.new(socket, node.inputs[into])
         return node.outputs[0]
 
-    if amounts["bloom"]:
+    if photo:
+        socket = _post_photo(tree, add, socket, photo)
+    if amounts.get("defocus"):
+        socket = _post_defocus(tree, add, socket, layers.outputs["Depth"], scene,
+                               amounts["defocus"])
+    if amounts.get("bloom"):
         glare = add("CompositorNodeGlare", "Bloom")
-        glare.glare_type = 'BLOOM'
-        glare.quality = 'HIGH'
-        glare.threshold = 1.0
-        if "Strength" in glare.inputs:
-            # Blender 4.4 and 4.5: the strength of Blender 5; they leave mix aside.
-            glare.inputs["Strength"].default_value = amounts["bloom"]
-        else:
-            # 4.2: mix -1 is the picture alone, 1 the glow alone. -1 + 0.2 * bloom matches the
-            # strength of 4.5 (measured from 0.5 to 3).
-            glare.mix = max(-0.95, min(0.5, -1.0 + 0.2 * amounts["bloom"]))
+        # The strength of 4.2's mix matches the one of 4.5 (measured from 0.5 to 3).
+        _post_glare(glare, "BLOOM", amounts["bloom"], threshold=1.0)
         socket = chain(glare)
-    if amounts["aberration"]:
+    if amounts.get("flare"):
+        socket = _post_flare(tree, add, socket, amounts["flare"])
+    if amounts.get("aberration"):
         lens = add("CompositorNodeLensdist", "Aberration")
         lens.inputs["Dispersion"].default_value = 0.1 * min(1.0, amounts["aberration"])
         socket = chain(lens)
-    if amounts["contrast"]:
+    if colors:
+        socket = _post_color(tree, add, socket, colors, scene)
+    if amounts.get("contrast"):
         bright = add("CompositorNodeBrightContrast", "Contrast")
         bright.inputs["Contrast"].default_value = 50.0 * amounts["contrast"]
         socket = chain(bright)
-    if amounts["vignette"]:
+    if amounts.get("vignette"):
         ellipse = add("CompositorNodeEllipseMask", "Vignette Mask")
         ellipse.width = ellipse.height = 0.95
         ellipse.inputs["Value"].default_value = 1.0
@@ -8766,11 +8996,157 @@ def _post_scene_nodes(scene, amounts):
         mix.inputs[0].default_value = min(1.0, amounts["vignette"])
         tree.links.new(blur.outputs[0], mix.inputs[2])
         socket = chain(mix, 1)
-    if amounts["grain"]:
+    if amounts.get("grain"):
         print("post(): no grain before Blender 5, the rest is set")
     tree.links.new(socket, composite.inputs["Image"])
     scene.render.use_compositing = True
-    return tree if any(amounts.values()) else None
+    return tree if (any(amounts.values()) or photo or colors) else None
+
+
+# backdrop(fit=): how the photo meets the picture's size, as the Scale node says it.
+_BACKDROP_FITS = {"cover": "CROP", "stretch": "STRETCH"}
+
+
+def backdrop(path=None, fit="cover"):
+    """A photo behind what renders, in every frame, look and still: the film is transparent,
+    the picture goes over the photo in the compositor. fit: cover (fills the picture, its
+    edges cut) or stretch (all of it, out of shape). The view transform works on the photo too:
+    tone(transform="Standard") shows it as it is. A shadow on it: shadow_catcher(ground).
+    None: no photo, the film as it was. Returns one line."""
+    scene = bpy.context.scene
+    # A copy: what the scene keeps is gone (freed) once deleted.
+    old = scene.get("aif_backdrop")
+    old = dict(old) if old else None
+    if path is None:
+        if old:
+            del scene["aif_backdrop"]
+            # Transparent as it was, or for a shadow catcher's shadows.
+            scene.render.film_transparent = bool(old.get("transparent")) or bool(
+                _catchers(scene))
+        _post_build(scene)
+        return "no backdrop"
+    if fit not in _BACKDROP_FITS:
+        raise ValueError("fit is one of {:s}, not {!r}".format(" ".join(_BACKDROP_FITS), fit))
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    _post_own(scene)
+    image = bpy.data.images.load(full, check_existing=True)
+    width, height = image.size
+    if not width:
+        raise ValueError("{:s} is no picture Blender reads".format(path))
+    # The film as it was before a backdrop or a shadow catcher made it transparent.
+    before = old["transparent"] if old else scene.get("aif_catcher_transparent",
+                                                      scene.render.film_transparent)
+    scene["aif_backdrop"] = {"path": full, "fit": fit, "transparent": bool(before)}
+    scene.render.film_transparent = True
+    _post_build(scene)
+    view = scene.view_settings.view_transform
+    return "{:s} ({:d}x{:d}) behind the picture, {:s}{:s}".format(
+        os.path.basename(full), width, height, fit, "" if view == "Standard" else
+        "; the view transform {:s} changes its colors too: tone(transform=\"Standard\") keeps "
+        "them".format(view))
+
+
+def _catchers(scene):
+    """The objects of the scene that catch shadows. (Lights have the flag on, it means nothing
+    there.)"""
+    return [ob for ob in scene.objects if ob.is_shadow_catcher and _has_surface(ob)]
+
+
+def shadow_catcher(ob=None):
+    """ob (an object, its name, or a list) shows only the shadows that fall on it: transparent
+    but for them, the ground of a photo behind (backdrop()) or of a film to lay over. Cycles
+    only: the engine becomes Cycles, the film transparent. None: no object catches shadows.
+    Returns one line."""
+    scene = bpy.context.scene
+    if ob is None:
+        names = [each.name for each in _catchers(scene)]
+        for name in names:
+            scene.objects[name].is_shadow_catcher = False
+        if "aif_catcher_transparent" in scene:
+            if not scene.get("aif_backdrop"):
+                # The film as it was before the first catcher.
+                scene.render.film_transparent = bool(scene["aif_catcher_transparent"])
+            del scene["aif_catcher_transparent"]
+        return "no shadow catcher" + (" ({:s} renders again)".format(", ".join(names))
+                                      if names else "")
+    obs = [bpy.data.objects[each] if isinstance(each, str) else each
+           for each in (ob if isinstance(ob, (list, tuple)) else [ob])]
+    flat = [each.name for each in obs if not _has_surface(each)]
+    if flat:
+        raise ValueError("{:s} has no surface to catch shadows on".format(flat[0]))
+    for each in obs:
+        each.is_shadow_catcher = True
+    if "aif_catcher_transparent" not in scene:
+        photo = scene.get("aif_backdrop")
+        scene["aif_catcher_transparent"] = bool(
+            photo["transparent"] if photo else scene.render.film_transparent)
+    scene.render.film_transparent = True
+    engine = scene.render.engine
+    scene.render.engine = 'CYCLES'
+    # A material that takes no light (flat(), an emission) gets no shadow to show.
+    unlit = [each.name for each in obs if each.material_slots and not any(
+        slot.material and slot.material.node_tree and any(
+            node.type.startswith("BSDF") for node in slot.material.node_tree.nodes)
+        for slot in each.material_slots)]
+    return "{:s} {:s} the shadows, the film is transparent{:s}{:s}".format(
+        ", ".join(each.name for each in obs), "catch" if len(obs) > 1 else "catches",
+        "" if engine == 'CYCLES' else "; the engine is Cycles now ({:s} has no shadow "
+        "catcher)".format(engine.replace("BLENDER_", "").replace("_NEXT", "")),
+        "; {:s}: its material takes no light, no shadow shows: pbr()".format(
+            ", ".join(unlit)) if unlit else "")
+
+
+# shot_color(look=): a grade by name: (exposure in stops, saturation, warmth -1 to 1).
+_SHOT_LOOKS = {"neutral": (0.0, 1.0, 0.0), "warm": (0.0, 1.05, 0.5), "cool": (0.0, 0.95, -0.5),
+               "golden": (0.2, 1.15, 0.8), "night": (-1.0, 0.6, -0.7),
+               "bleach": (0.15, 0.45, 0.0), "vivid": (0.0, 1.4, 0.0), "noir": (0.0, 0.0, 0.0),
+               "dark": (-0.7, 1.0, 0.0), "bright": (0.5, 1.0, 0.0)}
+
+
+def shot_color(start=None, look=None, exposure=None, saturation=None, warmth=None):
+    """The color of the picture from frame start on (a frame, or a shot's name: its first) to
+    the next shot_color: look neutral warm cool golden night bleach vivid noir dark bright,
+    exposure (stops), saturation (1 as it is, 0 gray), warmth (-1 blue to 1 orange); numbers
+    given go over the look's. In the compositor: every frame, look, still. start None: from
+    the first frame. No look nor number: that one goes; shot_color(): all go. Returns
+    [(start, exposure, saturation, warmth)]."""
+    scene = bpy.context.scene
+    given = (exposure, saturation, warmth)
+    nothing = look is None and all(value is None for value in given)
+    everything = nothing and start is None
+    if start is None:
+        start = scene.frame_start
+    elif isinstance(start, str):
+        cam = bpy.data.objects.get(start) or bpy.data.objects.get("Shot " + start)
+        if cam is None or "aif_shot" not in cam:
+            shots = sorted(ob.name[5:] for ob in bpy.data.objects if "aif_shot" in ob)
+            raise ValueError("no shot {:s}{:s}".format(start, ": shots " + ", ".join(shots)
+                                                       if shots else ", no shot()"))
+        start = int(cam["aif_shot"]["start"])
+    elif isinstance(start, bool) or not isinstance(start, int):
+        raise ValueError("start is a frame or a shot's name, not {!r}".format(start))
+    if look is not None and look not in _SHOT_LOOKS:
+        raise ValueError("look is one of {:s}, not {!r}".format(" ".join(_SHOT_LOOKS), look))
+    _post_own(scene)
+    rows = [list(row) for row in scene.get("aif_shot_color", [])
+            if not everything and int(row[0]) != start]
+    if not nothing:
+        values = list(_SHOT_LOOKS[look or "neutral"])
+        for index, value in enumerate(given):
+            if value is not None:
+                values[index] = float(value)
+        values[1] = max(0.0, values[1])
+        values[2] = max(-1.0, min(1.0, values[2]))
+        rows.append([float(start)] + values)
+    rows.sort()
+    if rows:
+        scene["aif_shot_color"] = rows
+    elif "aif_shot_color" in scene:
+        del scene["aif_shot_color"]
+    _post_build(scene)
+    return [(int(row[0]), row[1], row[2], row[3]) for row in rows]
 
 
 # -----------------------------------------------------------------------------
@@ -8782,7 +9158,9 @@ def _post_scene_nodes(scene, amounts):
 # Importer and exporter by the ending of a file: (operator, keywords) of bpy.ops.
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
-           ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
+           # No sphere object for each bone to show it by.
+           ".glb": ("import_scene.gltf", {"disable_bone_shape": True}),
+           ".gltf": ("import_scene.gltf", {"disable_bone_shape": True}),
            ".usd": ("wm.usd_import", {}), ".usda": ("wm.usd_import", {}),
            ".usdc": ("wm.usd_import", {}), ".usdz": ("wm.usd_import", {}),
            ".abc": ("wm.alembic_import", {}),
@@ -8793,11 +9171,16 @@ _EXPORT = {".obj": ("wm.obj_export", {"export_selected_objects": True,
                                        "apply_modifiers": True}),
            ".stl": ("wm.stl_export", {"export_selected_objects": True, "apply_modifiers": True}),
            ".ply": ("wm.ply_export", {"export_selected_objects": True, "apply_modifiers": True}),
-           ".fbx": ("export_scene.fbx", {"use_selection": True, "use_mesh_modifiers": True}),
+           # No end bone added to each chain of bones. glTF: the action each object plays, not
+           # every action of the file (a step run again leaves old ones).
+           ".fbx": ("export_scene.fbx", {"use_selection": True, "use_mesh_modifiers": True,
+                                         "add_leaf_bones": False}),
            ".glb": ("export_scene.gltf", {"use_selection": True, "export_format": 'GLB',
-                                          "export_apply": True}),
+                                          "export_apply": True,
+                                          "export_animation_mode": 'ACTIVE_ACTIONS'}),
            ".gltf": ("export_scene.gltf", {"use_selection": True,
-                                           "export_format": 'GLTF_SEPARATE', "export_apply": True}),
+                                           "export_format": 'GLTF_SEPARATE', "export_apply": True,
+                                           "export_animation_mode": 'ACTIVE_ACTIONS'}),
            ".usd": ("wm.usd_export", {"selected_objects_only": True}),
            ".usdc": ("wm.usd_export", {"selected_objects_only": True}),
            ".usda": ("wm.usd_export", {"selected_objects_only": True}),
@@ -9334,13 +9717,14 @@ def _shot_subject(subject):
 
 
 def shot(name, start, end, subject=None, framing="medium", side="front", move="static",
-         focus=None, transition="cut", lens=50):
+         focus=None, transition="cut", lens=50, color=None):
     """One shot of a shot list, frames start to end: a camera "Shot <name>" on the side of the
     subject (front back left right three-quarter three-quarter-left high low above) at the
     distance where it fills the picture as framing says (wide full medium close extreme, or a
     share: 0.5), aimed at it, cut to at start; move over the shot: static push pull orbit
     crane handheld follow; focus "auto" or a name: depth of field; transition "fade": through
-    black from 6 frames before. Again: replaced. Returns the camera."""
+    black from 6 frames before; color: shot_color() from start on, a look or {look:, exposure:,
+    saturation:, warmth:}. Again: replaced. Returns the camera."""
     import numpy as np
     if end < start:
         raise ValueError("shot {:s}: it ends at {:d}, before it starts at {:d}".format(
@@ -9418,6 +9802,10 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
                 # Through the scene: Blender 4.4 makes no path from the view settings.
                 scene.keyframe_insert("view_settings.exposure", frame=frame)
                 view.exposure = keep
+    if isinstance(color, dict):
+        shot_color(start, **color)
+    elif color is not None:
+        shot_color(start, color)
     return cam
 
 
@@ -9438,13 +9826,15 @@ def _shot_frames(spec, fps):
 
 
 def shot_list(entries):
-    """A shot list: [{name, for, subject, framing, from, move, focus, transition}, ...], each
+    """A shot list: [{name, for, subject, framing, from, move, focus, transition, color}, ...],
+    each
     shot() after the last (for: "2 s" or frames); the scene's range ends with the last.
     Returns [(name, start, end)]."""
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     start, made = scene.frame_start, []
-    keys = {"name", "for", "subject", "framing", "from", "move", "focus", "transition", "lens"}
+    keys = {"name", "for", "subject", "framing", "from", "move", "focus", "transition", "lens",
+            "color"}
     for number, entry in enumerate(entries):
         if not isinstance(entry, dict):
             raise ValueError("shots[{:d}]: a shot is {{name:, for:, subject:, ...}}, not "
@@ -9459,7 +9849,8 @@ def shot_list(entries):
             shot(name, start, start + length - 1, subject=entry.get("subject"),
                  framing=entry.get("framing", "medium"), side=entry.get("from", "front"),
                  move=entry.get("move", "static"), focus=entry.get("focus"),
-                 transition=entry.get("transition", "cut"), lens=entry.get("lens", 50))
+                 transition=entry.get("transition", "cut"), lens=entry.get("lens", 50),
+                 color=entry.get("color"))
         except Exception as exc:
             raise type(exc)("shots[{:d}]: {}".format(number, exc)) from None
         made.append((name, start, start + length - 1))
@@ -11888,6 +12279,353 @@ def aif_inbetween(source, out, factor=2):
 
 
 # -----------------------------------------------------------------------------
+# Wave 39, exchange: can it be 3D printed, a library of your own files.
+
+# printable(): PLA, grams a cubic centimeter, for the weight of a print.
+_PRINT_DENSITY = 1.24
+
+
+def printable(ob=None, height=None, wall=0.8, bed=(220, 220, 250), fix=False):
+    """Can ob (an object or its name; None: the active one) be 3D printed? Its mesh as it
+    renders, 1 unit = 1 m, or scaled so it is height mm tall: E holes (open edges), E
+    non-manifold (an edge of 3+ faces), E inside-out (faces turned in), E too-big (over the
+    bed, mm), W intersect (faces through each other), W thin (walls under wall mm), W overhang
+    (faces over 45 degrees to support), W parts (pieces apart). fix: points merged, faces
+    turned out, holes filled in its mesh first. Returns lines: its size, volume and weight in
+    PLA, then the problems."""
+    import bmesh
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    if ob is None:
+        ob = bpy.context.view_layer.objects.active
+    if isinstance(ob, str):
+        ob = bpy.data.objects[ob]
+    if ob is None or ob.type != 'MESH':
+        raise ValueError("printable() takes a mesh object, not {!r}".format(
+            getattr(ob, "name", ob)))
+    fixed = []
+    if fix:
+        fixed = _print_fix(ob)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    shown = ob.evaluated_get(depsgraph)
+    bm = bmesh.new()
+    bm.from_object(shown, depsgraph)
+    bm.transform(shown.matrix_world)
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)]) if bm.verts else Vector()
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)]) if bm.verts else Vector()
+    # Millimeters a unit: 1 m = 1000 mm, or what makes it height mm tall.
+    tall = high.z - low.z
+    mm = (float(height) / tall) if height and tall > 0 else 1000.0
+    bm.transform(Matrix.Scale(mm, 4))
+    low, high = low * mm, high * mm
+    found = []
+    size = high - low
+    open_edges = [e for e in bm.edges if e.is_boundary]
+    many = [e for e in bm.edges if len(e.link_faces) > 2]
+    flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
+    if open_edges:
+        found.append("E holes: {:d} open edges: the slicer guesses the inside; fix=True or "
+                     "close them".format(len(open_edges)))
+    if many:
+        found.append("E non-manifold: {:d} edges of 3 or more faces: no inside and outside "
+                     "there".format(len(many)))
+    if flipped:
+        found.append("E inside-out: faces turned the other way meet at {:d} edges; fix=True "
+                     "turns them out".format(len(flipped)))
+    # A volume only of a closed mesh, its faces one way.
+    volume = abs(bm.calc_volume(signed=False)) if not (open_edges or many or flipped) else 0.0
+    if not open_edges and not many and bm.calc_volume(signed=True) < 0:
+        found.append("E inside-out: all its faces point in; fix=True turns them out")
+    over = [i for i in range(3) if size[i] > bed[i] + 1e-6]
+    if over:
+        found.append("E too-big: {:s} mm over a bed of {:s} mm: height= smaller, or cut it"
+                     .format(" x ".join(_num(v) for v in size),
+                             " x ".join(_num(v) for v in bed)))
+    # Faces through each other: pairs of faces that share no point and still meet.
+    tree = BVHTree.FromBMesh(bm)
+    bm.faces.ensure_lookup_table()
+    crossing = [(a, b) for a, b in tree.overlap(tree) if a < b and not (
+        set(bm.faces[a].verts) & set(bm.faces[b].verts))]
+    if crossing:
+        found.append("W intersect: {:d} pairs of faces pass through each other: parts not "
+                     "joined; boolean_union() or remesh".format(len(crossing)))
+    # Thin walls: from faces inward, the next surface nearer than wall mm.
+    faces = list(bm.faces)
+    step = max(1, len(faces) // 1500)
+    area = sum(f.calc_area() for f in faces) or 1.0
+    thin = 0.0
+    for face in faces[::step]:
+        start = face.calc_center_median() - face.normal * 1e-3
+        hit = tree.ray_cast(start, -face.normal, wall)
+        if hit[0] is not None and hit[3] is not None and hit[3] < wall:
+            thin += face.calc_area() * step
+    if thin / area > 0.01:
+        found.append("W thin: {:.0f} % of the surface is wall under {:s} mm: it breaks or "
+                     "does not print; thicken(ob) or a larger height=".format(
+                         100 * min(1.0, thin / area), _num(wall)))
+    # Overhangs: faces that look down more than 45 degrees, above the bed.
+    hanging = sum(f.calc_area() for f in faces if f.normal.z < -0.7072 and
+                  f.calc_center_median().z > low.z + 0.5)
+    if hanging / area > 0.02:
+        found.append("W overhang: {:.0f} % of the surface hangs over 45 degrees: supports, "
+                     "or turn it".format(100 * hanging / area))
+    parts = len(_print_parts(bm))
+    if parts > 1:
+        found.append("W parts: {:d} pieces apart: they print apart, each must stand".format(
+            parts))
+    bm.free()
+    head = "{:s}: {:s} mm".format(ob.name, " x ".join(_num(v) for v in size))
+    if volume:
+        head += ", {:.1f} cm3, {:.0f} g of PLA solid".format(
+            volume / 1000.0, volume / 1000.0 * _PRINT_DENSITY)
+    if fixed:
+        head += "; fixed: " + ", ".join(fixed)
+    return "\n".join([head] + (found or ["prints: closed, outside out, fits the bed"]))
+
+
+def _print_parts(bm):
+    """The pieces of a mesh: sets of faces joined by edges."""
+    seen, parts = set(), []
+    for face in bm.faces:
+        if face.index in seen:
+            continue
+        stack, part = [face], set()
+        while stack:
+            here = stack.pop()
+            if here.index in part:
+                continue
+            part.add(here.index)
+            for edge in here.edges:
+                stack.extend(f for f in edge.link_faces if f.index not in part)
+        seen |= part
+        parts.append(part)
+    return parts
+
+
+def _print_fix(ob):
+    """Points at one place merged, faces turned outward, holes filled, in the mesh of ob (not
+    its modifiers). Returns what it did."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    count = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    done = []
+    if len(bm.verts) < count:
+        done.append("{:d} points merged".format(count - len(bm.verts)))
+    holes = [e for e in bm.edges if e.is_boundary]
+    if holes:
+        made = bmesh.ops.holes_fill(bm, edges=holes, sides=0)["faces"]
+        if made:
+            done.append("{:d} holes filled".format(len(made)))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    return done + ["faces turned out"]
+
+
+# -----------------------------------------------------------------------------
+# A library of your own files: .blend files (their objects, materials, node groups, worlds,
+# collections, actions), model files, texture sets, HDRIs, and the node groups Blender ships,
+# searched by the words of their names and folders. Each hit is the call that brings it in.
+
+_LIBRARY_MODELS = (".glb", ".gltf", ".fbx", ".obj", ".stl", ".ply", ".usd", ".usda", ".usdc",
+                   ".usdz", ".abc")
+_LIBRARY_BLEND = ("objects", "materials", "node_groups", "worlds", "collections", "actions")
+_LIBRARY_KINDS = ("object", "material", "node_group", "world", "collection", "action", "model",
+                  "texture", "hdri")
+# How many files a folder is looked through for at most.
+_LIBRARY_LIMIT = 20000
+_LIBRARY_SEEN = {}
+
+
+def _library_home():
+    return os.environ.get("BLENDER_AI_FIRST_DIR") or os.path.join(
+        os.path.expanduser("~"), ".blender-ai-first")
+
+
+def _library_folders():
+    """The folders of the library: those added (kept in library.json), of
+    BLENDER_AI_FIRST_LIBRARY, Blender's asset libraries."""
+    import json
+    folders = []
+    try:
+        with open(os.path.join(_library_home(), "library.json")) as f:
+            folders += json.load(f).get("folders", [])
+    except (OSError, ValueError):
+        pass
+    folders += [p for p in os.environ.get("BLENDER_AI_FIRST_LIBRARY", "").split(os.pathsep) if p]
+    filepaths = bpy.context.preferences.filepaths
+    folders += [lib.path for lib in getattr(filepaths, "asset_libraries", ()) if lib.path]
+    out = []
+    for folder in folders:
+        full = os.path.abspath(os.path.expanduser(folder))
+        if os.path.isdir(full) and full not in out:
+            out.append(full)
+    return out
+
+
+def _library_blend(path):
+    """[(kind, name)] of what a .blend file holds, without loading it."""
+    found = []
+    try:
+        with bpy.data.libraries.load(path, link=False) as (source, _into):
+            for kind in _LIBRARY_BLEND:
+                found += [(kind[:-1], name) for name in getattr(source, kind)
+                          if not name.startswith(".")]
+    except (OSError, RuntimeError):
+        return []
+    return found
+
+
+def _library_scan(folder):
+    """[(kind, name, path)] of a folder and those below it; a file is read again only when it
+    changed."""
+    entries, count = [], 0
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        sets = {}
+        for name in sorted(files):
+            count += 1
+            if count > _LIBRARY_LIMIT:
+                return entries
+            path = os.path.join(root, name)
+            stem, ending = os.path.splitext(name)
+            ending = ending.lower()
+            if ending == ".blend":
+                stamp = os.path.getmtime(path)
+                if _LIBRARY_SEEN.get(path, (None,))[0] != stamp:
+                    _LIBRARY_SEEN[path] = (stamp, _library_blend(path))
+                entries += [(kind, item, path) for kind, item in _LIBRARY_SEEN[path][1]]
+            elif ending in _LIBRARY_MODELS:
+                entries.append(("model", stem, path))
+            elif ending in _TEXSET_FILES:
+                kind, _size = _texset_kind(name)
+                if kind is None or kind.startswith("skip"):
+                    if ending in (".hdr", ".exr"):
+                        entries.append(("hdri", stem, path))
+                    continue
+                words, _pairs = _texset_words(name)
+                # The start of the names of a set: the words before the map's own.
+                start = stem[:max(1, len(stem) - len(words[-1]))].rstrip("_-. ") if words \
+                    else stem
+                sets.setdefault(start, set()).add(kind)
+        for start, kinds in sets.items():
+            if "color" in kinds and kinds & {"normal", "roughness", "bump"}:
+                entries.append(("texture", start or os.path.basename(root),
+                                os.path.join(root, start)))
+    return entries
+
+
+def _library_call(kind, name, path):
+    """The call that brings an entry of the library in."""
+    if kind == "model":
+        return "load({!r})".format(path)
+    if kind == "texture":
+        return "texture_set(mat, {!r})".format(path)
+    if kind == "hdri":
+        return "hdri({!r})".format(path)
+    if kind == "essential":
+        return "essentials({!r}, target)".format(name)
+    return "append({!r}, {!r}, {!r})".format(path, kind + "s", name)
+
+
+def _library_words(text):
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", str(text))
+    return [w.lower().rstrip("s") if len(w) > 3 else w.lower() for w in words]
+
+
+def _library_score(query, kind, name, path, folder):
+    """How well an entry fits the words: 0 when one word fits nothing."""
+    import difflib
+    named = _library_words(name)
+    placed = _library_words(os.path.relpath(path, folder)) if folder else []
+    total = 0.0
+    for word in query:
+        best = 0.0
+        for weight, tokens in ((3.0, named), (1.0, placed), (2.0, _library_words(kind))):
+            for token in tokens:
+                if token == word:
+                    best = max(best, 3 * weight)
+                elif len(word) >= 3 and (token.startswith(word) or word.startswith(token) and
+                                         len(token) >= 3):
+                    best = max(best, 2 * weight)
+                elif len(word) >= 4 and word[0] == token[0] and difflib.SequenceMatcher(
+                        None, word, token).ratio() > 0.8:
+                    # A slip of the keys, not another word: chair is no hair.
+                    best = max(best, weight)
+        if not best:
+            return 0.0
+        total += best
+    return total
+
+
+def library(text=None, add=None, kind=None, limit=10):
+    """Search your files for words: text "oak chair"; kind object material node_group world
+    collection action model texture hdri. Looked through: folders added (add=, kept),
+    BLENDER_AI_FIRST_LIBRARY (several: os.pathsep between), Blender's asset libraries, the
+    node groups Blender ships. No text: the folders and what they hold. Returns lines, each the
+    call that brings a hit in: append(...), load(...), texture_set(...), hdri(...)."""
+    import json
+    if add is not None:
+        full = os.path.abspath(os.path.expanduser(str(add)))
+        if not os.path.isdir(full):
+            raise FileNotFoundError("no folder {:s}".format(add))
+        store = os.path.join(_library_home(), "library.json")
+        try:
+            with open(store) as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = {}
+        folders = [p for p in kept.get("folders", []) if p != full] + [full]
+        os.makedirs(_library_home(), exist_ok=True)
+        with open(store, "w") as f:
+            json.dump({"folders": folders}, f, indent=1)
+    if kind is not None and kind not in _LIBRARY_KINDS:
+        raise ValueError("kind is one of {:s}, not {!r}".format(" ".join(_LIBRARY_KINDS), kind))
+    folders = _library_folders()
+    entries = [(k, n, p, folder) for folder in folders for k, n, p in _library_scan(folder)]
+    entries += [("essential", name, path, None) for path, names in _shape_assets().items()
+                for name in names]
+    if text is None:
+        lines = []
+        for folder in folders:
+            counts = {}
+            for k, _n, _p, f in entries:
+                if f == folder:
+                    counts[k] = counts.get(k, 0) + 1
+            lines.append("{:s}: {:s}".format(folder, ", ".join(
+                "{:d} {:s}".format(n, k + "s") for k, n in sorted(counts.items())) or "empty"))
+        shipped = sum(1 for e in entries if e[0] == "essential")
+        lines.append("Blender's essentials: {:d} node groups".format(shipped))
+        if not folders:
+            lines.append("no folders yet: library(add=\"~/assets\") or "
+                         "BLENDER_AI_FIRST_LIBRARY")
+        return "\n".join(lines)
+    query = _library_words(text)
+    if not query:
+        raise ValueError("search for words, not {!r}".format(text))
+    hits = []
+    for k, n, p, folder in entries:
+        if kind is not None and k != kind and not (kind == "node_group" and k == "essential"):
+            continue
+        score = _library_score(query, "node group" if k == "essential" else k, n, p, folder)
+        if score:
+            hits.append((-score, len(n), k, n, p))
+    hits.sort()
+    lines = ["{:s}  # {:s} {:s}".format(_library_call(k, n, p), k.replace("_", " "), n)
+             for _s, _l, k, n, p in hits[:limit]]
+    if len(hits) > limit:
+        lines.append("{:d} more: library({!r}, limit={:d})".format(len(hits) - limit, text,
+                                                                   len(hits)))
+    if not hits:
+        lines.append("nothing for {!r} in {:d} folders{:s}".format(
+            text, len(folders), "" if folders else ": library(add=\"~/assets\")"))
+    return "\n".join(lines)
+
+
+# -----------------------------------------------------------------------------
 # build_scene(): a scene from a description, as `build FILE` reads it from YAML or JSON. Every part
 # is a call of a helper above, in a fixed order; build returns those calls as code.
 _BUILD_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
@@ -12282,20 +13020,120 @@ def _asset_counts(obs, unit):
     return len(meshes), len(points), len(materials)
 
 
-# What a format keeps of (meshes, points, materials): STL and PLY write one mesh without
-# materials, Alembic keeps no materials.
-_KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
-          ".abc": (True, True, False)}
+# What a format keeps of (meshes, points, materials, bones, motion): STL and PLY write one mesh
+# without materials, OBJ no motion, Alembic no materials and no bones (its motion is baked).
+_KEEPS = {".stl": (False, True, False, False, False), ".ply": (False, True, False, False, False),
+          ".obj": (True, True, True, False, False), ".abc": (True, True, False, False, True)}
+_KEEP_WHAT = ("meshes", "points", "materials", "bones", "motion")
+
+# export --for: the settings a game engine or a printer takes and the endings it reads.
+_ENGINES = {
+    "unity": ((".fbx",), {"apply_scale_options": 'FBX_SCALE_ALL', "bake_space_transform": True,
+                          "use_armature_deform_only": True, "add_leaf_bones": False}),
+    "unreal": ((".fbx",), {"mesh_smooth_type": 'FACE', "use_tspace": True,
+                           "use_armature_deform_only": True, "add_leaf_bones": False}),
+    "godot": ((".glb", ".gltf"), {"export_yup": True}),
+    "print": ((".stl", ".obj", ".ply"), {}),
+}
 
 
-def aif_export(path, pattern=None, modifiers=True):
+def _asset_moves(obs):
+    """True when something of the objects moves: an action on one of them, on what they hang
+    from or on the armature that bends them."""
+    seen = set(obs)
+    for ob in obs:
+        parent = ob.parent
+        while parent is not None:
+            seen.add(parent)
+            parent = parent.parent
+        seen.update(mod.object for mod in getattr(ob, "modifiers", ())
+                    if mod.type == 'ARMATURE' and mod.object is not None)
+    for ob in seen:
+        for data in (ob, getattr(ob, "data", None),
+                     getattr(getattr(ob, "data", None), "shape_keys", None)):
+            anim = getattr(data, "animation_data", None)
+            if anim is not None and (anim.action is not None or anim.drivers or
+                                     len(anim.nla_tracks)):
+                return True
+    return False
+
+
+def _asset_shape(obs, limit=4000):
+    """The world places of the points of the meshes as they render now, at most limit of them
+    (every nth): a numpy array."""
+    import numpy as np
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    rows = []
+    for ob in obs:
+        if ob.type != 'MESH' or ob.hide_render:
+            continue
+        shown = ob.evaluated_get(depsgraph)
+        mesh = shown.to_mesh()
+        points = np.empty(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("co", points)
+        matrix = np.array(shown.matrix_world)
+        points = points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+        rows.append(points)
+        shown.to_mesh_clear()
+    if not rows:
+        return np.zeros((0, 3))
+    points = np.concatenate(rows)
+    return points[::max(1, len(points) // limit)]
+
+
+def _asset_gap(one, two):
+    """The largest distance from a point of either cloud to the nearest of the other."""
+    from mathutils import kdtree
+    if not len(one) or not len(two):
+        return float("inf") if len(one) or len(two) else 0.0
+    worst = 0.0
+    for here, there in ((one, two), (two, one)):
+        tree = kdtree.KDTree(len(there))
+        for index, point in enumerate(there):
+            tree.insert(point, index)
+        tree.balance()
+        worst = max(worst, max(tree.find(point)[2] for point in here))
+    return worst
+
+
+def _asset_bones(obs):
+    """Bones of the armatures among the objects; the end bones FBX adds left out."""
+    return sum(len([b for b in ob.data.bones if not b.name.endswith("_end")])
+               for ob in obs if ob.type == 'ARMATURE')
+
+
+def _asset_takes(came, actions, played):
+    """FBX writes every action that fits an armature as a take, its reader gives each object
+    the first one: the one it played when written instead, by its name (Object|Action)."""
+    ends = {"|{:s}|{:s}".format(name, action) for name, action in played.items()}
+    for ob in came:
+        anim = ob.animation_data
+        if anim is None or anim.action is None or anim.action.name[len(ob.name):] in ends:
+            continue
+        for action in actions:
+            if action.name.startswith(ob.name + "|") and action.name[len(ob.name):] in ends:
+                anim.action = action
+                if getattr(anim, "action_slot", True) is None and len(action.slots):
+                    anim.action_slot = action.slots[0]
+                break
+
+
+def aif_export(path, pattern=None, modifiers=True, engine=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
-    file by its ending, then read back into the file and compared, and what was read removed
-    again. Returns one line."""
+    file by its ending, then read back into the file and compared: meshes, points, materials,
+    bones, and the shape where every point is, at the first, middle and last frame when
+    something moves; what was read removed again. engine: unity unreal godot print, the
+    settings they take and what to fix first. Returns one line, or more with engine."""
     import fnmatch
     ending = os.path.splitext(path)[1].lower()
     if ending not in _EXPORT:
         raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    if engine is not None:
+        if engine not in _ENGINES:
+            raise ValueError("--for is one of {:s}, not {!r}".format(" ".join(_ENGINES), engine))
+        if ending not in _ENGINES[engine][0]:
+            raise ValueError("{:s} reads {:s}, not {:s}".format(
+                engine, " ".join(_ENGINES[engine][0]), ending))
     scene = bpy.context.scene
     obs = [ob for ob in scene.objects if ob.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META',
                                                      'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
@@ -12308,39 +13146,160 @@ def aif_export(path, pattern=None, modifiers=True):
             "" if pattern is None else " matches " + pattern))
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
+    moves = _asset_moves(obs)
+    if operator == "wm.usd_export" and moves:
+        settings["export_animation"] = True
+    if engine is not None:
+        settings.update(_ENGINES[engine][1])
     if not modifiers:
         for key in ("apply_modifiers", "use_mesh_modifiers", "export_apply"):
             if key in settings:
                 settings[key] = False
+    advice = _engine_advice(engine, obs) if engine is not None else []
     low, high = _asset_box(obs)
-    unit = max(1e-6, (high - low).length * 1e-4)
-    sent = _asset_counts(obs, unit)
+    size = (high - low).length
+    unit = max(1e-6, size * 1e-4)
+    now = scene.frame_current
+    frames = sorted({scene.frame_start, (scene.frame_start + scene.frame_end) // 2,
+                     scene.frame_end}) if moves else [now]
+    if moves and operator == "wm.alembic_export":
+        # Its motion is baked frame by frame: over the scene's range.
+        settings.update(start=scene.frame_start, end=scene.frame_end)
+    sent = _asset_counts(obs, unit) + (_asset_bones(obs),)
+    played = {ob.name: ob.animation_data.action.name for ob in obs
+              if ob.animation_data and ob.animation_data.action}
+    shapes = {}
+    for frame in sorted(set(frames) | {now}):
+        scene.frame_set(frame)
+        shapes[frame] = _asset_shape(obs)
     # Absolute: the USD and Alembic readers of Windows take a relative path from the drive's
     # root (C:\out\table.usdc), not from the working directory.
     full = os.path.abspath(path)
-    with ctx(obs):
-        _asset_op(operator)(filepath=full, **settings)
-    # Read back: what came in is compared and removed, with its data.
-    before = set(bpy.data.objects)
-    datas = {kind: set(getattr(bpy.data, kind)) for kind in ("meshes", "materials", "images",
-                                                            "cameras", "lights", "actions")}
-    _object_mode()
-    _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before]
-    back = _asset_counts(came, unit)
-    bpy.data.batch_remove(came)
-    for kind, known in datas.items():
-        extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
-        if extra:
-            bpy.data.batch_remove(extra)
-    facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
-    keeps = _KEEPS.get(ending, (True, True, True))
-    if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
-        lost = [what for what, kept in zip(("meshes", "points", "materials"), keeps) if not kept]
-        return facts + "; read back the same" + (" ({:s} keeps no {:s})".format(
-            ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
+    try:
+        scene.frame_set(now)
+        with ctx(obs):
+            _asset_op(operator)(filepath=full, **settings)
+        # Read back: what came in is compared and removed, with its data. Readers set the
+        # scene's frames and rate to the file's: they are put back.
+        keep = (scene.frame_start, scene.frame_end, scene.render.fps, scene.render.fps_base)
+        before = set(bpy.data.objects)
+        datas = {kind: set(getattr(bpy.data, kind)) for kind in (
+            "meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+            "node_groups", "collections")}
+        _object_mode()
+        _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
+        (scene.frame_start, scene.frame_end, scene.render.fps, scene.render.fps_base) = keep
+        came = [ob for ob in bpy.data.objects if ob not in before]
+        actions = [a for a in bpy.data.actions if a not in datas["actions"]]
+        _asset_takes(came, actions, played)
+        # Actions that went along and play nowhere: old ones a step run again left.
+        takes = len(actions) - len(played) if ending == ".fbx" and played else 0
+        back = _asset_counts(came, unit) + (_asset_bones(came),)
+        gaps = {}
+        for frame in shapes:
+            scene.frame_set(frame)
+            gaps[frame] = _asset_gap(shapes[frame], _asset_shape(came))
+        bpy.data.batch_remove(came)
+        for kind, known in datas.items():
+            # Readers give actions a fake user: that one does not keep them.
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and
+                     d.users == int(getattr(d, "use_fake_user", False))]
+            if extra:
+                bpy.data.batch_remove(extra)
+    finally:
+        scene.frame_set(now)
+    keeps = _KEEPS.get(ending, (True, True, True, True, True))
+    facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent[:3])
+    if sent[3]:
+        facts += ", {:d} bones".format(sent[3])
+    if moves:
+        facts += ", moves"
+    lost = [what for what, kept in zip(_KEEP_WHAT, keeps) if not kept and (
+        what not in ("bones", "motion") or (what == "bones" and sent[3]) or
+        (what == "motion" and moves))]
+    counted = all(a == b for a, b, kept in zip(sent, back, keeps) if kept)
+    # The shape: off by a thousandth of the size is the same. A format without the motion is
+    # compared at the frame it was written at.
+    checked = frames if keeps[4] else [now]
+    off, worst = max((gaps[frame], frame) for frame in checked)
+    same = off <= max(1e-5, 1e-3 * size)
+    if counted and same:
+        line = facts + "; read back the same" + (
+            ", the shape too at frames " + ", ".join(str(f) for f in checked)
+            if moves and keeps[4] else "") + (
+            " ({:s} keeps no {:s})".format(ending[1:], " or ".join(
+                "objects apart" if what == "meshes" else what for what in lost))
             if lost else "")
-    return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+    else:
+        parts = []
+        if not counted:
+            parts.append("read back {:d} meshes, {:d} points, {:d} materials, {:d} "
+                         "bones".format(*back))
+        if not same:
+            parts.append("the shape is off by {:s} at frame {:d} ({:.0f} % of its size){:s}"
+                         .format(_num(off), worst, 100 * off / max(size, 1e-9),
+                                 ": the motion did not come back as it was"
+                                 if moves and keeps[4] else ""))
+        line = facts + "; " + "; ".join(parts) + ": check it"
+    if takes > 0:
+        line += "; {:d} more actions went along as takes (unused ones: " \
+            "bpy.data.orphans_purge())".format(takes)
+    if engine is None:
+        return line
+    return "\n".join([line] + (advice or ["for {:s}: nothing to fix".format(engine)]))
+
+
+def _engine_advice(engine, obs):
+    """What to fix before the objects go to a game engine or a printer: one line each."""
+    lines = []
+    meshes = [ob for ob in obs if ob.type == 'MESH']
+    if engine == "print":
+        for ob in meshes[:6]:
+            lines += ["{:s}: {:s}".format(ob.name, line) for line in printable(ob).splitlines()
+                      if line.startswith(("E ", "W "))]
+        return lines
+    scaled = [ob.name for ob in obs if ob.type in ('MESH', 'ARMATURE') and
+              any(abs(s - 1.0) > 1e-4 for s in ob.scale)]
+    if scaled:
+        lines.append("W scale: {:s} not at scale 1: the engine's physics and colliders see "
+                     "another size; apply it: op(\"object.transform_apply\", ob, scale=True)"
+                     .format(_names_short(scaled)))
+    textured = [ob.name for ob in meshes if not ob.data.uv_layers and any(
+        slot.material and slot.material.node_tree and any(
+            node.type == 'TEX_IMAGE' for node in slot.material.node_tree.nodes)
+        for slot in ob.material_slots)]
+    if textured:
+        lines.append("E no-uv: {:s} have an image texture and no UV map: uv(ob)".format(
+            _names_short(textured)))
+    odd = sorted({image.name for ob in meshes for slot in ob.material_slots if slot.material
+                  and slot.material.node_tree for node in slot.material.node_tree.nodes
+                  if node.type == 'TEX_IMAGE' and node.image is not None
+                  for image in [node.image] if image.size[0] and any(
+                      side & (side - 1) for side in image.size)})
+    if odd and engine in ("unity", "unreal"):
+        lines.append("W texture-size: {:s} not a power of 2 a side (512, 1024, 2048): no mip "
+                     "maps, blurry or shimmering far away".format(_names_short(odd)))
+    heavy = [(ob.name, len(ob.data.loop_triangles) if ob.data.loop_triangles else sum(
+        len(p.vertices) - 2 for p in ob.data.polygons)) for ob in meshes]
+    heavy = [(name, count) for name, count in heavy if count > 100000]
+    if heavy:
+        lines.append("W triangles: {:s}: heavy for a game, a LOD or decimate".format(
+            ", ".join("{:s} {:.0f}k".format(name, count / 1000) for name, count in heavy[:4])))
+    most = 0
+    for ob in meshes:
+        if any(mod.type == 'ARMATURE' for mod in ob.modifiers):
+            most = max([most] + [sum(1 for g in v.groups if g.weight > 1e-4)
+                                 for v in ob.data.vertices])
+    if most > 4 and engine in ("unity", "godot"):
+        lines.append("W bone-weights: a point follows up to {:d} bones; {:s} takes 4 by "
+                     "default, the rest is dropped".format(most, engine.title()))
+    return lines
+
+
+def _names_short(names):
+    """Names for a line: four, then how many more."""
+    names = list(names)
+    return ", ".join(names[:4]) + (" +{:d} more".format(len(names) - 4) if len(names) > 4 else "")
 
 
 def aif_deliver(path):

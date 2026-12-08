@@ -2484,6 +2484,9 @@ def build_parser():
     exporter.add_argument("file")
     exporter.add_argument("--objects", metavar="PATTERN", help="names, * and ? work")
     exporter.add_argument("--no-modifiers", action="store_true")
+    exporter.add_argument("--for", dest="engine", choices=("unity", "unreal", "godot", "print"),
+                          help="the settings a game engine or a 3D printer takes, read back, "
+                          "then what to fix first")
 
     deliver = commands.add_parser("deliver", help="a .blend with all its files packed in")
     deliver.add_argument("file")
@@ -2869,8 +2872,8 @@ def command(args, blender, out, stdin):
         target(args.file)
         # Relative, as the agent typed it: Blender runs in the agent's directory, and the line
         # it reads back is shorter.
-        out(blender.run("result = _aif['aif_export']({!r}, {!r}, {!r})".format(
-            args.file, args.objects, not args.no_modifiers), kit=True, timeout=0))
+        out(blender.run("result = _aif['aif_export']({!r}, {!r}, {!r}, {!r})".format(
+            args.file, args.objects, not args.no_modifiers, args.engine), kit=True, timeout=0))
     elif name == "deliver":
         if not args.file.lower().endswith(".blend"):
             out("deliver writes a .blend file", sys.stderr)

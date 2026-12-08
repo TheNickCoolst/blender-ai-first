@@ -996,7 +996,7 @@ def _qc30_glares(tree, seen=None):
         return False
     seen.add(tree.name)
     for node in tree.nodes:
-        if node.bl_idname == "CompositorNodeGlare" or (
+        if (node.bl_idname == "CompositorNodeGlare" and not node.label.startswith("Flare")) or (
                 node.type == 'GROUP' and node.node_tree is not None and (
                     node.node_tree.name.startswith("Bloom") or
                     _qc30_glares(node.node_tree, seen))):
@@ -1826,6 +1826,34 @@ def _qc36_kin(pair):
         one.get("aif_piece_of") == two.get("aif_piece_of")
 
 
+def _qc39_looks(scene):
+    """E backdrop-missing: the photo of backdrop() is gone. W catcher-engine: an object catches
+    shadows outside Cycles, it renders as it is. W defocus-twice: post(defocus=) on a camera
+    with its own depth of field, blurred twice."""
+    found = []
+    photo = scene.get("aif_backdrop")
+    path = str(photo.get("path", "")) if photo else ""
+    if photo and not os.path.isfile(path):
+        found.append(["E", "backdrop-missing", "the photo behind the picture is gone: {:s}; "
+                      "backdrop(PATH) again, or backdrop() for none".format(path)])
+    catchers = sorted(ob.name for ob in scene.objects if ob.is_shadow_catcher and
+                      ob.type in ('MESH', 'CURVE', 'SURFACE', 'META', 'FONT') and
+                      not ob.hide_render)
+    if catchers and scene.render.engine != 'CYCLES':
+        found.append(["W", "catcher-engine", "{:s} catch shadows in Cycles only; in {:s} they "
+                      "render as they are: render_setup(engine=\"CYCLES\")".format(
+                          _names(catchers), scene.render.engine.replace("BLENDER_", "")
+                          .replace("_NEXT", ""))])
+    post = scene.get("aif_post")
+    cam = scene.camera
+    if post and post.get("defocus") and cam is not None and cam.type == 'CAMERA' and \
+            cam.data.dof.use_dof:
+        found.append(["W", "defocus-twice", "post(defocus=) blurs what the depth of field of "
+                      "{:s} blurred already: {:s}.data.dof.use_dof = False, or "
+                      "post(defocus=0)".format(cam.name, cam.name)])
+    return found
+
+
 def qc_scene():
     scene = bpy.context.scene
     found = []
@@ -2083,6 +2111,7 @@ def qc_scene():
                       "{:s}; bake() sets the range".format(scene.frame_end, ", ".join(
                           "{:s} at {:d}".format(owner, end) for owner, end in short[:4]))])
     found += _qc36_sims(scene)
+    found += _qc39_looks(scene)
 
     cycles = getattr(scene, "cycles", None)
     if (scene.render.engine == 'CYCLES' and cycles is not None and cycles.samples > 1000 and
@@ -2090,7 +2119,7 @@ def qc_scene():
         found.append(["W", "slow-render", "Cycles at {:d} samples without a time limit: minutes "
                       "a frame; render_setup(samples=128) or film(time_limit=S), "
                       "render --estimate".format(cycles.samples)])
-    if scene.render.film_transparent:
+    if scene.render.film_transparent and not scene.get("aif_backdrop"):
         found.append(["W", "transparent", "the film is transparent: PNG frames and a .webm "
                       "video keep it, an .mp4 shows black behind; film(transparent=False) for "
                       "an .mp4"])
