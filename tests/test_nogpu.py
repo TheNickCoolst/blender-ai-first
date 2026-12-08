@@ -17,12 +17,19 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
+from harness import NO_GPU, ROOT, blender_path, check, finish, skip, start, stop  # noqa: E402
 from test_helpers import get, new_scene  # noqa: E402
-from test_qc import cli  # noqa: E402
+import test_qc  # noqa: E402
 import client  # noqa: E402
 
 CLIENT = os.path.join(ROOT, "client.py")
+NOTE = ("no GPU drawing in this Blender: Cycles on the CPU renders in place of Workbench (look "
+        "--fast shows the scene's own lights)")
+
+
+def cli(*argv):
+    """test_qc.cli with the stand-in notes left in: they are what this file checks."""
+    return test_qc.cli(*argv, raw=True)
 
 SCENE = '''
 add("plane", flat("Ground", "#808080"), "Ground", size=20)
@@ -48,11 +55,16 @@ def test_stand_in():
     try:
         code_off, stood = cli("visible")
         # What the test reads is stdout and then stderr.
-        check("visible without drawing: the same shares as Workbench, a note on stderr",
-              code == code_off == 0 and stood.strip().split("\n") == [
-                  drawn.strip(), "no GPU drawing in this Blender: Cycles on the CPU renders in "
-                  "place of Workbench (look --fast shows the scene's own lights)"],
-              "{} | {}".format(drawn.strip(), stood.strip()))
+        if NO_GPU:
+            # This Blender never draws (macOS Intel): Cycles stood in from the first visible,
+            # which said so; the second says the same shares, without the note.
+            check("visible without drawing: the same shares each time, the note only once",
+                  code == code_off == 0 and drawn.strip().split("\n") == [stood.strip(), NOTE],
+                  "{} | {}".format(drawn.strip(), stood.strip()))
+        else:
+            check("visible without drawing: the same shares as Workbench, a note on stderr",
+                  code == code_off == 0 and stood.strip().split("\n") == [drawn.strip(), NOTE],
+                  "{} | {}".format(drawn.strip(), stood.strip()))
         code, text = cli("look", "out/fast.jpg", "--fast")
         check("look --fast: a picture, the note only once", code == 0 and
               text == "out/fast.jpg 96x54\n" and os.path.getsize("out/fast.jpg") > 500, text)
@@ -84,7 +96,11 @@ def test_stand_in():
         # The Blender of the tests was not started off: the job draws. start --no-gpu below.
         check("render --detach works too", len(jobs) == 4, text + " " + str(jobs))
     finally:
-        get(ON)
+        if not NO_GPU:
+            get(ON)
+    if NO_GPU:
+        skip("with the variable gone it draws again: no note")
+        return
     code, text = cli("look", "out/again.jpg", "--fast")
     check("with the variable gone it draws again: no note", code == 0 and
           text == "out/again.jpg 96x54\n", text)
@@ -153,7 +169,10 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         os.chmod(directory, 0o700)
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
-        os.environ.pop("BLENDER_AI_FIRST_GPU", None)
+        # The Blender of test_stand_in draws and is kept from drawing while it runs; where none
+        # can draw (NO_GPU) it is kept from drawing from its start.
+        if not NO_GPU:
+            os.environ.pop("BLENDER_AI_FIRST_GPU", None)
         process, _session = start(blender, directory)
         work = os.path.join(directory, "work")
         os.makedirs(work)

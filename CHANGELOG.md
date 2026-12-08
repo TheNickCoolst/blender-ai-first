@@ -4,8 +4,10 @@ One entry per wave, newest first, condensed from [ROADMAP.md](ROADMAP.md) (the f
 what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table; their entries
 come from its summary. Item numbers refer to the list of ideas.
 
-## Unreleased: outdoors (environments)
-- Help topic `outdoors`: `building()` (storeys of windows set in, a door, flat roof with a parapet or a gable), `road()` (asphalt with a dashed middle line, raised sidewalks, follows a ground), `town()` (blocks of buildings, streets, parks, the same seed the same town).
+## Unreleased
+- Extensions: `extensions/NAME.py` adds commands (`@command(...)`), `extensions/NAME.blender.py` adds helpers, with `help` entries; more folders by `BLENDER_AI_FIRST_EXTENSIONS`. See [docs/extensions.md](docs/extensions.md).
+- Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
+- Outdoors, help topic `outdoors`: `building()` (storeys of windows set in, a door, flat roof with a parapet or a gable), `road()` (asphalt with a dashed middle line, raised sidewalks, follows a ground), `town()` (blocks of buildings, streets, parks, the same seed the same town).
 - `weather()`: rain (streaks along their way, aslant in the wind) or snow, the air full from the first frame; `clouds()`: a cloud layer that drifts and casts shadows, no volume.
 - Topic `nature`: `terrain_mat()` (ground colored by height and slope: grass, rock, snow, sand) and `landscape()` (meadow, forest, alpine, desert, island with a sea: terrain, material, trees and rocks in one call).
 - tests/test_outdoors.py.
