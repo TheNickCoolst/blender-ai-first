@@ -64,9 +64,11 @@ def test_detach():
           isinstance(here, list) and here[1] > 0.01 and here[0] == 0,
           "background blue/red {}, now {}".format(there, here))
     code, text = cli("render", "out/rest", "--start", "1", "--end", "4", "--every", "2", "--detach")
-    cli("wait", "render-2", "--timeout", "60")
+    waited, said = cli("wait", "render-2", "--timeout", "60")
+    # What render and wait said goes into the detail: a job that ended early says how.
     check("render --detach takes --start --end --every as render does",
-          sorted(os.listdir("out/rest")) == ["0001.png", "0003.png"], str(os.listdir("out/rest")))
+          sorted(os.listdir("out/rest")) == ["0001.png", "0003.png"], repr("{} | {} | wait {}: {}"
+          .format(os.listdir("out/rest"), text.strip(), waited, said.strip())))
 
 
 def test_cancel():
