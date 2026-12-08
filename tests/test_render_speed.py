@@ -10,7 +10,7 @@ on a big scene.
   faces of a pair by sorted plane offsets, not each with each. A grid of 324 walls of 225 faces
   took minutes before; a z-fight there is still found.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
-  frame, the same picture), a look BALANCED; film(denoise="accurate") goes back.
+  frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
 - video: waits for the background renders into its folder.
 - look: the same look of an unchanged frame, and critique after a look, render nothing.
 """
@@ -186,11 +186,20 @@ def test_denoise():
     code, text = cli("run", "-c", 'film(denoise="slow")')
     check("film(denoise=...) another word: an error that names the choices",
           code != 0 and "accurate" in text, text.strip()[-200:])
+    run('_aif["speed_samples"] = []\n'
+        'def _speed_samples(scene, *args):\n'
+        '    _aif["speed_samples"].append(scene.cycles.samples)\n'
+        'bpy.app.handlers.render_pre.append(_speed_samples)')
     code, text = cli("look", "denoise.jpg")
     after = run("c = bpy.context.scene.cycles\nresult = [c.denoising_prefilter, "
-                "c.denoising_quality]")
-    check("a look puts the denoiser's settings back", code == 0 and
-          "ACCURATE" in after and "HIGH" in after, after)
+                "c.denoising_quality, c.samples]")
+    seen = run('for h in list(bpy.app.handlers.render_pre):\n'
+               '    if h.__name__ == "_speed_samples":\n'
+               '        bpy.app.handlers.render_pre.remove(h)\n'
+               'result = _aif.pop("speed_samples")')
+    check("a look puts the denoiser's settings and the samples back", code == 0 and
+          "ACCURATE" in after and "HIGH" in after and after.endswith("16]"), after)
+    check("a look of a denoised scene renders half the samples (16 -> 8)", seen == "[8]", seen)
 
 
 def test_look_cache():
