@@ -16,7 +16,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import blender_path, check, check_drawn, finish, start, stop  # noqa: E402
 from test_qc import NEW_FILE, SCENE_STUDIO, SCENE_TOON, cli  # noqa: E402
 
 # Objects scattered around a point, a ground and a sky that frame() has to leave out.
@@ -136,7 +136,8 @@ def test_look():
     start_time = time.monotonic()
     code_fast, text_fast = cli("look", "fast.jpg", "--width", "240", "--fast")
     fast = time.monotonic() - start_time
-    check("look --fast is faster than look",
+    # Without drawing Cycles renders both (NO_GPU): --fast is then no faster.
+    check_drawn("look --fast is faster than look",
           code_slow == code_fast == 0 and fast < slow,
           "look %.2f s, look --fast %.2f s" % (slow, fast))
     check("look --fast writes the picture in the size asked for",

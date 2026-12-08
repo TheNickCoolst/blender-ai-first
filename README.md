@@ -68,6 +68,7 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 | `server.py` | der Kanal in Blender (`blender -b --python server.py` oder `python3 server.py` mit `bpy`) |
 | `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
+| `extensions/` | eigene Befehle und Hilfsfunktionen, ohne die Dateien oben zu ändern ([docs/extensions.md](docs/extensions.md)) |
 | `ROADMAP.md` | was in welcher Welle dazukam |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Änderungen je Welle; wie man an diesem Ordner mitarbeitet |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |
