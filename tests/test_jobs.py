@@ -124,6 +124,42 @@ def test_budget():
         os.environ["BLENDER_AI_FIRST_RENDER_BUDGET"] = "0"
 
 
+def test_last_state():
+    """A job that wrote "done" between a read of its state and its end is done, not failed
+    (Windows CI: simulate --apply found "the render process ended without finishing")."""
+    import json
+    import clientlib
+    blender = clientlib.Blender()
+    folder = clientlib.jobs_dir(blender)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "render-90.json")
+    base = dict(id="render-90", kind="render", total=24, pid=2 ** 22 + 7, started=0)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(dict(base, state="running", done=1), fh)
+    alive = clientlib.pid_alive
+
+    def ended(pid):
+        # The job writes its last state, then ends: after the client read the one before.
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(dict(base, state="done", done=24), fh)
+        return False
+    clientlib.pid_alive = ended
+    try:
+        found = [s for s in clientlib.job_states(blender) if s["id"] == "render-90"]
+    finally:
+        clientlib.pid_alive = alive
+    check("a job that ended right after its last state: done, not failed",
+          [s["state"] for s in found] == ["done"], repr(found))
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(dict(base, state="running", done=1), fh)
+    found = [s for s in clientlib.job_states(blender) if s["id"] == "render-90"]
+    check("one that ended without a last state: failed, says so", [
+        (s["state"], s.get("error")) for s in found] == [
+        ("failed", "the render process ended without finishing")], repr(found))
+    os.remove(path)
+    blender.close()
+
+
 def test_help():
     code, text = cli("help", "render")
     check("help render: --detach, jobs, wait",
@@ -141,7 +177,8 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_detach, test_cancel, test_timeout, test_budget, test_help):
+            for test in (test_detach, test_cancel, test_timeout, test_budget, test_last_state,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)

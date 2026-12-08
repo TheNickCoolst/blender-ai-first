@@ -3841,11 +3841,16 @@ def job_states(blender):
             with contextlib.suppress(OSError, ValueError):
                 with open(os.path.join(folder, state["id"] + ".pid"), encoding="utf-8") as fh:
                     state["pid"] = int(fh.read())
-        # A job whose process ended without saying so has died.
+        # A job whose process ended without saying so has died. Read once more first: its last
+        # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            state["state"] = "failed"
-            state.setdefault("error", "the render process ended without finishing")
+            with contextlib.suppress(OSError, ValueError):
+                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
+                    state.update(json.load(fh))
+            if state.get("state") in ("starting", "running"):
+                state["state"] = "failed"
+                state.setdefault("error", "the render process ended without finishing")
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
 
 
