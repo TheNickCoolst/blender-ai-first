@@ -1967,6 +1967,12 @@ def qc_scene():
         found.append(["W", "duplicate", "a copy on top of the original, a step ran twice? " +
                       _names(twins)])
 
+    red = aif_node_problems([ob for ob in objects if ob.name in seen])  # noqa: F821, kit.py
+    if red:
+        found.append(["E", "node-error", "nodes Blender marks red or that do nothing: " +
+                      "; ".join("{:s}: {:s}".format(owner, problem) for owner, problem in
+                                red[:4]) + "; nodes_text(NAME) shows the tree"])
+
     bare = [ob.name for ob in objects if ob.name in seen and
             (not ob.material_slots or any(slot.material is None for slot in ob.material_slots))]
     if bare:
@@ -2085,8 +2091,9 @@ def qc_scene():
                       "a frame; render_setup(samples=128) or film(time_limit=S), "
                       "render --estimate".format(cycles.samples)])
     if scene.render.film_transparent:
-        found.append(["W", "transparent", "the film is transparent: PNG frames keep it, an H.264 "
-                      "video shows black behind; film(transparent=False) for a video"])
+        found.append(["W", "transparent", "the film is transparent: PNG frames and a .webm "
+                      "video keep it, an .mp4 shows black behind; film(transparent=False) for "
+                      "an .mp4"])
 
     if bpy.data.filepath:
         home = os.path.dirname(bpy.path.abspath("//"))
@@ -2386,10 +2393,165 @@ def _video_frame(video, frame, size, fps):
         bpy.data.scenes.remove(scene)
 
 
+# Wave 37: check --video of a film with titles over it, and of a GIF.
+def _qc37_covered(scene):
+    """The frames of the video (1: its first) a title of the scene stands over."""
+    shift = 1 - scene.frame_start
+    covered = set()
+    for item in _title_list(scene):  # noqa: F821, kit.py
+        first = item["start"] + shift
+        covered.update(range(first, first + item["frames"]))
+    return covered
+
+
+def _gif_codes(data, minimum, count):
+    """count palette indices of GIF image data (LZW, codes of minimum + 1 bits and up)."""
+    import numpy as np
+    clear, end = 1 << minimum, (1 << minimum) + 1
+    size, mask = minimum + 1, (1 << (minimum + 1)) - 1
+    table = [bytes([i]) for i in range(clear)] + [b"", b""]
+    out = bytearray()
+    buffer = bits = at = 0
+    previous = None
+    while len(out) < count:
+        while bits < size:
+            if at >= len(data):
+                raise ValueError("the image data ends early")
+            buffer |= data[at] << bits
+            bits += 8
+            at += 1
+        code = buffer & mask
+        buffer >>= size
+        bits -= size
+        if code == clear:
+            del table[end + 1:]
+            size, mask = minimum + 1, (1 << (minimum + 1)) - 1
+            previous = None
+            continue
+        if code == end:
+            break
+        if code < len(table):
+            entry = table[code]
+            if previous is not None:
+                table.append(previous + entry[:1])
+        elif previous is not None and code == len(table):
+            entry = previous + previous[:1]
+            table.append(entry)
+        else:
+            raise ValueError("a code that is not in the table")
+        out += entry
+        previous = entry
+        if len(table) == 1 << size and size < 12:
+            size += 1
+            mask = (1 << size) - 1
+    return np.frombuffer(bytes(out[:count]).ljust(count, b"\0"), dtype=np.uint8)
+
+
+def _gif_read(path, wanted=()):
+    """(width, height, delays in 1/100 s, {index: (height, width, 3) uint8}) of a GIF; the
+    frames of wanted (0: the first) decoded when they fill the whole picture."""
+    import numpy as np
+    import struct
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:6] not in (b"GIF87a", b"GIF89a"):
+        raise ValueError("not a GIF")
+    width, height, flags = struct.unpack("<HHB", data[6:11])
+    at, table = 13, None
+    if flags & 0x80:
+        size = 3 * (2 << (flags & 7))
+        table = np.frombuffer(data[at:at + size], dtype=np.uint8).reshape(-1, 3)
+        at += size
+    delays, frames, delay = [], {}, 0
+    while at < len(data) and data[at] != 0x3B:
+        kind = data[at]
+        if kind == 0x21:
+            if data[at + 1] == 0xF9:
+                delay = struct.unpack("<H", data[at + 4:at + 6])[0]
+            at += 2
+            while data[at]:
+                at += data[at] + 1
+            at += 1
+        elif kind == 0x2C:
+            left, top, wide, tall, local = struct.unpack("<HHHHB", data[at + 1:at + 10])
+            at += 10
+            colors = table
+            if local & 0x80:
+                size = 3 * (2 << (local & 7))
+                colors = np.frombuffer(data[at:at + size], dtype=np.uint8).reshape(-1, 3)
+                at += size
+            minimum = data[at]
+            at += 1
+            chunks = []
+            while data[at]:
+                chunks.append(data[at + 1:at + 1 + data[at]])
+                at += data[at] + 1
+            at += 1
+            if len(delays) in wanted and (left, top, wide, tall) == (0, 0, width, height) and \
+                    not local & 0x40 and colors is not None:
+                codes = _gif_codes(b"".join(chunks), minimum, wide * tall)
+                frames[len(delays)] = colors[np.minimum(codes, len(colors) - 1)].reshape(
+                    tall, wide, 3)
+            delays.append(delay)
+        else:
+            raise ValueError("a block of kind {:d} where none can be".format(kind))
+    return width, height, delays, frames
+
+
+def _qc37_gif(video, directory, expect=None):
+    """check --video FILE.gif: its frames, its pace, its shape and its picture."""
+    import numpy as np
+    scene = bpy.context.scene
+    files, extra = _scene_frames(directory, expect)
+    numbers = sorted(files)
+    try:
+        width, height, delays, _none = _gif_read(video)
+    except (ValueError, IndexError):
+        return [["E", "video-unreadable", "the GIF file can not be read"]]
+    found = []
+    if len(delays) != len(numbers):
+        found.append(["E", "video-frames", "the video has {:d} frames, there are {:d} frame "
+                      "files{:s}".format(len(delays), len(numbers), " in the range" if extra
+                                         else "")])
+    fps = scene.render.fps / scene.render.fps_base
+    wait = max(2, round(100.0 / fps))
+    if delays and sorted(delays)[len(delays) // 2] != wait:
+        found.append(["E", "video-rate", "the GIF shows a frame each {:d}/100 s, the scene at "
+                      "{:g} frames per second each {:d}/100 s".format(
+                          sorted(delays)[len(delays) // 2], fps, wait)])
+    if not numbers or found:
+        return found
+    first = aif_pixels(os.path.join(directory, files[numbers[0]]))  # noqa: F821, kit.py
+    # A GIF may be smaller than the frames (video makes it at most 640 wide), not of another shape.
+    if width > first.shape[1] or abs(height - first.shape[0] * width / first.shape[1]) > 1:
+        return [["E", "video-size", "the GIF is {:d}x{:d}, the frames are {:d}x{:d}: not the "
+                 "same shape".format(width, height, first.shape[1], first.shape[0])]]
+    covered = _qc37_covered(scene)
+    free = [i for i in range(len(delays)) if i + 1 not in covered]
+    picks = sorted({free[0], free[len(free) // 2], free[-1]}) if free else []
+    _w, _h, _d, frames = _gif_read(video, set(picks))
+    differ = []
+    for index in picks:
+        if index not in frames:
+            continue
+        source = _small(_shrink(aif_pixels(  # noqa: F821, kit.py
+            os.path.join(directory, files[numbers[index]])), width))
+        decoded = _small(frames[index].astype(np.float32) / 255.0)
+        tall = min(source.shape[0], decoded.shape[0])
+        if float(np.abs(source[:tall] - decoded[:tall]).mean()) > 0.05:
+            differ.append(index + 1)
+    if differ:
+        found.append(["E", "video-content", "the video shows another picture than the frame "
+                      "files at video frames: " + _ranges(differ)])
+    return found
+
+
 def qc_video(video, directory, expect=None):
     import numpy as np
     if not os.path.isfile(video) or os.path.getsize(video) == 0:
         return [["E", "video-missing", "no video file at " + video]]
+    if video.lower().endswith(".gif"):
+        return _qc37_gif(video, directory, expect)
     try:
         clip = bpy.data.movieclips.load(video)
     except RuntimeError:
@@ -2421,9 +2583,11 @@ def qc_video(video, directory, expect=None):
     if found:
         return found
 
-    # The same picture in the file as in the frames? Checked at the start, middle and end.
+    # The same picture in the file as in the frames? Checked at the start, middle and end of
+    # what no title stands over.
     differ = []
-    for index in sorted({0, frames // 2, frames - 1}):
+    free = [i for i in range(frames) if i + 1 not in _qc37_covered(scene)]
+    for index in sorted({free[0], free[len(free) // 2], free[-1]} if free else ()):
         source = _small(aif_pixels(os.path.join(directory, files[numbers[index]])))  # noqa: F821
         decoded = _small(_video_frame(video, index + 1, size, fps))
         if float(np.abs(source - decoded).mean()) > 0.05:

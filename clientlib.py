@@ -2961,6 +2961,13 @@ def command(args, blender, out, stdin):
             args.audio and os.path.abspath(args.audio)), kit=True, timeout=0)
         out("{:s}, {:d} frames".format(args.file, frames))
     elif name == "sheet":
+        if os.path.isfile(args.directory) and os.path.splitext(args.directory)[1].lower() in (
+                ".mp4", ".mov", ".mkv", ".webm", ".gif", ".avi"):
+            out.picture(args.file, blender.run(
+                "result = _aif['aif_sheet_video']({!r}, {!r}, {:d}, {:d}, {:d})".format(
+                    os.path.abspath(args.directory), target(args.file), args.count,
+                    args.columns, args.width), kit=True, timeout=0))
+            return 0, 0
         if no_folder(args.directory, out):
             return 1, 0
         if args.shots:
