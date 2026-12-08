@@ -373,9 +373,13 @@ def main():
                     ("150 seeded random requests: an answer for each", random_bytes)):
                 fuzz.case(name, lambda run=run: run(session))
             rss = [r for r in fuzz.rss if r is not None]
+            # macOS has no mallopt: its malloc keeps the pages of the >16 MB requests once
+            # (CI: 236 MB -> 303 MB after them, then flat). Measured from after that case there;
+            # a leak would still grow over the 6 cases that follow.
+            first = 4 if sys.platform == "darwin" and len(rss) > 5 else 0
             check("Blender's memory grew by less than {:g} MB over all cases".format(
-                RSS_GROWTH_MAX), rss and max(rss) - rss[0] < RSS_GROWTH_MAX,
-                "{!s} MB".format(rss))
+                RSS_GROWTH_MAX), rss and max(rss[first:]) - rss[first] < RSS_GROWTH_MAX,
+                "{!s} MB{:s}".format(rss, ", from case 4 on (macOS)" if first else ""))
         finally:
             harness.stop(process)
             if process.poll() is None:
