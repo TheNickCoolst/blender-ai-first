@@ -2367,6 +2367,105 @@ def history_text(steps, pid):
     return "\n".join(parts)
 
 
+# Files a report shows or links, found in its folder: pictures inline, the rest as links.
+REPORT_PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+REPORT_LINKED = (".mp4", ".webm", ".mov", ".mkv", ".blend", ".glb", ".gltf", ".fbx", ".obj",
+                 ".stl", ".usdz", ".py")
+
+
+def report_files(folder, report, limit=12):
+    """What the folder of a report holds: [(name, kind, size, mtime)] of its files, newest first
+    (kind "picture", "file"), and [(name, count)] of its folders of rendered frames."""
+    files, folders = [], []
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return files, folders
+    for entry in entries:
+        name = entry.name
+        if entry.is_dir():
+            with contextlib.suppress(OSError):
+                count = sum(1 for inner in os.scandir(entry.path)
+                            if inner.name.lower().endswith(REPORT_PICTURES))
+                if count:
+                    folders.append((name, count))
+            continue
+        lower = name.lower()
+        if os.path.abspath(entry.path) == report or not lower.endswith(
+                REPORT_PICTURES + REPORT_LINKED):
+            continue
+        with contextlib.suppress(OSError):
+            info = entry.stat()
+            files.append((name, "picture" if lower.endswith(REPORT_PICTURES) else "file",
+                          info.st_size, info.st_mtime))
+    files.sort(key=lambda item: -item[3])
+    pictures = [item for item in files if item[1] == "picture"][:limit]
+    return pictures + [item for item in files if item[1] == "file"], sorted(folders)
+
+
+def report_text(path, summary, steps, found, usage, state, args):
+    """The Markdown of `report`: for a person who wants to see in a minute what the agent did."""
+    folder = os.path.dirname(path)
+
+    def size(count):
+        return ("{:.1f} MB".format(count / 1e6) if count >= 1e6 else
+                "{:.0f} KB".format(count / 1e3))
+
+    def link(name):
+        return name.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+    errors = [item for item in found if item[0] == "E"]
+    times = [step.get("time", "") for step in steps if step.get("time")]
+    changed = sum(bool(step.get("changed")) for step in steps)
+    lines = ["# Report: {:s}".format(os.path.splitext(os.path.basename(path))[0]), "",
+             "{:s}, Blender {:s}, up {:s}.".format(
+                 time.strftime("%Y-%m-%d %H:%M"), str(state.get("blender", "?")),
+                 duration(float(state.get("up_s", 0) or 0))), ""]
+    lines.append("**{:s}.** {:d} steps ({:d} changed the scene){:s}; check: {:s}.".format(
+        "Ready" if not errors else "Not ready", len(steps), changed,
+        ", {:s} to {:s}".format(times[0], times[-1]) if times else "",
+        "no problems" if not found else "{:d} error{:s}, {:d} warning{:s}".format(
+            len(errors), "s" * (len(errors) != 1), len(found) - len(errors),
+            "s" * (len(found) - len(errors) != 1))))
+    files, folders = report_files(folder, path)
+    pictures = [item for item in files if item[1] == "picture"]
+    if pictures or folders or len(files) > len(pictures):
+        lines += ["", "## Output", ""]
+        for name, _kind, count, _mtime in pictures:
+            lines += ["![{:s}]({:s})".format(name, link(name)), "",
+                      "`{:s}`, {:s}".format(name, size(count)), ""]
+        for name, kind, count, _mtime in files:
+            if kind == "file":
+                lines.append("- [{:s}]({:s}), {:s}".format(name, link(name), size(count)))
+        for name, count in folders:
+            lines.append("- `{:s}/`: {:d} frames".format(name, count))
+    lines += ["", "## Check", ""]
+    if args.frames or args.video:
+        lines.append("Of the scene{:s}{:s}.".format(
+            ", the frames in `{:s}`".format(args.frames) if args.frames else "",
+            ", the video `{:s}`".format(args.video) if args.video else ""))
+        lines.append("")
+    lines += ["- {:s} `{:s}`: {:s}".format(level, code, text)
+              for level, code, text in sorted(found, key=lambda item: item[0])] or [
+        "No problems found."]
+    lines += ["", "## Scene", "", "```", summary.rstrip(), "```", "", "## Steps", ""]
+    if steps:
+        shown = list(enumerate(steps, 1))[-max(1, args.steps):]
+        if len(shown) < len(steps):
+            lines.append("The last {:d} of {:d}; `history --save FILE` keeps all.".format(
+                len(shown), len(steps)))
+            lines.append("")
+        lines += ["| # | time | | first line |", "|---|---|---|---|"]
+        lines += ["| {:d} | {:s} | {:s} | `{:s}` |".format(
+            number, step.get("time", ""), "~" if step.get("changed") else "",
+            first_line(step["code"]).replace("|", "\\|").replace("`", "'"))
+            for number, step in shown]
+    else:
+        lines.append("No steps in the history.")
+    lines += ["", "## Cost", "", usage + ".", ""]
+    return "\n".join(lines)
+
+
 def replay_steps(text):
     """The steps of a file for replay: the code between its "# step" lines; a file without
     them is one step. Comments before the first one are no step."""
@@ -2803,6 +2902,14 @@ def build_parser():
     check.add_argument("--video", help="video made from the frames")
     check.add_argument("--frames", type=int, help="number of frames there should be")
 
+    report = commands.add_parser("report", help="what this session made, as Markdown for a "
+                                 "person: scene, steps, check, pictures, cost")
+    report.add_argument("file", help="the .md file, pictures linked from its folder")
+    report.add_argument("--frames", metavar="DIR", help="rendered frames, checked too")
+    report.add_argument("--video", metavar="FILE", help="the video of them, checked too")
+    report.add_argument("--steps", type=int, default=30, metavar="N",
+                        help="the last N steps listed (%(default)s), all counted")
+
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
@@ -3235,6 +3342,22 @@ def command(args, blender, out, stdin):
             target(args.file), args.width, args.columns), kit=True)
         out.picture(args.file, size)
         out("\n".join(lines))
+    elif name == "report":
+        if args.frames and no_folder(args.frames, out):
+            return 1, 0
+        path = target(args.file)
+        found = blender.run("result = _aif['qc_run']({!r}, {!r}, None)".format(
+            args.frames and os.path.abspath(args.frames),
+            args.video and os.path.abspath(args.video)), kit=True)
+        text = report_text(path, blender.run("result = _aif['aif_summary']()", kit=True),
+                           history_steps(blender.key()), found, Usage(blender).text(),
+                           blender.ping().get("result") or {}, args)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        errors = sum(level == "E" for level, _code, _text in found)
+        out("wrote {:s}: {:d} steps, {:d} problems{:s}, {:d} pictures".format(
+            args.file, len(history_steps(blender.key())), len(found),
+            " ({:d} E)".format(errors) if errors else "", text.count("\n![")))
     elif name == "check":
         if args.directory and no_folder(args.directory, out):
             return 1, 0
@@ -3718,11 +3841,16 @@ def job_states(blender):
             with contextlib.suppress(OSError, ValueError):
                 with open(os.path.join(folder, state["id"] + ".pid"), encoding="utf-8") as fh:
                     state["pid"] = int(fh.read())
-        # A job whose process ended without saying so has died.
+        # A job whose process ended without saying so has died. Read once more first: its last
+        # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            state["state"] = "failed"
-            state.setdefault("error", "the render process ended without finishing")
+            with contextlib.suppress(OSError, ValueError):
+                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
+                    state.update(json.load(fh))
+            if state.get("state") in ("starting", "running"):
+                state["state"] = "failed"
+                state.setdefault("error", "the render process ended without finishing")
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
 
 

@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove all objects and unused data, set the frame range
+  clear(frames=1, fps=24)   remove all objects, unused data; set frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -148,7 +148,7 @@ Run again, each changes what has its name: no copies.
       + half copied onto the - side ("-": the other way); changes the mesh
 Each is a modifier, returned and set again when run again. Sizes are meters in the world (an
 uneven scale goes into the mesh first); past 2 million faces an error says what fits.
-## parts: rooms, stairs, pipes, furniture
+## parts: rooms, stairs, pipes, furniture, cars
   room(width=4, depth=4, height=2.6, wall=0.15, doors=(), windows=(), mat=None, floor=True,
       ceiling=False, name="Room", loc=(0,0,0))   walls round width x depth inside, on loc;
       doors [(side, along, w, h)], windows [(side, along, w, h, sill=0.9)]; side N S E W
@@ -162,7 +162,12 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   furniture(kind=None, mat=None, soft=None, name=None, loc=(0,0,0), rot_z=0, width=None,
       depth=None, height=None)   table desk chair stool shelf bed sofa cabinet lamp in their
       usual sizes, front toward -y, on loc; soft: cushions, mattress; furniture(): the sizes
-Run again: replaced. Buildings, streets, a whole town: help outdoors.
+  vehicle(kind=None, paint=None, name=None, loc=(0,0,0), rot_z=0, length=None, width=None,
+      height=None)   car van truck bike boat, usual sizes, toward +x, on loc; each wheel a
+      child "NAME wheel N"; vehicle(): the sizes
+  drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
+      point, facing it) over frames, the wheels rolling
+Run again: replaced.
 ## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
   building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
       bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
@@ -533,6 +538,9 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
   reset   forget your variables, keep bpy and the helpers
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
+  report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
+      of the check, the pictures and files in FILE's folder, the scene, the last N steps (30)
+      and the cost
   replay FILE [--from N] [--timeout S]   run its steps again ("# step" lines), stops at one
       that fails; --timeout: for each step (100)
   progress(done, total=None, what="")   in a loop of a long step: you see "37/100 what"
@@ -3822,6 +3830,261 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     data.materials.append(soft)
     ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
     bevel(ob, width=0.004, segments=2)
+    return ob
+
+
+# The kinds of vehicle(): length (x), width (y), height (z) in meters, as they are on the road.
+VEHICLES = {
+    "car": (4.4, 1.8, 1.45), "van": (4.9, 1.95, 2.0), "truck": (7.5, 2.4, 3.2),
+    "bike": (1.75, 0.6, 1.05), "boat": (4.5, 1.7, 0.9)}
+
+
+def _vblock(bm, low, high, index=0, top_in=0.0):
+    """A box from corner low to corner high in bm with material index; top_in: its top face
+    shorter by that much at each end along x (a windscreen's slope)."""
+    import bmesh
+    low, high = Vector(low), Vector(high)
+    made = bmesh.ops.create_cube(bm, size=1.0)
+    for vert in made["verts"]:
+        vert.co = Vector([lo + (c + 0.5) * (hi - lo) for c, lo, hi in zip(vert.co, low, high)])
+        if top_in and vert.co.z > (low.z + high.z) / 2:
+            vert.co.x += top_in if vert.co.x < (low.x + high.x) / 2 else -top_in
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+
+
+def _vrod(bm, a, b, radius, index=0):
+    """A round bar from point a to point b in bm (a bike's frame)."""
+    import bmesh
+    a, b = Vector(a), Vector(b)
+    made = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=radius,
+                                 radius2=radius, depth=(b - a).length)
+    turn = Vector((0, 0, 1)).rotation_difference((b - a).normalized()).to_matrix()
+    for vert in made["verts"]:
+        vert.co = turn @ vert.co + (a + b) / 2
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+        face.smooth = len(face.verts) == 4
+
+
+def _hull(bm, length, width, height):
+    """A boat's hull in bm: a V below, the bow at +x a point, the stern flat; deck at height."""
+    sections = []
+    for i in range(9):
+        t = i / 8
+        x = -length / 2 + t * length
+        # Full width over the back two thirds, then narrowing to the bow.
+        half = width / 2 * (1.0 if t < 0.55 else max(0.0, 1 - ((t - 0.55) / 0.45) ** 1.6))
+        keel = height * (0.0 if t < 0.6 else ((t - 0.6) / 0.4) ** 2 * 0.75)
+        sections.append((x, max(half, 0.01), keel))
+    rings = []
+    for x, half, keel in sections:
+        chine = keel + (height - keel) * 0.4
+        rings.append([bm.verts.new(p) for p in (
+            (x, -half, height), (x, -half * 0.85, chine), (x, 0.0, keel),
+            (x, half * 0.85, chine), (x, half, height))])
+    for ring, after in zip(rings, rings[1:]):
+        for k in range(4):
+            bm.faces.new((ring[k], after[k], after[k + 1], ring[k + 1]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new([ring[4] for ring in rings] + [ring[0] for ring in reversed(rings)])
+    bm.faces.new(rings[-1])
+    return sections
+
+
+def _vehicle_parts(bm, kind, l, w, h):
+    """The body of a vehicle in bm, its ground at z 0, driving toward +x; the wheels as
+    [(x, y, radius, width)] with their centers at z radius."""
+    if kind == "boat":
+        deck = h * 0.65
+        _hull(bm, l, w, deck)
+        _vblock(bm, (-l * 0.1, -w * 0.3, deck), (l * 0.12, w * 0.3, h), 1, top_in=0.08)
+        _vblock(bm, (-l / 2 + 0.25, -w * 0.38, deck), (-l / 2 + 0.75, w * 0.38, deck + 0.12),
+                2)
+        return []
+    if kind == "bike":
+        r, base = h * 0.33, l * 0.6
+        back, front = (-base / 2, 0, r), (base / 2, 0, r)
+        seat, head = (-base * 0.18, 0, h * 0.82), (base * 0.36, 0, h * 0.86)
+        crank = (-base * 0.02, 0, r * 0.95)
+        for a, b in ((back, seat), (seat, crank), (crank, back), (seat, head), (crank, head),
+                     (head, front)):
+            _vrod(bm, a, b, 0.018)
+        _vblock(bm, (seat[0] - 0.13, -0.07, seat[2]), (seat[0] + 0.1, 0.07, seat[2] + 0.05), 2)
+        _vrod(bm, (head[0] - 0.04, -w / 2, h * 0.98), (head[0] - 0.04, w / 2, h * 0.98),
+              0.014, 2)
+        _vrod(bm, head, (head[0] - 0.04, 0, h * 0.98), 0.018)
+        return [(back[0], 0.0, r, 0.04), (front[0], 0.0, r, 0.04)]
+    r = {"car": 0.32, "van": 0.36, "truck": 0.5}[kind]
+    tire = {"car": 0.22, "van": 0.23, "truck": 0.3}[kind]
+    inner = w / 2 - tire / 2
+    floor = r * 0.75
+    if kind == "car":
+        # A low body, the cabin of glass on it with a roof and a sloped screen.
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.6))
+        _vblock(bm, (-l * 0.26, -inner * 0.9, h * 0.6), (l * 0.2, inner * 0.9, h - 0.05), 1,
+                top_in=l * 0.06)
+        _vblock(bm, (-l * 0.2, -inner * 0.88, h - 0.05), (l * 0.14, inner * 0.88, h))
+        front = l / 2
+        axles = (-l * 0.3, l * 0.31)
+    elif kind == "van":
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.5))
+        _vblock(bm, (-l / 2, -inner, h * 0.5), (l * 0.32, inner, h))
+        _vblock(bm, (l * 0.32, -inner * 0.92, h * 0.5), (l * 0.42, inner * 0.92, h * 0.92), 1,
+                top_in=0.0)
+        front = l / 2
+        axles = (-l * 0.32, l * 0.3)
+    else:
+        # The cab in front, the box behind, a gap between.
+        # The box sits over the wheels, the chassis between them.
+        over = 2 * r + 0.06
+        between = inner - tire / 2 - 0.03
+        _vblock(bm, (-l / 2, -between, floor), (l * 0.25, between, over), 2)
+        _vblock(bm, (-l / 2, -w / 2, over), (l * 0.22, w / 2, h))
+        _vblock(bm, (l * 0.25, -inner, floor), (l / 2 - 0.02, inner, h * 0.8))
+        _vblock(bm, (l * 0.3, -inner - 0.01, h * 0.55), (l / 2, inner + 0.01, h * 0.75), 1)
+        front = l / 2
+        axles = (-l * 0.3, -l * 0.15, l * 0.36)
+    for sy in (-1, 1):
+        # Head lights, a trim along the bottom.
+        _vblock(bm, (front - 0.03, sy * inner * 0.7 - 0.12, floor + 0.25),
+                (front, sy * inner * 0.7 + 0.12, floor + 0.37), 3)
+    _vblock(bm, (-l / 2, -inner, floor), (-l / 2 + 0.06, inner, floor + 0.12), 2)
+    _vblock(bm, (front - 0.06, -inner, floor), (front, inner, floor + 0.12), 2)
+    return [(x, sy * inner, r, tire) for x in axles for sy in (-1, 1)]
+
+
+def _wheel(name, radius, width, tire, rim, spokes=0):
+    """A wheel mesh object: its axle along y through its origin; tire dark, the hub metal."""
+    import bmesh
+    bm = bmesh.new()
+    if spokes:
+        # A bike's wheel: a ring of a tire, spokes to a small hub; open between them.
+        tube, around = width / 2, 24
+        rings = [[bm.verts.new((math.cos(a) * (radius - tube + tube * math.cos(b)),
+                                math.sin(a) * (radius - tube + tube * math.cos(b)),
+                                tube * math.sin(b)))
+                  for b in (2 * math.pi * j / 8 for j in range(8))]
+                 for a in (2 * math.pi * i / around for i in range(around))]
+        for i in range(around):
+            for j in range(8):
+                face = bm.faces.new((rings[i][j], rings[(i + 1) % around][j],
+                                     rings[(i + 1) % around][(j + 1) % 8], rings[i][(j + 1) % 8]))
+                face.smooth = True
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=radius * 0.12,
+                                    radius2=radius * 0.12, depth=width * 1.5)
+    else:
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=radius,
+                                     radius2=radius, depth=width)
+        for face in {f for v in made["verts"] for f in v.link_faces}:
+            face.smooth = len(face.verts) == 4
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=radius * 0.55,
+                                    radius2=radius * 0.55, depth=width * 1.04)
+    for face in {f for v in hub["verts"] for f in v.link_faces}:
+        face.material_index = 1
+    if spokes:
+        for k in range(spokes):
+            a = 2 * math.pi * k / spokes
+            _vrod(bm, (0, 0, 0), (math.cos(a) * radius * 0.9, math.sin(a) * radius * 0.9, 0),
+                  0.004, 1)
+    bm.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(tire)
+    data.materials.append(rim)
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    _replace(name, ob)
+    return ob
+
+
+def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=None,
+            width=None, height=None):
+    """A vehicle of its usual size (length x, width y, height z: VEHICLES), driving toward
+    +x, standing on loc (a boat: its keel), turned by rot_z degrees. kind: car van truck bike
+    boat; vehicle() alone: {kind: size}. paint: the body's material or color (None: a red).
+    The body is one object; each wheel its own child "NAME wheel N", which turns about its
+    own y axis: drive() rolls them. Returns the body."""
+    if kind is None:
+        return dict(VEHICLES)
+    if kind not in VEHICLES:
+        import difflib
+        close = difflib.get_close_matches(str(kind), VEHICLES, 1)
+        raise ValueError("vehicle: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(VEHICLES)))
+    import bmesh
+    l, w, h = (given if given is not None else usual for given, usual in zip(
+        (length, width, height), VEHICLES[kind]))
+    if min(l, w, h) <= 0.2:
+        raise ValueError("vehicle: length, width and height are meters over 0.2")
+    name = name or kind.capitalize()
+    paint = _mat(paint) if paint is not None else (
+        pbr("Paint", "#b3221b", roughness=0.3) if kind != "boat" else
+        pbr("Hull", "#f2f2ee", roughness=0.3))
+    window = pbr("Window", "#1e252e", roughness=0.05)
+    trim = pbr("Trim", "#262626", roughness=0.6)
+    light = pbr("Head light", "#e8e2d0", roughness=0.2, emission="#fff6d8", strength=2.0)
+    bm = bmesh.new()
+    wheels = _vehicle_parts(bm, kind, l, w, h)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    for mat in (paint, window, trim, light):
+        data.materials.append(mat)
+    # Old wheels of a vehicle of that name go: a step run again makes no "wheel.001".
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        _remove([child for child in old.children if child.get("aif_wheel") is not None])
+    ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
+    if kind != "bike":
+        bevel(ob, width=0.02 if kind != "boat" else 0.01, segments=2)
+    tire = pbr("Tire", "#232323", roughness=0.9)
+    rim = metal("Rim", "aluminium", roughness=0.3)
+    for number, (x, y, radius, thick) in enumerate(wheels, 1):
+        wheel = _wheel("{:s} wheel {:d}".format(name, number), radius, thick, tire, rim,
+                       spokes=16 if kind == "bike" else 0)
+        wheel.parent = ob
+        wheel.location = (x, y, radius)
+        wheel["aif_wheel"] = radius
+    ob["aif_vehicle"] = kind
+    return ob
+
+
+def drive(ob, distance=None, to=None, frames=None):
+    """ob (a vehicle()) goes `distance` meters along its own +x, or to the point `to` (x, y)
+    or (x, y, z), turned to face it, over frames (start, end), the scene's range by default;
+    its wheels turn as they roll, without slipping. Returns ob."""
+    scene = bpy.context.scene
+    start, end = frames or (scene.frame_start, scene.frame_end)
+    if end <= start:
+        raise ValueError("drive: frames (start, end) with end after start")
+    if (distance is None) == (to is None):
+        raise ValueError("drive: give distance (meters along its +x) or to (a point)")
+    scene.frame_set(start)
+    here = ob.location.copy()
+    if to is not None:
+        goal = Vector((to[0], to[1], to[2] if len(to) > 2 else here.z))
+        distance = (goal - here).length
+        if (goal - here).xy.length > 1e-6:
+            # Facing the point: the wheels roll, they do not slide sideways.
+            ob.rotation_euler.z = math.atan2(goal.y - here.y, goal.x - here.x)
+            key(ob, start, "rotation_euler", interp="CONSTANT")
+    else:
+        ahead = ob.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        ahead.z = 0
+        goal = here + ahead.normalized() * distance
+    key(ob, start, location=tuple(here))
+    key(ob, end, location=tuple(goal))
+    for wheel in ob.children:
+        radius = wheel.get("aif_wheel")
+        if not radius:
+            continue
+        spin = distance / radius
+        turned = wheel.rotation_euler.y
+        key(wheel, start, rot_y=math.degrees(turned))
+        key(wheel, end, rot_y=math.degrees(turned + spin))
     return ob
 
 

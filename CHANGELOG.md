@@ -7,6 +7,8 @@ come from its summary. Item numbers refer to the list of ideas.
 ## Unreleased
 - Extensions: `extensions/NAME.py` adds commands (`@command(...)`), `extensions/NAME.blender.py` adds helpers, with `help` entries; more folders by `BLENDER_AI_FIRST_EXTENSIONS`. See [docs/extensions.md](docs/extensions.md).
 - Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
+- `vehicle()`: car, van, truck, bike and boat in their usual sizes, each wheel its own child; `drive()` moves one along its +x or to a point, the wheels rolling without slipping.
+- `report FILE`: what a session made, as Markdown for the person who asked: ready or not, the pictures and files of the folder, check, scene, steps, cost.
 - Outdoors, help topic `outdoors`: `building()` (storeys of windows set in, a door, flat roof with a parapet or a gable), `road()` (asphalt with a dashed middle line, raised sidewalks, follows a ground), `town()` (blocks of buildings, streets, parks, the same seed the same town).
 - `weather()`: rain (streaks along their way, aslant in the wind) or snow, the air full from the first frame; `clouds()`: a cloud layer that drifts and casts shadows, no volume.
 - Topic `nature`: `terrain_mat()` (ground colored by height and slope: grass, rock, snow, sand) and `landscape()` (meadow, forest, alpine, desert, island with a sea: terrain, material, trees and rocks in one call).
