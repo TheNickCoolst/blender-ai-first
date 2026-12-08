@@ -11967,11 +11967,14 @@ def _compositor_print(scene, seen):
 
 
 # The value of an attribute by its type: (the name foreach_get reads, numbers in one).
-_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1), "INT": ("value", 1), "BOOLEAN": ("value", 1),
-                     "INT8": ("value", 1), "FLOAT2": ("vector", 2), "INT32_2D": ("value", 2),
-                     "FLOAT_VECTOR": ("vector", 3), "FLOAT_COLOR": ("color", 4),
-                     "BYTE_COLOR": ("color", 4), "QUATERNION": ("value", 4),
-                     "FLOAT4X4": ("value", 16)}
+# (the name foreach_get reads, numbers in one, their type): Blender 4.2 takes only a buffer of
+# the attribute's own type.
+_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1, "f4"), "INT": ("value", 1, "i4"),
+                     "BOOLEAN": ("value", 1, "?"), "INT8": ("value", 1, "i1"),
+                     "FLOAT2": ("vector", 2, "f4"), "INT32_2D": ("value", 2, "i4"),
+                     "FLOAT_VECTOR": ("vector", 3, "f4"), "FLOAT_COLOR": ("color", 4, "f4"),
+                     "BYTE_COLOR": ("color", 4, "f4"), "QUATERNION": ("value", 4, "f4"),
+                     "FLOAT4X4": ("value", 16, "f4")}
 
 
 def _attributes_print(data):
@@ -11979,18 +11982,22 @@ def _attributes_print(data):
     import numpy as np
     parts = []
     for attribute in data.attributes:
+        if attribute.name.startswith("."):
+            # Blender's own: what is selected, and the corners and edges (in the print as such).
+            continue
         parts.append(repr((attribute.name, attribute.domain, attribute.data_type)).encode())
-        key, size = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0))
+        key, size, kind = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0, None))
         if key is None:
             parts.append(b"?")
             continue
-        values = np.empty(len(attribute.data) * size, dtype=np.float64)
+        values = np.empty(len(attribute.data) * size, dtype=kind)
         try:
             attribute.data.foreach_get(key, values)
         except (TypeError, RuntimeError, AttributeError):
-            parts.append(b"?")
-            continue
-        parts.append(values.tobytes())
+            # One by one: slower, the same values.
+            values = repr([tuple(v) if hasattr(v, "__len__") else v for v in (
+                getattr(item, key, None) for item in attribute.data)]).encode()
+        parts.append(values if isinstance(values, bytes) else values.tobytes())
     return b"".join(parts)
 
 
