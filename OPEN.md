@@ -1,7 +1,7 @@
 # Offene Punkte
 
-Stand: 8. Dezember 2026. Auf `claude/wave22-179667258415320` liegen die Wellen 21 bis 39
-(PR #3 nach `main`, das noch auf Welle 20 steht). Was jede Welle bringt, steht in
+Stand: 8. Dezember 2026. `main` hat die Wellen 21 bis 36 (PR #3, gemergt). Auf
+`claude/wave22-179667258415320` liegen dazu die Wellen 37 bis 39; für sie gibt es noch keinen PR. Was jede Welle bringt, steht in
 [ROADMAP.md](ROADMAP.md).
 
 Regel für jede Welle: Sie kommt erst auf den Branch, wenn die vorige gepusht ist und die volle
@@ -55,7 +55,8 @@ Sicherung auf einen eigenen Branch pushen. Das geschieht nur, wenn du es freigib
    - Seit dem Zahlungs- bzw. Ausgabenlimit-Fehler startet kein Job mehr.
    - Bis das behoben ist, prüft nur die lokale Suite (Linux, bpy 4.2 bis 5.3).
    - Windows und macOS (Aufgabe P3) sind seitdem ungeprüft.
-4. **PR #3 mergen:** `main` steht auf Welle 20, der Branch auf Welle 39.
+4. **Wellen 37 bis 39 nach `main`:** PR #3 ist gemergt (bis Welle 36). Für die Wellen danach
+   braucht es einen neuen PR, und es ist zu klären, auf welchen Branch sie kommen.
 5. **Sicherung der Wellen 40 bis 42:** auf einen eigenen Branch pushen, ja oder nein.
 
 ## Bekannte Grenzen der neuen Prüfungen
