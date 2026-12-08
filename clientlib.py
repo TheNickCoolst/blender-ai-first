@@ -2551,7 +2551,10 @@ def build_parser():
     render.add_argument("--draft", action="store_true",
                         help="half the size, fewer samples, to check the motion; the scene stays")
     render.add_argument("--changed", action="store_true",
-                        help="only the frames whose scene changed since the last render --changed")
+                        help="only the frames whose scene changed since the last render, also "
+                        "where the scene has hair, curves or particles")
+    render.add_argument("--all", action="store_true",
+                        help="every frame, also those whose scene did not change")
 
     jobs = commands.add_parser("jobs", help="renders in the background")
     jobs.add_argument("--cancel", metavar="ID")
@@ -2911,6 +2914,7 @@ def command(args, blender, out, stdin):
         out(text, None if found else sys.stderr)
         return (0 if found else 1), 0
     elif name == "render" and args.detach:
+        args.changed = render_changed(args)
         return detach_render(args, blender, out), 0
     elif name == "jobs":
         return show_jobs(blender, out, args.cancel), 0
@@ -2947,12 +2951,18 @@ def command(args, blender, out, stdin):
         # All frames in one request, without a time limit; unless they would take longer than
         # the agent's tool waits: then the frames so far, and the rest in the background.
         budget = 0.0 if args.wait else render_budget()
+        args.changed = render_changed(args)
         found = blender.run("result = _aif['aif_render']({!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                             "{!r}, {!r})".format(directory, args.start, args.end, args.every,
                                                  args.missing, budget or None, args.draft,
                                                  args.changed), kit=True, timeout=0)
         count, total = found[:2] if budget or args.changed else (found, found)
-        kept = ", {:d} unchanged kept".format(found[2]) if args.changed else ""
+        kept = ", {:d} unchanged kept{:s}".format(
+            found[2], " (render --all: all)" if args.changed == "auto" else "") \
+            if args.changed is True or (args.changed and found[2]) else ""
+        if args.changed == "auto":
+            # What the scene allowed: frames kept by their prints, or all of them.
+            args.changed = bool(found[3])
         seconds = time.monotonic() - time_start
         if count == total:
             out("{:d} frames in {:s}{:s}, {:.0f} s".format(count, args.directory, kept, seconds))
@@ -3256,6 +3266,15 @@ def render_budget():
         return max(0.0, float(os.environ.get("BLENDER_AI_FIRST_RENDER_BUDGET", RENDER_BUDGET)))
     except ValueError:
         return RENDER_BUDGET
+
+
+def render_changed(args):
+    """What render passes to aif_render as `changed`: True with --changed; False with --all or
+    --missing; else "auto": the frames whose scene did not change since they were rendered are
+    kept, where the fingerprint sees all of the scene (kit _print_complete)."""
+    if args.changed:
+        return True
+    return False if args.all or args.missing else "auto"
 
 
 def detach_render(args, blender, out):

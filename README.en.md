@@ -46,8 +46,8 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
 - After the start, the channel renders a tiny picture at its first idle moment, so that the
   first `look` is fast (from Blender 5 on; `BLENDER_AI_FIRST_WARM=0` turns this off, on Windows
   it runs only with `1`).
-- `render DIR --draft` renders at half size with fewer samples, `render DIR --changed` only
-  the frames whose scene changed; `render --estimate` learns from earlier renders
+- `render DIR --draft` renders at half size with fewer samples, a second `render DIR` only
+  the frames whose scene changed (`--all`: all); `render --estimate` learns from earlier renders
   (`renders.jsonl` in the session folder).
 - `render DIR --detach A,B` renders on other machines: scene, job and helper files go there
   by `scp`, Blender runs there by `ssh`, the frames come back; `here` is this machine. There

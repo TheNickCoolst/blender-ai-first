@@ -418,11 +418,11 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
       device="AUTO", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
       EEVEE, CYCLES (denoised) or WORKBENCH; device AUTO: an NVIDIA GPU if any; sizes
       even (video); flat_colors: no tone mapping; quality draft: half size, 8 samples
-  render DIR [--start --end --every N --missing --changed --draft --estimate --detach N --wait]
-      frames DIR/0001.png ...; --start/--end N: from, to; --every N: every Nth; --missing:
-      those without a file; --changed: those whose scene changed; --draft: half size, fewer
-      samples; --estimate: the time; --detach N: in N more Blenders, --detach A,B: on these
-      machines (ssh); over 80 s: the first frames here, the rest in the background (--wait: all)
+  render DIR --start --end --every --missing --all --changed --draft --estimate --detach --wait
+      (all optional)   frames DIR/0001.png ...; unchanged ones kept (--all: all; --changed:
+      even with hair, particles); --every N: every Nth; --missing: those without a file;
+      --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
+      A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
@@ -11815,30 +11815,69 @@ def _draft_changes(scene):
     return changes + _preview_denoise(scene)
 
 
-def _render_record(directory):
+PRINTS_KEEP = 100
+
+
+def _prints_path(directory):
+    """Where the fingerprints of the frames in directory are kept: in the session folder, so
+    that the folder holds only what render made there (it is often delivered as it is)."""
+    import hashlib
+    key = hashlib.sha1(os.path.realpath(directory).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(_render_log_path()), "prints", key + ".json")
+
+
+def _read_json(path):
     import json
     try:
-        with open(os.path.join(directory, RENDER_RECORD), encoding="utf-8") as fh:
-            record = json.load(fh)
-        return record if isinstance(record, dict) else {}
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+        return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _render_record(directory):
+    record = _read_json(os.path.join(directory, RENDER_RECORD))
+    record.pop("prints", None)
+    prints = _read_json(_prints_path(directory))
+    if prints:
+        record["prints"] = prints
+    return record
+
+
+def _write_json(path, data):
+    import json
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".part", path)
 
 
 def _render_record_frames(directory, frames, draft, prints=None):
     """Note in the folder's record which frames are drafts now: `frames` were rendered (or go
     to a job) as drafts or not; and their fingerprints (render --changed), None where none was
-    taken: a later render --changed renders those again."""
-    import json
+    taken: a later render --changed renders those again (kept in the session folder,
+    _prints_path)."""
     record = _render_record(directory)
     known = record.get("prints") or {}
     for frame in frames:
         known.pop(str(frame), None)
         if prints and prints.get(frame):
             known[str(frame)] = prints[frame]
-    record["prints"] = known
-    if not known:
-        record.pop("prints")
+    record.pop("prints", None)
+    keep = _prints_path(directory)
+    with contextlib.suppress(OSError):
+        if known:
+            folder = os.path.dirname(keep)
+            os.makedirs(folder, exist_ok=True)
+            if not os.path.exists(keep):
+                # Of folders rendered to, the newest PRINTS_KEEP keep their prints.
+                old = sorted(os.listdir(folder), key=lambda name: os.path.getmtime(
+                    os.path.join(folder, name)))
+                for name in old[:max(0, len(old) + 1 - PRINTS_KEEP)]:
+                    os.remove(os.path.join(folder, name))
+            _write_json(keep, known)
+        elif os.path.exists(keep):
+            os.remove(keep)
     drafts = set(record.get("draft") or []) - set(frames)
     if draft:
         drafts |= set(frames)
@@ -11849,13 +11888,11 @@ def _render_record_frames(directory, frames, draft, prints=None):
     if not drafts:
         record.pop("draft_size", None)
     path = os.path.join(directory, RENDER_RECORD)
-    if not record.get("draft") and set(record) <= {"draft", "prints"} and not known:
+    if not record.get("draft") and set(record) <= {"draft"}:
         with contextlib.suppress(OSError):
             os.remove(path)
         return
-    with open(path + ".part", "w", encoding="utf-8") as fh:
-        json.dump(record, fh)
-    os.replace(path + ".part", path)
+    _write_json(path, record)
 
 
 def _rna_values(struct, depth=1):
@@ -11929,6 +11966,57 @@ def _compositor_print(scene, seen):
                        getattr(scene, "node_tree", None), seen)
 
 
+# The value of an attribute by its type: (the name foreach_get reads, numbers in one).
+_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1), "INT": ("value", 1), "BOOLEAN": ("value", 1),
+                     "INT8": ("value", 1), "FLOAT2": ("vector", 2), "INT32_2D": ("value", 2),
+                     "FLOAT_VECTOR": ("vector", 3), "FLOAT_COLOR": ("color", 4),
+                     "BYTE_COLOR": ("color", 4), "QUATERNION": ("value", 4),
+                     "FLOAT4X4": ("value", 16)}
+
+
+def _attributes_print(data):
+    """The attributes of a mesh as bytes: name, domain, type and values (positions too)."""
+    import numpy as np
+    parts = []
+    for attribute in data.attributes:
+        parts.append(repr((attribute.name, attribute.domain, attribute.data_type)).encode())
+        key, size = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0))
+        if key is None:
+            parts.append(b"?")
+            continue
+        values = np.empty(len(attribute.data) * size, dtype=np.float64)
+        try:
+            attribute.data.foreach_get(key, values)
+        except (TypeError, RuntimeError, AttributeError):
+            parts.append(b"?")
+            continue
+        parts.append(values.tobytes())
+    return b"".join(parts)
+
+
+# Objects whose look _frame_print knows in full: their geometry, place and data. Hair, curves,
+# volumes, point clouds and particles it does not: render renders every frame of such a scene.
+_PRINTED_TYPES = ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+
+
+def _print_complete(scene):
+    """True where _frame_print sees all that changes the picture: only objects of
+    _PRINTED_TYPES render, no particle systems, no picture made or painted in Blender (its
+    pixels are not in the print, a file's time and size are)."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for instance in depsgraph.object_instances:
+        ob = instance.object
+        if ob.original.hide_render:
+            continue
+        if ob.type not in _PRINTED_TYPES or getattr(ob, "particle_systems", None):
+            return False
+    for image in bpy.data.images:
+        if image.users and image.type != 'RENDER_RESULT' and (
+                image.source == 'GENERATED' or image.packed_file is not None or image.is_dirty):
+            return False
+    return True
+
+
 def _frame_print(scene, frame):
     """A fingerprint of what the scene shows in the frame: the render settings, the world and
     the compositor, and of each object that renders: its place, its evaluated geometry (points,
@@ -11962,11 +12050,8 @@ def _frame_print(scene, frame):
             corners = np.empty(len(data.loops), dtype=np.int32)
             data.loops.foreach_get("vertex_index", corners)
             digest.update(corners.tobytes())
-            layer = data.uv_layers.active
-            if layer is not None:
-                uvs = np.empty(len(layer.data) * 2, dtype=np.float32)
-                layer.data.foreach_get("uv", uvs)
-                digest.update(uvs.tobytes())
+            # Every attribute: UVs, smooth or sharp faces, material of each face, colors.
+            digest.update(_attributes_print(data))
         elif ob.type in ('LIGHT', 'CAMERA') or data is not None:
             digest.update(repr(_rna_values(data, 0)).encode("utf-8"))
         for slot in ob.material_slots:
@@ -11986,7 +12071,8 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
     """Render the frames start to end (those of the scene by default) as DIR/0001.png and so on.
     `every`: every Nth frame only. `missing`: only those that have no file yet. `draft`: at half
     the size, fewer samples (_draft_changes), the scene stays as it is. `changed`: only those
-    whose fingerprint (_frame_print) differs from that of their file. Returns how many frames
+    whose fingerprint (_frame_print) differs from that of their file; "auto": so where the
+    print sees all of the scene (_print_complete), else all. Returns how many frames
     were rendered; with a `budget` (seconds, _render_frames) [rendered, of how many]; with
     `changed` [rendered, of how many, kept as they were]."""
     scene = bpy.context.scene
@@ -11997,8 +12083,12 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
         return os.path.join(directory, "{:04d}.png".format(frame))
     frames = [frame for frame in range(start, end + 1, every)
               if not (missing and os.path.exists(path(frame)))]
+    asked = changed
     with _changed(_draft_changes(scene) if draft else []):
         prints, kept = {}, 0
+        if changed == "auto":
+            # Unless the scene has what the print does not see: then all frames again.
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
@@ -12021,8 +12111,9 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
             # The frames after the first: the first also loads shaders and the scene's data.
             _render_log("render", _render_key(scene),
                         (seconds - first) / (count - 1) if count > 1 else seconds)
-    if changed:
-        return [done, len(frames), kept]
+    if asked:
+        # The last: whether the prints were used (asked "auto": only where they see all).
+        return [done, len(frames), kept, bool(changed)]
     return [done, len(frames)] if budget else done
 
 
@@ -12041,6 +12132,8 @@ def aif_detach(directory, blend, start=None, end=None, every=1, missing=False, d
               if not (missing and os.path.exists(path(frame)))]
     with _changed(_draft_changes(scene) if draft else []):
         prints = {}
+        if changed == "auto":
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current

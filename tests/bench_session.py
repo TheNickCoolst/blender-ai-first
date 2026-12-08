@@ -57,6 +57,7 @@ def main():
         ("render --draft", ["render", o + "/draft", "--draft", "--wait"]),
         ("sheet draft", ["sheet", o + "/draft", o + "/sheet_draft.jpg"]),
         ("render", ["render", o + "/frames", "--wait"]),
+        ("render again", ["render", o + "/frames", "--wait"]),
         ("video", ["video", o + "/frames", o + "/film.mp4"]),
         ("check video", ["check", o + "/frames", "--video", o + "/film.mp4"]),
         ("sheet", ["sheet", o + "/frames", o + "/sheet.jpg"]),

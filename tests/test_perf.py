@@ -192,9 +192,28 @@ def test_changed(agent):
     check("its strength: all again", found == (4, 0), str(found))
     found = rendered(agent, "--draft")
     check("as drafts: all, they differ from the full ones", found == (4, 0), str(found))
-    agent("render", "out/c")
+    agent("render", "out/c", "--all")
     found = rendered(agent)
-    check("a render without --changed in between: all again", found == (4, 0), str(found))
+    check("a render --all in between: all again", found == (4, 0), str(found))
+    code, out, err = agent("render", "out/c")
+    check("render without --changed: unchanged frames kept as well, says how to get all",
+          code == 0 and out.startswith("0 frames in out/c, 4 unchanged kept (render --all: all)"),
+          out + err)
+    agent("run", "-c", "bpy.data.objects['Box'].data.polygons.foreach_set('use_smooth', "
+          "[True] * len(bpy.data.objects['Box'].data.polygons))")
+    found = rendered(agent)
+    check("smooth faces: seen by the fingerprint, all again", found == (4, 0), str(found))
+    agent("run", "-c", "img = bpy.data.images.new('Paint', 4, 4)\n"
+          "m = bpy.data.materials['Box'] if 'Box' in bpy.data.materials else "
+          "bpy.data.objects['Box'].active_material\n"
+          "n = m.node_tree.nodes.new('ShaderNodeTexImage')\nn.image = img")
+    code, out, err = agent("render", "out/c")
+    check("a picture made in Blender (its pixels not in the print): render renders all",
+          code == 0 and out.startswith("4 frames in out/c") and "kept" not in out, out + err)
+    agent("run", "-c", "m = bpy.data.objects['Box'].active_material\n"
+          "m.node_tree.nodes.remove(m.node_tree.nodes[-1])\n"
+          "bpy.data.images.remove(bpy.data.images['Paint'])")
+    rendered(agent)
     agent("run", "-c", "key(box, 4, location=(0, 2, 2), interp='CONSTANT')")
     code, out, err = agent("render", "out/c", "--changed", "--detach")
     agent("wait", "--timeout", "100")

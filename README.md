@@ -46,8 +46,8 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 - Nach dem Start rendert der Kanal in der ersten Pause ein winziges Bild, damit das erste
   `look` schnell ist (ab Blender 5; `BLENDER_AI_FIRST_WARM=0` schaltet das ab, unter Windows
   nur mit `1`, unter Linux nicht ohne libEGL).
-- `render DIR --draft` rendert halb so groß mit weniger Samples, `render DIR --changed` nur
-  die Bilder, deren Szene sich geändert hat; `render --estimate` lernt aus früheren Renders
+- `render DIR --draft` rendert halb so groß mit weniger Samples, ein zweites `render DIR` nur
+  die Bilder, deren Szene sich geändert hat (`--all`: alle); `render --estimate` lernt aus früheren Renders
   (`renders.jsonl` im Sitzungsordner).
 - `render DIR --detach A,B` rendert auf anderen Rechnern: Szene, Job und Hilfsdateien gehen
   per `scp` hin, Blender läuft dort per `ssh`, die Bilder kommen zurück; `here` ist dieser
