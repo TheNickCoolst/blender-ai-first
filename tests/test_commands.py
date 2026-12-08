@@ -18,7 +18,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import blender_path, check, finish, plain, start, stop  # noqa: E402
 from test_kit import SETTINGS  # noqa: E402
 from test_qc import NEW_FILE, SCENE_TOON  # noqa: E402
 import client  # noqa: E402
@@ -47,7 +47,7 @@ def cli(*argv, stdin=None):
             code = ex.code
         except Exception as ex:  # noqa: BLE001, the old client let some through
             code = "raised " + repr(ex)
-    return code, out.getvalue() + err.getvalue()
+    return code, plain(out.getvalue() + err.getvalue())
 
 
 def run(code):
@@ -184,8 +184,10 @@ def test_render(work):
     time_start = time.monotonic()
     code, text, sent = counted("render", "frames")
     seconds = time.monotonic() - time_start
+    # A slow render (Cycles standing in, NO_GPU) says how far it got on lines of its own: "...".
+    done = re.sub(r"^\.\.\. .*\n", "", str(text), flags=re.M)
     check("render: all frames in one request, the same line as before",
-          code == 0 and re.fullmatch(r"8 frames in frames, \d+ s\n", text) and sent == 1 and
+          code == 0 and re.fullmatch(r"8 frames in frames, \d+ s\n", done) and sent == 1 and
           pngs("frames") == ["%04d.png" % n for n in range(1, 9)],
           "%s, %d requests, %.2f s" % (short(str(text)), sent, seconds))
     check("render puts the current frame and the output path back", value(RENDER_STATE) == before,

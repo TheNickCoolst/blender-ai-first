@@ -13,7 +13,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import blender_path, check, check_drawn, finish, start, stop  # noqa: E402
 from test_helpers import get, new_scene  # noqa: E402
 from test_qc import cli  # noqa: E402
 
@@ -58,7 +58,8 @@ def test_detach():
     cli("render", "out/here", "--start", "24", "--end", "24")
     there = get(MEAN.format("out/bg/0024.png"))
     here = get(MEAN.format("out/here/0024.png"))
-    check("the frames are the scene as it was when detached: blue, not the red of later",
+    # Workbench's display color; Cycles standing in (NO_GPU) shows the material's own.
+    check_drawn("the frames are the scene as it was when detached: blue, not the red of later",
           isinstance(there, list) and there[0] > 0.01 and there[1] == 0 and
           isinstance(here, list) and here[1] > 0.01 and here[0] == 0,
           "background blue/red {}, now {}".format(there, here))
