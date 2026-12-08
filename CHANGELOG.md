@@ -4,6 +4,12 @@ One entry per wave, newest first, condensed from [ROADMAP.md](ROADMAP.md) (the f
 what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table; their entries
 come from its summary. Item numbers refer to the list of ideas.
 
+## Unreleased: outdoors (environments)
+- Help topic `outdoors`: `building()` (storeys of windows set in, a door, flat roof with a parapet or a gable), `road()` (asphalt with a dashed middle line, raised sidewalks, follows a ground), `town()` (blocks of buildings, streets, parks, the same seed the same town).
+- `weather()`: rain (streaks along their way, aslant in the wind) or snow, the air full from the first frame; `clouds()`: a cloud layer that drifts and casts shadows, no volume.
+- Topic `nature`: `terrain_mat()` (ground colored by height and slope: grass, rock, snow, sand) and `landscape()` (meadow, forest, alpine, desert, island with a sea: terrain, material, trees and rocks in one call).
+- tests/test_outdoors.py.
+
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).
 - `simulate` command (bake; `--detach` in a second Blender, `--apply`); check `E sim-explodes`, `E fell-through`.

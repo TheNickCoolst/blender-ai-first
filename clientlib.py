@@ -353,7 +353,7 @@ class Reference:
                 line = " "
             line += " " + name
         lines.append(line)
-        lines.append("More: help TOPIC | help NAME (all options)")
+        lines.append("More: help TOPIC|NAME (all options)")
         # Wrapped like the commands: every wave adds a topic, a line has at most WIDTH.
         line = "Topics:"
         for name in self.listed():
