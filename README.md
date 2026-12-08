@@ -39,7 +39,7 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 
 ## Tempo
 
-- `kit.py` und `qc.py` werden je Version einmal übersetzt und in `kit-cache/` im
+- `kit.py`, `kit_*.py` und `qc.py` werden je Version einmal übersetzt und in `kit-cache/` im
   Sitzungsordner aufbewahrt; Blender und Render-Jobs laden sie von dort.
 - Nach dem Start rendert der Kanal in der ersten Pause ein winziges Bild, damit das erste
   `look` schnell ist (ab Blender 5; `BLENDER_AI_FIRST_WARM=0` schaltet das ab, unter Windows
@@ -60,7 +60,8 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 | `client.py` | das Werkzeug der KI, ein Aufruf ist ein Schritt; nur ein Starter, damit Python den Code nicht bei jedem Aufruf neu übersetzt |
 | `clientlib.py` | der Code des Clients |
 | `server.py` | der Kanal in Blender (`blender -b --python server.py` oder `python3 server.py` mit `bpy`) |
-| `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
+| `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt: die Referenz (`help`) und der Kern |
+| `kit_*.py` | die übrigen Hilfsfunktionen nach Bereich (Modellieren, Materialien, Animation, ...), nach `kit.py` in denselben Namensraum geladen, in der Reihenfolge von `BLENDER_SIDE` in `clientlib.py` |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
 | `ROADMAP.md` | was in welcher Welle dazukam |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |

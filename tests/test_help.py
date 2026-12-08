@@ -48,7 +48,7 @@ def helpers():
     """{name: arguments of its def} of the functions of kit.py and qc.py that the agent's code
     calls. The ones for the commands of client.py start with aif_ or qc_."""
     found = {}
-    for name in ("kit.py", "qc.py"):
+    for name in client.BLENDER_SIDE:
         with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
             for node in ast.parse(fh.read()).body:
                 if isinstance(node, ast.FunctionDef) and not node.name.startswith(

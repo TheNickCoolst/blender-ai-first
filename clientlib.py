@@ -56,7 +56,13 @@ import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.path.join(HERE, "server.py")
-BLENDER_SIDE = ("kit.py", "qc.py")
+# The files loaded into Blender, one after the other into one namespace: kit.py (REFERENCE and
+# the core helpers), the parts of the kit by area, qc.py. Each part may use what came before.
+KIT_FILES = ("kit.py", "kit_modelling.py", "kit_parts.py", "kit_materials.py",
+             "kit_light_camera.py", "kit_animation.py", "kit_characters.py", "kit_physics.py",
+             "kit_output.py", "kit_script.py", "kit_sims.py", "kit_build.py", "kit_inspect.py",
+             "kit_render.py", "kit_api.py")
+BLENDER_SIDE = KIT_FILES + ("qc.py",)
 # What an agent types in front of every command, counted as written by it.
 COMMAND_PREFIX = "python3 client.py "
 OUTPUT_LIMIT = 1500
@@ -241,7 +247,7 @@ def _aif_kit_load(version, directory, sources=None, keep=8):
 
 
 def kit_sources():
-    """[(name, text)] of kit.py and qc.py."""
+    """[(name, text)] of the files of BLENDER_SIDE: kit.py, its parts and qc.py."""
     sources = []
     for name in BLENDER_SIDE:
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
@@ -1044,7 +1050,8 @@ def show_help(names, out):
 
 def trim_error(error, shift=0):
     """Cut a traceback from Blender down to the frames of the agent's code and the message."""
-    files = {"<ai-first>": "your code", "<kit.py>": "kit.py", "<qc.py>": "qc.py"}
+    files = {"<ai-first>": "your code"}
+    files.update(("<" + name + ">", name) for name in BLENDER_SIDE)
     lines = []
     keep = True
     for line in error.rstrip().split("\n"):
@@ -1067,7 +1074,7 @@ def command_error(error):
     """What went wrong in a command other than `run`. The agent wrote none of its code, so the
     lines of that code and of kit.py would only mislead it: the message is all it gets."""
     return "\n".join(line for line in trim_error(error).split("\n")
-                     if not re.match(r"line \d+ of (your code|kit\.py|qc\.py)", line))
+                     if not re.match(r"line \d+ of (your code|kit(_\w+)?\.py|qc\.py)", line))
 
 
 def blender_python(version):
@@ -3037,7 +3044,7 @@ try:
     kit = _aif_kit_load(JOB["kit"], JOB["cache"])
     if kit is None:
         sources = []
-        for name in ("kit.py", "qc.py"):
+        for name in {sides!r}:
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
                 sources.append((name, fh.read()))
         kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
@@ -3121,7 +3128,7 @@ try:
     write(state="starting", done=0)
     remote = run(SSH + ["mktemp -d"], "ssh").strip().splitlines()[-1]
     files = [os.path.join(JOB["stage"], name) for name in ("scene.blend", "job.py")]
-    files += [os.path.join(JOB["here"], name) for name in ("kit.py", "qc.py")]
+    files += [os.path.join(JOB["here"], name) for name in {sides!r}]
     run(SCP + files + [JOB["host"] + ":" + remote + "/"], "scp")
     blender = JOB["blender"]
     command = [blender, "job.py"] if os.path.basename(blender).startswith("python") else \
@@ -3266,7 +3273,8 @@ def detach_render(args, blender, out):
                        blend=blend, state=state, here=HERE, started=started, kit=version,
                        cache=os.path.join(session_dir(), KIT_CACHE))
             with open(script, "w", encoding="utf-8") as fh:
-                fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
+                fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER,
+                                            sides=BLENDER_SIDE))
             command = [executable, script] if blender.session.get("module") else \
                 [executable, "-b", "--factory-startup", "--python", script]
             environ = dict(os.environ, BLENDER_AI_FIRST_GPU="off") \
@@ -3280,12 +3288,13 @@ def detach_render(args, blender, out):
                        blend="scene.blend", state="state.json", here=".", started=started,
                        kit=version, cache=KIT_CACHE, relative=True)
             with open(os.path.join(stage, "job.py"), "w", encoding="utf-8") as fh:
-                fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
+                fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER,
+                                            sides=BLENDER_SIDE))
             local = dict(id=job_id, frames=mine, directory=directory, shown=args.directory,
                          state=state, here=HERE, stage=stage, started=started, host=host,
                          ssh=ssh, scp=scp, blender=remote_blender)
             with open(script, "w", encoding="utf-8") as fh:
-                fh.write(REMOTE_SCRIPT.format(job=json.dumps(local)))
+                fh.write(REMOTE_SCRIPT.format(job=json.dumps(local), sides=BLENDER_SIDE))
             command, environ = [sys.executable, script], None
         with open(state, "w", encoding="utf-8") as fh:
             json.dump(dict(id=job_id, state="starting", done=0, total=len(mine), host=host,
@@ -3333,7 +3342,7 @@ try:
     kit = _aif_kit_load(JOB["kit"], JOB["cache"])
     if kit is None:
         sources = []
-        for name in ("kit.py", "qc.py"):
+        for name in {sides!r}:
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
                 sources.append((name, fh.read()))
         kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
@@ -3382,7 +3391,8 @@ def detach_simulate(blender, out):
                print=info["print"], sims=info["sims"])
     script = os.path.join(folder, job_id + ".py")
     with open(script, "w", encoding="utf-8") as fh:
-        fh.write(SIM_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
+        fh.write(SIM_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER,
+                                   sides=BLENDER_SIDE))
     with open(state, "w", encoding="utf-8") as fh:
         json.dump(dict(id=job_id, kind="bake", state="starting", done=0, total=job["total"],
                        started=started, print=info["print"], baked=job["baked"],
@@ -3581,7 +3591,7 @@ except Exception as ex:
     facts["cycles"] = "{}: {}".format(type(ex).__name__, ex)
 kit = {"__name__": "aif_kit"}
 try:
-    for name in ("kit.py", "qc.py"):
+    for name in BLENDER_SIDE:
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
             exec(compile(fh.read(), "<" + name + ">", "exec"), kit)
     facts["kit"] = len([n for n in kit if n.startswith("aif_")])
@@ -3651,7 +3661,8 @@ def probe_blender(executable, module):
     with tempfile.TemporaryDirectory() as folder:
         script = os.path.join(folder, "doctor.py")
         with open(script, "w", encoding="utf-8") as fh:
-            fh.write("HERE = {!r}\n".format(HERE) + DOCTOR_SCRIPT)
+            fh.write("HERE = {!r}\nBLENDER_SIDE = {!r}\n".format(HERE, BLENDER_SIDE) +
+                     DOCTOR_SCRIPT)
         command = [executable, script] if module else \
             [executable, "-b", "--factory-startup", "--python", script]
         try:

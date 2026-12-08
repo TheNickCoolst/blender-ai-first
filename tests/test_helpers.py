@@ -440,7 +440,7 @@ def helpers():
     """The public functions of kit.py and qc.py that the agent's code calls. Those for the
     commands of client.py start with aif_ or qc_."""
     names = set()
-    for name in ("kit.py", "qc.py"):
+    for name in client.BLENDER_SIDE:
         with open(os.path.join(os.path.dirname(HERE), name), encoding="utf-8") as fh:
             names |= {node.name for node in ast.parse(fh.read()).body
                       if isinstance(node, ast.FunctionDef) and

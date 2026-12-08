@@ -47,9 +47,11 @@ def test_wheel(base, blender):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         entry = [archive.read(n).decode() for n in names if n.endswith("entry_points.txt")]
-    package = {"blender_ai_first/" + n for n in ("clientlib.py", "server.py", "kit.py", "qc.py",
-                                                 "CLAUDE.md",
-                                                 ".claude/settings.json")}
+    sys.path.insert(0, ROOT)
+    import clientlib
+    package = {"blender_ai_first/" + n for n in ("clientlib.py", "server.py", "CLAUDE.md",
+                                                 ".claude/settings.json") +
+               clientlib.BLENDER_SIDE}
     check("it holds the code side by side, CLAUDE.md and the settings, no tests",
           package <= names and not any("/tests/" in n or n.startswith("tests/") for n in names),
           " ".join(sorted(names))[:600])

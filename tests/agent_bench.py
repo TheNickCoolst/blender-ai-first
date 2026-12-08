@@ -31,8 +31,11 @@ sys.path.insert(0, HERE)
 from harness import ROOT, check, finish  # noqa: E402
 
 CLIENT = os.path.join(ROOT, "client.py")
+sys.path.insert(0, ROOT)
+import clientlib  # noqa: E402
+
 # What the agent gets of this folder: the files CLAUDE.md names and the settings of the project.
-SHIPPED = ("CLAUDE.md", "client.py", "clientlib.py", "server.py", "kit.py", "qc.py")
+SHIPPED = ("CLAUDE.md", "client.py", "clientlib.py", "server.py") + clientlib.BLENDER_SIDE
 SETTINGS = os.path.join(ROOT, ".claude", "settings.json")
 NEW = 'bpy.ops.wm.read_homefile(use_factory_startup=True)'
 CHAIR = ('clear(1)\n'
