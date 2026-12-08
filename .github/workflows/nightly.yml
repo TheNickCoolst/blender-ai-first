@@ -151,9 +151,16 @@ jobs:
           python-version: "3.11"
       - name: bpy 4.5
         run: python -m pip install -q "bpy==4.5.*"
+      # The Intel image has no GPU (no Metal device, unlike the ARM one): opening a GPU context
+      # ends Blender (SIGSEGV). doctor says so with "E gpu"; then, as a user would after
+      # doctor's advice, Cycles stands in for EEVEE, Workbench and look.
       - name: doctor
-        continue-on-error: true
-        run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
+        run: |
+          python client.py doctor --blender "${{ steps.python.outputs.python-path }}" 2>&1 | tee doctor.txt || true
+          if grep -q "^E gpu" doctor.txt; then
+            echo "::notice::No GPU context on macOS Intel: BLENDER_AI_FIRST_GPU=off, Cycles stands in"
+            echo "BLENDER_AI_FIRST_GPU=off" >> "$GITHUB_ENV"
+          fi
       - name: tests
         run: python -u tests/run_all.py "${{ steps.python.outputs.python-path }}"
         env:
