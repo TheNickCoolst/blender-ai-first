@@ -190,7 +190,8 @@ def main(argv=None):
         elif skipped:
             status = "skipped (" + skipped.group(1) + ")"
         elif code == 0 and not fails and "all passed" in out:
-            status = "all passed" + (" on a second run, the first crashed (code {:s})".format(
+            skips = len(re.findall(r"^skip  ", out, re.M))
+            status = "all passed" + (" ({:d} skipped)".format(skips) if skips else "") + (" on a second run, the first crashed (code {:s})".format(
                 crashed.group(1)) if crashed else "")
         else:
             failed = True

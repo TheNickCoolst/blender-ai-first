@@ -34,7 +34,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import KILL, ROOT, blender_path, check, finish, pid_alive  # noqa: E402
+from harness import KILL, ROOT, blender_path, check, finish, pid_alive, plain  # noqa: E402
 
 CLIENT = os.path.join(ROOT, "client.py")
 # What the agent types in front of every command; `stats` counts it as written.
@@ -425,7 +425,7 @@ def picture(agent, name, *argv):
     path = [arg for arg in argv if arg.endswith(".jpg")][0]
     reported = picture_reported(answer)
     actual = picture_size(os.path.join(agent.work, path))
-    check(name, answer.code == 0 and one_line(answer.text) and not answer.err and
+    check(name, answer.code == 0 and one_line(plain(answer.text)) and not plain(answer.err) and
           answer.out.startswith(path + " ") and reported is not None and reported == actual,
           "{:s}; the file is {}, {:.1f} s".format(answer.short(), actual, answer.seconds))
     return reported
