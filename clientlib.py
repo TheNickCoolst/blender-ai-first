@@ -622,6 +622,14 @@ def _plan_frames(value, fps):
 PLAN_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
               "camera", "steps", "shots", "frame", "post", "bake", "accept")
 PLAN_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light")
+# The parts that hold several entries, and how they look (kit.py _BUILD_SHAPES).
+PLAN_SHAPES = {
+    "materials": (dict, "a mapping of names to materials, {Gold: {pbr: gold}}"),
+    "objects": (list, "a list of objects, [{add: cube, name: Box}, ...]"),
+    "steps": (list, "a list of steps, [{helper: value, ...}, ...]"),
+    "shots": (list, "a list of shots, [{name: Wide, for: 2 s, ...}, ...]"),
+    "accept": ((list, str), "a criterion or a list of them, [length 5 s, no E]"),
+}
 
 
 def scene_plan(spec):
@@ -635,14 +643,19 @@ def scene_plan(spec):
         close = difflib.get_close_matches(unknown[0], PLAN_ORDER, 1)
         return "unknown", ["no part {:s} in a scene{:s}; there are: {:s}".format(
             unknown[0], " (" + close[0] + "?)" if close else "", " ".join(PLAN_ORDER))]
+    for part, (kinds, like) in PLAN_SHAPES.items():
+        if spec.get(part) is not None and not isinstance(spec[part], kinds):
+            return part, ["{:s}: {:s}, not {!r}".format(part, like, spec[part])]
     fps = spec.get("fps", 24)
+    if isinstance(fps, bool) or not isinstance(fps, (int, float)) or fps <= 0:
+        return "fps", ["fps: frames a second, a number above 0, not {!r}".format(fps)]
     lines = []
     for part in PLAN_ORDER:
         if part not in spec:
             continue
         value = spec[part]
         if part == "materials":
-            lines.append("materials: " + ", ".join(value))
+            lines.append("materials: " + ", ".join(str(name) for name in value or ()))
         elif part == "objects":
             names = []
             for entry in value or []:
@@ -737,10 +750,15 @@ _HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?=$|[\s,\]}])")
 def _yaml_uncomment(line):
     """The line without its comment: # at its start or after a space, outside quotes, and not
     a color."""
-    quote = None
+    quote, escaped = None, False
     for at, char in enumerate(line):
         if quote:
-            if char == quote:
+            # In double quotes a backslash escapes the next character: "say \"hi\"".
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
                 quote = None
         elif char in "\"'":
             quote = char
@@ -758,31 +776,45 @@ def _yaml_plain(token):
         return True
     if token in ("false", "False", "FALSE"):
         return False
-    for kind in (int, float):
-        try:
-            return kind(token)
-        except ValueError:
-            pass
+    # Only what looks like a number: float() also takes nan, inf, Infinity and 1_000, which in
+    # a scene are names ("name: Infinity").
+    if _YAML_INT.fullmatch(token):
+        return int(token)
+    if _YAML_FLOAT.fullmatch(token):
+        return float(token.replace(".inf", "inf").replace(".Inf", "inf").replace(".INF", "inf")
+                     .replace(".nan", "nan").replace(".NaN", "nan").replace(".NAN", "nan"))
     return token
+
+
+_YAML_INT = re.compile(r"[-+]?\d+")
+_YAML_FLOAT = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)")
 
 
 def _yaml_quoted(text, at, where):
     quote = text[at]
     end = at + 1
     while True:
-        end = text.find(quote, end)
-        if end < 0:
+        if end >= len(text):
             raise SceneFileError("{:s}: a quote that does not end".format(where))
-        if quote == "'" and text[end + 1:end + 2] == "'":
+        char = text[end]
+        if quote == '"' and char == "\\":
             end += 2
             continue
-        if quote == '"' and text[end - 1] == "\\" and text[end - 2:end] != "\\\\":
-            end += 1
-            continue
-        break
+        if char == quote:
+            if quote == "'" and text[end + 1:end + 2] == "'":
+                end += 2
+                continue
+            break
+        end += 1
     body = text[at:end + 1]
-    value = json.loads(body) if quote == '"' else body[1:-1].replace("''", "'")
-    return value, end + 1
+    if quote == "'":
+        return body[1:-1].replace("''", "'"), end + 1
+    try:
+        # Escapes as in JSON (YAML has a few more: \x41, \e; they are rare in a scene).
+        return json.loads(body, strict=False), end + 1
+    except ValueError as ex:
+        raise SceneFileError("{:s}: {:s} in {:s}".format(where, getattr(ex, "msg", str(ex)),
+                                                           body[:40]))
 
 
 def _yaml_flow(text, at, where, key=False):
@@ -826,7 +858,8 @@ def _yaml_flow(text, at, where, key=False):
     stops = ",]}:" if key else ",]}"
     while end < len(text) and text[end] not in stops:
         end += 1
-    return _yaml_plain(text[at:end]), end
+    # A key stays the text it is: {null: 1} has the key "null", not "None".
+    return (text[at:end].strip() if key else _yaml_plain(text[at:end])), end
 
 
 def _yaml_value(text, where):
@@ -898,10 +931,14 @@ def parse_scene_file(text, source="scene"):
 
 def _yaml_open(text):
     """How many brackets stay open at the end of text, outside quotes."""
-    depth, quote = 0, None
+    depth, quote, escaped = 0, None, False
     for char in text:
         if quote:
-            if char == quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
                 quote = None
         elif char in "\"'":
             quote = char
@@ -2641,7 +2678,9 @@ def duration(seconds):
         return "{:.2g} s".format(seconds) if seconds < 10 else "{:.0f} s".format(seconds)
     if seconds < 3600:
         return "{:.2g} min".format(seconds / 60)
-    return "{:.2g} h".format(seconds / 3600)
+    hours = seconds / 3600
+    # .2g would write 480 hours as 4.8e+02.
+    return "{:.2g} h".format(hours) if hours < 10 else "{:.0f} h".format(hours)
 
 
 def no_folder(path, out):
@@ -4063,18 +4102,31 @@ def doctor(args, out):
 
 
 def batch_parts(text):
-    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command."""
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";")
-    lexer.whitespace_split = True
-    parts, words = [], []
-    for token in lexer:
-        if token == ";" or set(token) == {";"}:
-            parts.append(words)
-            words = []
-        else:
-            words.append(token)
-    parts.append(words)
-    return [words for words in parts if words]
+    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command,
+    and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
+    parts, start, quote, at = [], 0, None, 0
+    while at < len(text):
+        char = text[at]
+        if quote:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                at += 1
+        elif char in "\"'":
+            quote = char
+        elif char == "\\":
+            at += 1
+        elif char == ";":
+            parts.append(text[start:at])
+            start = at + 1
+        at += 1
+    parts.append(text[start:])
+    found = []
+    for part in parts:
+        words = shlex.split(part, posix=True)
+        if words:
+            found.append(words)
+    return found
 
 
 def run_batch(args, blender, out, stdin):
@@ -4082,7 +4134,13 @@ def run_batch(args, blender, out, stdin):
     Returns (exit code, characters of code read from files)."""
     parser = build_parser()
     extra = 0
-    for words in batch_parts(args.commands):
+    try:
+        batch = batch_parts(args.commands)
+    except ValueError as ex:
+        # shlex: "No closing quotation", "No escaped character".
+        out("do: {:s} in {:s}".format(str(ex).lower(), args.commands[:60]), sys.stderr)
+        return 2, extra
+    for words in batch:
         if words[0] in ("start", "stop", "restart", "do", "stats"):
             out("do runs commands on the Blender that runs, not {:s}".format(words[0]),
                 sys.stderr)

@@ -1433,7 +1433,9 @@ def _step(code, namespace, timeout, request):
     if _state.quit:
         # SIGTERM stopped it, Blender ends now.
         return response
+    gone = []
     try:
+        gone = _owners_gone(namespace)
         _owners_remember(namespace)
     except Exception as ex:
         print("AI-first: variables not looked at:", repr(ex), file=sys.stderr, flush=True)
@@ -1449,6 +1451,9 @@ def _step(code, namespace, timeout, request):
         _state.clean = _undo_push(step=True)
         if before is not None and not request.get("quiet"):
             changes = _changes(before, _snapshot())
+            if gone:
+                changes = (changes + "; " if changes else "") + \
+                    "variables now invalid: " + ", ".join(gone)
             if changes:
                 response["changes"] = changes
     except Exception as ex:
@@ -1820,6 +1825,42 @@ def _owners_remember(namespace):
         kept[id(value)] = (value, found.session_uid if found is not None else None)
     _OWNERS.clear()
     _OWNERS.update(kept)
+
+
+def _owners_gone(namespace):
+    """
+    After a step: the agent's variables that hold data inside an ID that the step removed
+    (clear(), a file loaded, bpy.data.materials.remove): set to None, their names returned. Read
+    later, such data is freed memory, and Blender ends (nodes = mat.node_tree.nodes; clear();
+    then nodes). Only what _owners_remember saw after the step before; IDs themselves raise
+    ReferenceError by themselves and stay.
+    """
+    if not _OWNERS:
+        return []
+    alive = None
+    gone = []
+    for name, value in list(namespace.items()):
+        items = list(value) if type(value) in (list, tuple) else [value]
+        dead = []
+        for at, item in enumerate(items):
+            known = _OWNERS.get(id(item))
+            if known is None or known[0] is not item:
+                continue
+            if alive is None:
+                alive = {owner.session_uid for owner in _ids_all()}
+            if known[1] is None or known[1] not in alive:
+                dead.append(at)
+        if not dead:
+            continue
+        if type(value) is list:
+            for at in dead:
+                value[at] = None
+        elif type(value) is tuple:
+            namespace[name] = tuple(None if at in dead else item for at, item in enumerate(items))
+        else:
+            namespace[name] = None
+        gone.append(name)
+    return gone
 
 
 def _data_path(value):
