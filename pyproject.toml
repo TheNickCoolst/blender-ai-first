@@ -27,4 +27,4 @@ package-dir = {"blender_ai_first" = "."}
 packages = ["blender_ai_first"]
 
 [tool.setuptools.package-data]
-blender_ai_first = ["CLAUDE.md", ".claude/settings.json"]
+blender_ai_first = ["CLAUDE.md", ".claude/settings.json", "extensions/*"]

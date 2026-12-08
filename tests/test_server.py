@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import platform
 import signal
 import socket
 import stat
@@ -406,8 +407,10 @@ def test_latency(session):
     finally:
         blender.close()
     medians = {kind: statistics.median(values) for kind, values in times.items()}
+    # The Intel Mac runners (nightly) are about half as fast: 6.5 ms there.
+    slow = sys.platform == "darwin" and platform.machine() == "x86_64"
     check("a round trip takes a few ms at most, no polling in between",
-          max(medians.values()) < 5.0,
+          max(medians.values()) < (10.0 if slow else 5.0),
           "median ping {ping:.3f} ms, exec {exec:.3f} ms".format(**medians))
 
 

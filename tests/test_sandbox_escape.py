@@ -236,7 +236,9 @@ def test_works(agent):
 
 def main():
     blender = blender_path()
-    with tempfile.TemporaryDirectory() as base:
+    # stop answers before Blender has ended; on Windows its folder is in use until then
+    # (WinError 32 on Windows on ARM): what is left of it there is not this test's to check.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as base:
         session = os.path.join(base, "session")
         work = os.path.join(base, "work")
         os.makedirs(session, mode=0o700)
