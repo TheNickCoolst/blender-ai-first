@@ -3,7 +3,7 @@ index 3a30c90a..c3fd6f18 100644
 --- a/intern/ghost/intern/GHOST_ContextMTL.mm
 +++ b/intern/ghost/intern/GHOST_ContextMTL.mm
 @@ -435,3 +435,14 @@ void GHOST_ContextMTL::metalSwapBuffers()
-                               drawable);
+ BROKEN                              drawable);
    }
  }
 +
