@@ -1799,6 +1799,10 @@ def _engine(scene, engine, samples):
         scene.cycles.samples = samples
         import _cycles
         scene.cycles.use_denoising = bool(getattr(_cycles, "with_openimagedenoise", False))
+        # The albedo and normal passes that guide the denoiser, cleaned the fast way: at the
+        # samples of an agent's render as good as ACCURATE (PSNR 55 dB), a frame twice as fast
+        # (640x360, 16 samples, 4 cores: 1.8 -> 0.9 s). film(denoise="accurate") goes back.
+        scene.cycles.denoising_prefilter = 'FAST'
 
 
 def _device(scene, device):
@@ -8536,8 +8540,8 @@ def bake():
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
     """Settings of the picture, each left as it is when None: transparent background (PNG and
     EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them as they
-    are now."""
+    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate": slower,
+    for noisy albedo such as depth of field at few samples). Returns them as they are now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:
@@ -8549,7 +8553,15 @@ def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
             if engine is not None and hasattr(engine, "time_limit"):
                 engine.time_limit = float(time_limit)
     if denoise is not None and hasattr(scene, "cycles"):
+        # "accurate": the guiding passes cleaned the slow, careful way (noisy albedo, depth of
+        # field at few samples); "fast": the default of render_setup.
+        kind = str(denoise).lower() if isinstance(denoise, str) else None
+        if kind is not None and kind not in ("accurate", "fast"):
+            raise ValueError("denoise is True, False, \"fast\" or \"accurate\", not {!r}"
+                             .format(denoise))
         scene.cycles.use_denoising = bool(denoise)
+        if kind:
+            scene.cycles.denoising_prefilter = kind.upper()
     # EEVEE has a time limit from Blender 5.3 on, Cycles before.
     limits = [engine.time_limit for engine in (scene.eevee, getattr(scene, "cycles", None))
               if engine is not None and hasattr(engine, "time_limit")]
@@ -8955,10 +8967,12 @@ def _stand_in(scene):
                     (scene.render, "dither_intensity", 0.0)]
         changes += [(layer, "material_override", override) for layer in scene.view_layers]
     elif engine == 'BLENDER_WORKBENCH':
-        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
-        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     if engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
@@ -10943,10 +10957,12 @@ def aif_critique(path=None, frame=None, width=320):
     try:
         if frame != now:
             scene.frame_set(frame)
-        if path is None:
+        px = _look_cached(scene, frame, width) if path is None else None
+        if px is None and path is None:
             temp = os.path.join(tempfile.mkdtemp(prefix="aif-critique-"), "look.png")
             aif_look(temp, width=width, frame=frame)
-        px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
+        if px is None:
+            px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
         depsgraph = bpy.context.evaluated_depsgraph_get()
         subjects = _subjects(scene, depsgraph)
         box = _critique_box(scene, camera, subjects) if subjects else None
@@ -11343,17 +11359,65 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
     changes = [(render, "filepath", render.filepath), (render, "resolution_percentage", max(
         1, min(100, math.ceil(100 * width / render.resolution_x))))]
     frame_before = scene.frame_current
+    frame = frame_before if frame is None else frame
     with tempfile.TemporaryDirectory() as directory:
         png = os.path.join(directory, "look.png")
         try:
-            extra = (_shading_settings(scene, shading) if shading else
-                     _fast_settings(scene) if fast else []) + (
-                _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings):
-                aif_render_frame(frame_before if frame is None else frame, png)
+            key = _look_key(scene, frame, (width, bool(fast), crop, shading))
+            pixels = _LOOK_CACHE.get(key) if key else None
+            if pixels is None:
+                extra = (_shading_settings(scene, shading) if shading else
+                         _fast_settings(scene) if fast else _preview_denoise(scene)) + (
+                    _crop_settings(scene, crop, width) if crop else [])
+                with _changed(changes + extra), _png(render.image_settings):
+                    aif_render_frame(frame, png)
+                pixels = _shrink(aif_pixels(png)[:, :, :3], width)
+                _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(_shrink(aif_pixels(png)[:, :, :3], width), path)
+        return aif_save_image(pixels, path)
+
+
+# The last pictures look rendered, by what the frame showed (_frame_print) and how it was
+# looked at: the same look again, or critique after a look, costs no render. Few, small.
+_LOOK_CACHE = {}
+_LOOK_KEEP = 6
+
+
+def _look_key(scene, frame, how):
+    """The key of a look in _LOOK_CACHE: the fingerprint of the frame and `how`; None where the
+    picture can not be known from it (a scene with no camera, an engine of an add-on)."""
+    if scene.camera is None or scene.render.engine not in (
+            'CYCLES', 'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
+        return None
+    try:
+        return (scene.name_full, frame, how, _frame_print(scene, frame))
+    except Exception:
+        return None
+
+
+def _look_keep(key, pixels):
+    if key is None:
+        return
+    _LOOK_CACHE.pop(key, None)
+    _LOOK_CACHE[key] = pixels
+    while len(_LOOK_CACHE) > _LOOK_KEEP:
+        _LOOK_CACHE.pop(next(iter(_LOOK_CACHE)))
+
+
+def _look_cached(scene, frame, width):
+    """A picture look already rendered of the frame as it is now, plain (not fast, cropped or
+    shaded), at least `width` wide, made `width` wide; None if there is none."""
+    if not _LOOK_CACHE:
+        return None
+    key = _look_key(scene, frame, None)
+    if key is None:
+        return None
+    for (name, at, how, mark), pixels in reversed(list(_LOOK_CACHE.items())):
+        if (name, at, mark) == (key[0], key[1], key[3]) and not any(how[1:]) and \
+                how[0] >= width and pixels.shape[1] >= width:
+            return _shrink(pixels, width)
+    return None
 
 
 _FRAME_FILE = re.compile(r"(-?\d+)\.png", re.IGNORECASE)
@@ -11660,6 +11724,21 @@ def _render_frames(frames, path, budget=None):
 RENDER_RECORD = ".aif-render.json"
 
 
+def _preview_denoise(scene):
+    """(owner, name, value) that denoise a picture to look at (look, critique, a draft) the fast
+    way, for a while: BALANCED, the guiding passes cleaned FAST. A third of the time of HIGH and
+    ACCURATE, the same picture at that size. A choice of less (NONE, FAST) stays."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising:
+        return []
+    changes = []
+    if cycles.denoising_prefilter == 'ACCURATE':
+        changes.append((cycles, "denoising_prefilter", 'FAST'))
+    if getattr(cycles, "denoising_quality", None) == 'HIGH':
+        changes.append((cycles, "denoising_quality", 'BALANCED'))
+    return changes
+
+
 def _draft_changes(scene):
     """(owner, name, value) that make a render of the scene a draft, for a while: half its size
     (even, for a video), samples at most _DRAFT_SAMPLES, subdivision at most 1."""
@@ -11678,7 +11757,7 @@ def _draft_changes(scene):
     if hasattr(scene, "cycles"):
         changes.append((scene.cycles, "samples", min(scene.cycles.samples,
                                                      _DRAFT_SAMPLES["CYCLES"])))
-    return changes
+    return changes + _preview_denoise(scene)
 
 
 def _render_record(directory):

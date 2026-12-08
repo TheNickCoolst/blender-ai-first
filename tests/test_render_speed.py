@@ -9,6 +9,9 @@ on a big scene.
 - check: the z-fight test compares objects whose boxes overlap along two axes only, and the
   faces of a pair by sorted plane offsets, not each with each. A grid of 324 walls of 225 faces
   took minutes before; a z-fight there is still found.
+- denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
+  frame, the same picture), a look BALANCED; film(denoise="accurate") goes back.
+- look: the same look of an unchanged frame, and critique after a look, render nothing.
 """
 import contextlib
 import io
@@ -153,6 +156,59 @@ def test_check():
           "W z-fight" in text and "Patch and W00-00" in text, text.strip())
 
 
+def test_denoise():
+    """render_setup cleans the passes that guide the denoiser the fast way; film() goes back;
+    a look denoises BALANCED for a while and puts the scene's settings back."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    prefilter = run("bpy.context.scene.cycles.denoising_prefilter")
+    check("render_setup: the denoiser's guiding passes cleaned FAST", "FAST" in prefilter,
+          prefilter)
+    run('film(denoise="accurate")')
+    back = run("bpy.context.scene.cycles.denoising_prefilter")
+    check('film(denoise="accurate"): ACCURATE again', "ACCURATE" in back, back)
+    code, text = cli("run", "-c", 'film(denoise="slow")')
+    check("film(denoise=...) another word: an error that names the choices",
+          code != 0 and "accurate" in text, text.strip()[-200:])
+    code, text = cli("look", "denoise.jpg")
+    after = run("c = bpy.context.scene.cycles\nresult = [c.denoising_prefilter, "
+                "c.denoising_quality]")
+    check("a look puts the denoiser's settings back", code == 0 and
+          "ACCURATE" in after and "HIGH" in after, after)
+
+
+def test_look_cache():
+    """The same look of an unchanged frame again, and critique after look: no new render, the
+    same picture and the same lines. A change in the scene renders again."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    code, _text, first = timed("look", "a.jpg")
+    code2, _text, again = timed("look", "b.jpg")
+    same = run("import numpy as np\nresult = float(np.abs(aif_pixels('a.jpg') - "
+               "aif_pixels('b.jpg')).max())")
+    check("the same look twice: the same picture", code == 0 and code2 == 0 and
+          float(same) == 0.0, same)
+    check("the second look renders nothing (5x faster)", again * 5 < first,
+          "{:.2f} s then {:.2f} s".format(first, again))
+    code, cached, seconds = timed("critique")
+    run('_aif["_LOOK_CACHE"].clear()')
+    code2, fresh, rendered = timed("critique")
+    check("critique after a look: the same lines as with a render of its own",
+          code == 0 and code2 == 0 and cached == fresh, cached + "\n" + fresh)
+    print("look {:.2f} s, again {:.2f} s; critique after look {:.2f} s, alone {:.2f} s".format(
+        first, again, seconds, rendered), flush=True)
+    run('bpy.data.objects["Ground"].scale.x = 0.5')
+    cli("look", "c.jpg")
+    moved = run("import numpy as np\nresult = float(np.abs(aif_pixels('a.jpg') - "
+                "aif_pixels('c.jpg')).max())")
+    check("after a change look renders again", float(moved) > 0.1, moved)
+    run('pbr("Box", "#3344cc")')
+    cli("look", "d.jpg")
+    color = run("import numpy as np\nresult = float(np.abs(aif_pixels('c.jpg') - "
+                "aif_pixels('d.jpg')).max())")
+    check("after a material change too", float(color) > 0.1, color)
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -165,6 +221,8 @@ def main():
         try:
             test_render(work)
             test_check()
+            test_denoise()
+            test_look_cache()
         finally:
             os.chdir(HERE)
             stop(process)
