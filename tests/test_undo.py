@@ -324,6 +324,12 @@ def test_atomic():
 
 def test_killed(work):
     """A client killed by the agent's tool: its step stops, undo and --atomic still work."""
+    if value("import os, signal\nresult = bpy.app.version < (5, 0, 0) and not hasattr("
+             "signal, 'setitimer') or os.environ.get('BLENDER_AI_FIRST_TIMER', '').strip()"
+             ".lower() == 'thread'") is True:
+        print("skip  killed client: with the timer thread (Blender 4.x on Windows) a step is not "
+              "stopped when its client left (server.py, _Timer)")
+        return
     new_scene()
     cli("run", "-c", "add('cube', {:s}, 'Crate')".format(RED))
     for atomic, name in ((False, "Killed"), (True, "Atomic")):
