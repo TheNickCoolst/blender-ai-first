@@ -91,12 +91,19 @@ def timed(*argv):
     return code, text, time.perf_counter() - began
 
 
+def apart(first, second):
+    """The largest difference of a pixel value between two pictures, as text."""
+    return run("import numpy as np\nresult = float(np.abs(aif_pixels({!r}) - aif_pixels({!r}))"
+               ".max())".format(os.path.abspath(first), os.path.abspath(second)))
+
+
 def differ(first, second, frames):
     """The largest difference of a pixel value between the frames of two folders."""
     return float(run(
         "import numpy as np\nresult = max(float(np.abs(aif_pixels({!r} % f) - "
         "aif_pixels({!r} % f)).max()) for f in {!r})".format(
-            os.path.join(first, "%04d.png"), os.path.join(second, "%04d.png"), frames)))
+            os.path.join(os.path.abspath(first), "%04d.png"),
+            os.path.join(os.path.abspath(second), "%04d.png"), frames)))
 
 
 def test_render(work):
@@ -209,8 +216,7 @@ def test_look_cache():
     run(SCENE_ANIMATED)
     code, _text, first = timed("look", "a.jpg")
     code2, _text, again = timed("look", "b.jpg")
-    same = run("import numpy as np\nresult = float(np.abs(aif_pixels('a.jpg') - "
-               "aif_pixels('b.jpg')).max())")
+    same = apart("a.jpg", "b.jpg")
     check("the same look twice: the same picture", code == 0 and code2 == 0 and
           float(same) == 0.0, same)
     check("the second look renders nothing (5x faster)", again * 5 < first,
@@ -224,13 +230,11 @@ def test_look_cache():
         first, again, seconds, rendered), flush=True)
     run('bpy.data.objects["Ground"].scale.x = 0.5')
     cli("look", "c.jpg")
-    moved = run("import numpy as np\nresult = float(np.abs(aif_pixels('a.jpg') - "
-                "aif_pixels('c.jpg')).max())")
+    moved = apart("a.jpg", "c.jpg")
     check("after a change look renders again", float(moved) > 0.1, moved)
     run('pbr("Box", "#3344cc")')
     cli("look", "d.jpg")
-    color = run("import numpy as np\nresult = float(np.abs(aif_pixels('c.jpg') - "
-                "aif_pixels('d.jpg')).max())")
+    color = apart("c.jpg", "d.jpg")
     check("after a material change too", float(color) > 0.1, color)
 
 
