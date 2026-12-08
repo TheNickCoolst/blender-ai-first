@@ -82,8 +82,10 @@ def test_exchange():
           code == 0 and text.startswith("out/conv.glb from out/table.fbx: 2 meshes") and
           "read back the same" in text and "picture: out/conv.jpg" in text and
           os.path.getsize("out/conv.glb") > 0, one(text))
-    found = get(PICTURE.format("out/conv.jpg"))
-    check("--look: a 320 x 320 picture with the model in it", isinstance(found, list) and
+    # Absolute, as the kit writes it: Blender on Windows did not read the relative path (CI).
+    found = get(PICTURE.format(os.path.abspath("out/conv.jpg")))
+    check("--look: a 320 x 320 picture with the model in it", os.path.isfile("out/conv.jpg") and
+          isinstance(found, list) and
           found[:2] == [320, 320] and found[2] > 0.02, str(found))
     code, text = cli("export", "out/conv.usdc", "--from", "out/conv.glb")
     check("--from a glb into usdc", code == 0 and "read back the same" in text, one(text))
