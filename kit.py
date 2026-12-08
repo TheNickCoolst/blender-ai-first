@@ -10652,7 +10652,10 @@ def draw(name, strokes, color="#111111", thickness=0.02, loc=(0, 0, 0), rot=(90,
         style.fill_color = (*col(fill), 1.0)
     new = hasattr(bpy.types, "GreasePencilv3") or not hasattr(bpy.types, "GPencilStroke")
     if new:
-        store = getattr(bpy.data, "grease_pencils_v3", None) or bpy.data.grease_pencils
+        # Blender 4.3 to 4.5 keep Grease Pencil 3 apart; an empty store is false, so no `or`.
+        store = getattr(bpy.data, "grease_pencils_v3", None)
+        if store is None:
+            store = bpy.data.grease_pencils
         data = store.new(name)
         data.materials.append(mat)
         layer = data.layers.new("Lines")
