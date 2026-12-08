@@ -88,11 +88,13 @@ def timed(*argv):
 
 
 def differ(first, second, frames):
-    """The largest difference of a pixel value between the frames of two folders."""
+    """The largest difference of a pixel value between the frames of two folders (of the work
+    folder; full paths: a relative one was not found on the Windows runner)."""
     return float(run(
         "import numpy as np\nresult = max(float(np.abs(aif_pixels({!r} % f) - "
         "aif_pixels({!r} % f)).max()) for f in {!r})".format(
-            os.path.join(first, "%04d.png"), os.path.join(second, "%04d.png"), frames)))
+            os.path.join(os.getcwd(), first, "%04d.png"),
+            os.path.join(os.getcwd(), second, "%04d.png"), frames)))
 
 
 def test_render(work):
