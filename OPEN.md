@@ -1,6 +1,6 @@
 # Offene Punkte
 
-Stand: 8. Dezember 2026. Auf `claude/wave22-179667258415320` liegen die Wellen 21 bis 38
+Stand: 8. Dezember 2026. Auf `claude/wave22-179667258415320` liegen die Wellen 21 bis 39
 (PR #3 nach `main`, das noch auf Welle 20 steht). Was jede Welle bringt, steht in
 [ROADMAP.md](ROADMAP.md).
 
@@ -12,23 +12,16 @@ streng nacheinander.
 
 | Welle | Ideen | Inhalt | Stand |
 |---|---|---|---|
-| 39 | 156 bis 160, 163 bis 167 | Compositing-Looks (`post(flare=, defocus=)`, `backdrop()`, `shadow_catcher()`, `shot_color()`); Austausch: `export --for unity/unreal/godot/print`, Roundtrip mit Rig, `printable()`, `library()` | committet; ihre volle Suite läuft |
-| 40 | 168 bis 177 | Das Bild beurteilt: `relief()`, `reference()`, `silhouette()`, `match_camera()`; `critique` findet Clipping, eine Farbe, leeres Bild, Rauschen; `imgstats` misst Rauschen; `check` findet `W flicker-region`; `angle A B [C]`; Ziel einer Lampe oder Kamera auch als Name | committet; neue und berührte Tests grün auf 5.3 und 4.2 |
+| 40 | 168 bis 177 | Das Bild beurteilt: `relief()`, `reference()`, `silhouette()`, `match_camera()`; `critique` findet Clipping, eine Farbe, leeres Bild, Rauschen; `imgstats` misst Rauschen; `check` findet `W flicker-region`; `angle A B [C]`; Ziel einer Lampe oder Kamera auch als Name | committet; ihre volle Suite läuft |
 | 41 | 178 bis 187 | Zahlen, die vergleichen, und weniger Tokens: `imgstats --at`, `scene --diff`, `--terse`, Beispiele unter `help NAME`, `explain`, Fehler mit korrigierter Zeile (`fix:`), `vars`, `stats --budget`, `try`/`if`/`unless`/`\|\|` in `do` | committet; neue und berührte Tests grün auf 5.3 und 4.2 |
+| 42 | 188 bis 197 | Erst probieren, dann tun: `run --dry`, `look --gray`, Jobs mit `--low`, `jobs --cancel all`, abgestürzte Jobs starten selbst neu, Fortschritt beim Baken, `checkpoint --prune`; Benchmark mit 24 Aufträgen nach Schwierigkeit und Verlauf | committet; neue und berührte Tests grün auf 5.3 und 4.2 |
 
-Die Wellen 39 bis 41 liegen bisher nur als lokale Commits im Cloud-Container (Branches
-`wave39` bis `wave41`). Wird der Container abgeräumt, gehen sie verloren. Sie lassen sich zur
+Die Wellen 40 bis 42 liegen bisher nur als lokale Commits im Cloud-Container (Branches
+`wave40` bis `wave42`). Wird der Container abgeräumt, gehen sie verloren. Sie lassen sich zur
 Sicherung auf einen eigenen Branch pushen. Das geschieht nur, wenn du es freigibst.
 
 ## Geplant
 
-- **Welle 42 (Ideen 188 bis 197):**
-  - Graustufenbilder für die reine Layoutprüfung
-  - `run --dry`
-  - Jobs: Prioritäten, alle auf einmal abbrechen, Fortschritt beim Baken, Meldung am Ende
-  - abgestürzte Jobs von selbst mit `--missing` neu starten
-  - `checkpoint --prune`
-  - Benchmark mit 20 bis 50 Aufträgen nach Schwierigkeit, sein Verlauf über die Commits
 - **Welle 43 (Ideen 198 bis 207):**
   - Fuzzing des Kanals
   - `run_all.py` parallel
@@ -62,8 +55,8 @@ Sicherung auf einen eigenen Branch pushen. Das geschieht nur, wenn du es freigib
    - Seit dem Zahlungs- bzw. Ausgabenlimit-Fehler startet kein Job mehr.
    - Bis das behoben ist, prüft nur die lokale Suite (Linux, bpy 4.2 bis 5.3).
    - Windows und macOS (Aufgabe P3) sind seitdem ungeprüft.
-4. **PR #3 mergen:** `main` steht auf Welle 20, der Branch auf Welle 38.
-5. **Sicherung der Wellen 39 bis 41:** auf einen eigenen Branch pushen, ja oder nein.
+4. **PR #3 mergen:** `main` steht auf Welle 20, der Branch auf Welle 39.
+5. **Sicherung der Wellen 40 bis 42:** auf einen eigenen Branch pushen, ja oder nein.
 
 ## Bekannte Grenzen der neuen Prüfungen
 
