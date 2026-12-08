@@ -58,7 +58,33 @@ def main():
                                         sorted(set(run_all.TESTS) - files)))
     test_python()
     test_daily_build()
+    test_egl_missing()
     return finish()
+
+
+def test_egl_missing():
+    """The warm-up after start draws only where libEGL loads: without it Blender aborts."""
+    with open(os.path.join(ROOT, "server.py"), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    found = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    check("server.py has _egl_missing", "_egl_missing" in found, "")
+    if "_egl_missing" not in found:
+        return
+    space = {}
+    exec(compile(ast.Module(body=[found["_egl_missing"]], type_ignores=[]), "server.py",
+                 "exec"), space)
+    egl_missing = space["_egl_missing"]
+
+    def fails(name):
+        raise OSError(name + ": cannot open shared object file")
+    check("Linux without libEGL: missing", egl_missing("linux", fails) is True, "")
+    check("Linux with libEGL: not missing", egl_missing("linux", lambda name: None) is False,
+          "")
+    check("not Linux: never missing", egl_missing("darwin", fails) is False, "")
+    calls = {node.func.id for node in ast.walk(found["_warm_wanted"])
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    check("_warm_wanted asks _egl_missing before it draws", "_egl_missing" in calls,
+          ", ".join(sorted(calls)))
 
 
 def test_daily_build():

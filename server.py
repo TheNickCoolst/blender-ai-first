@@ -2775,7 +2775,25 @@ def _warm_wanted():
     if setting("BLENDER_AI_FIRST_WARM") in ("0", "off", "no") or \
             setting("BLENDER_AI_FIRST_GPU") in ("off", "0", "no"):
         return False
+    if _egl_missing():
+        return False
     return sys.platform != "win32" or setting("BLENDER_AI_FIRST_WARM") in ("1", "on", "yes")
+
+
+def _egl_missing(platform=None, load=None):
+    """True on Linux where libEGL does not load: Blender then ends with an abort, not an
+    exception, at its first picture (bpy 5.3 without libegl1). The warm-up must not draw it
+    right after the start; the agent's own look says what is missing instead."""
+    import ctypes
+    import sys
+
+    if (platform or sys.platform) != "linux":
+        return False
+    try:
+        (load or ctypes.CDLL)("libEGL.so.1")
+    except OSError:
+        return True
+    return False
 
 
 def _warm_up():
