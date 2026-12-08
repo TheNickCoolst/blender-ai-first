@@ -4,7 +4,9 @@ One entry per wave, newest first, condensed from [ROADMAP.md](ROADMAP.md) (the f
 what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table; their entries
 come from its summary. Item numbers refer to the list of ideas.
 
-## Not yet in a wave: characters in motion
+## Unreleased
+- Extensions: `extensions/NAME.py` adds commands (`@command(...)`), `extensions/NAME.blender.py` adds helpers, with `help` entries; more folders by `BLENDER_AI_FIRST_EXTENSIONS`. See [docs/extensions.md](docs/extensions.md).
+- Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
 - `walk_to()`: a figure walks through points at the speed of its steps (feet planted), turns at corners, then stands.
 - `idle()` (breathing, weight shift, looped) and `gesture()` (wave, point, cheer, nod, shake).
 - `crowd()`: many `figure()`s of a few shared bodies, spaced, idle, walking or standing.

@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
 TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", "test_session.py",
          "test_recovery.py", "test_agent_bench.py", "test_animation.py", "test_api.py",
-         "test_assets.py", "test_bench.py", "test_build.py", "test_commands.py",
+         "test_assets.py", "test_bench.py", "test_extensions.py", "test_build.py", "test_commands.py",
          "test_compositing.py", "test_critique.py", "test_doctor.py", "test_gpu.py",
          "test_headless.py", "test_help.py", "test_helpers.py", "test_hints.py", "test_jobs.py",
          "test_kit.py", "test_kit_fixes.py", "test_light_camera.py", "test_modelling.py",
@@ -37,7 +37,7 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
          "test_speed.py", "test_textures.py", "test_tokens.py", "test_undo.py", "test_verify.py",
          "test_visual.py", "test_watch.py", "test_history.py",
          "test_sandbox.py", "test_sandbox_escape.py", "test_perf.py", "test_e2e.py",
-         "test_unused.py", "test_longrun.py",
+         "test_unused.py", "test_longrun.py", "test_explore.py",
          "test_run_all.py",
          "test_source_build_parity.py"]
 
@@ -190,7 +190,8 @@ def main(argv=None):
         elif skipped:
             status = "skipped (" + skipped.group(1) + ")"
         elif code == 0 and not fails and "all passed" in out:
-            status = "all passed" + (" on a second run, the first crashed (code {:s})".format(
+            skips = len(re.findall(r"^skip  ", out, re.M))
+            status = "all passed" + (" ({:d} skipped)".format(skips) if skips else "") + (" on a second run, the first crashed (code {:s})".format(
                 crashed.group(1)) if crashed else "")
         else:
             failed = True
