@@ -82,8 +82,10 @@ jobs:
         run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
       # Each engine in a Python of its own and through the channel: where Blender ends, the
       # log says which and how (the crash file of Blender is printed after the tests).
+      # A diagnosis (30-45 s), not a test: by hand (workflow_dispatch) only. The nightly Windows
+      # jobs and the crash files after a failure say where Blender ends.
       - name: engines (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         shell: pwsh
         run: |
