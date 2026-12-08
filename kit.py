@@ -1093,6 +1093,14 @@ def _set_fps(render, fps):
 
 
 def clear(frames=1, fps=24):
+    # Before anything goes: frames 0 gave the range 0-0 with frame 1 shown, fps 0 a division by
+    # zero after the scene was gone.
+    import numbers
+    if isinstance(frames, bool) or not isinstance(frames, numbers.Integral) or frames < 1:
+        raise ValueError("clear(frames): a whole number of frames, 1 or more, not {!r}".format(
+            frames))
+    if isinstance(fps, bool) or not isinstance(fps, numbers.Real) or not 0 < fps < 1000:
+        raise ValueError("clear(fps): frames a second, more than 0, not {!r}".format(fps))
     _remove(list(bpy.data.objects))
     _purge()
     scene = bpy.context.scene
@@ -11209,6 +11217,10 @@ def aif_pixels(path):
     image = bpy.data.images.load(path, check_existing=False)
     try:
         width, height = image.size
+        if not width or not height:
+            # Blender loads any file and gives it no pixels: diff said "the same picture".
+            raise ValueError("{:s}: not a picture Blender can read".format(
+                os.path.basename(path)))
         data = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(data)
     finally:
