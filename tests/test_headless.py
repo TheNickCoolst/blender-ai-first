@@ -18,7 +18,7 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import NO_GPU, blender_path, check, finish, skip, start, stop  # noqa: E402
 import client  # noqa: E402
 
 NEW_FILE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
@@ -133,6 +133,11 @@ def test_work(blender, directory):
           "ARMATURE" in made["objects"] and made["modifiers"] == ["BEVEL", "SUBSURF", "NODES"] and
           made["smooth"] and made["edited"] > 8 and made["heights"] == [1.0, 3.0], str(made))
     for engine in ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "CYCLES"):
+        if NO_GPU and engine != "CYCLES":
+            # bpy.ops.render.render of a drawn engine, no stand-in: it ends a Blender that
+            # cannot draw (macOS Intel). The kit's renders below have Cycles stand in.
+            skip("renders with " + engine)
+            continue
         shape, spread = run(blender, RENDER.format(engine=engine, directory=directory), "Render")
         check("renders with " + engine, shape == [90, 160, 3] and spread > 0.01,
               "%s, spread %.3f" % (shape, spread))
