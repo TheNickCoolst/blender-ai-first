@@ -147,7 +147,11 @@ def start(blender, directory, timeout=120.0):
         while time.monotonic() < end:
             if os.path.exists(path):
                 with open(path, encoding="utf-8") as fh:
-                    return process, json.load(fh)
+                    session = json.load(fh)
+                # stop() asks it to quit through this session, whatever BLENDER_AI_FIRST_DIR
+                # says by then.
+                process.aif_session = session
+                return process, session
             if process.poll() is not None:
                 break
             time.sleep(0.1)
@@ -171,9 +175,14 @@ def stop(process, timeout=30.0):
               .format(process.returncode, tail), flush=True)
         return True
     try:
-        client.Blender(pid=process.pid).request(type="quit")
+        session = getattr(process, "aif_session", None)
+        blender = client.Blender(session=session, timeout=timeout) if session else \
+            client.Blender(pid=process.pid, timeout=timeout)
+        blender.request(type="quit")
     except (client.BlenderError, OSError, ValueError, RuntimeError):
-        pass
+        # Not asked: it would not end by itself, waiting `timeout` would only cost the time.
+        # Its channel ends on SIGTERM too (a kill on Windows).
+        process.terminate()
     try:
         process.wait(timeout=timeout)
         return True
