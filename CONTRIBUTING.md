@@ -28,12 +28,19 @@ tokens. A new feature is judged by that.
 | `client.py`, `clientlib.py` | the commands the agent calls (`client.py` is only a launcher) | Discovery, Tokens, Recovery, Parallel, Output |
 | `server.py` | the channel inside Blender: requests, timeouts, threads, sessions | Channel, Recovery, Compatibility |
 | `kit.py` | the helper functions loaded into Blender (`add`, `camera`, `bevel`, `shot`, ...) | Modelling, Materials, Light and camera, Animation, ... |
+| `extensions/` | your own commands and helpers, no edit of the files above ([docs/extensions.md](docs/extensions.md)) | anyone |
 | `qc.py` | `check`: the quality checks for scene, pictures and video | Verification and most waves that add a `W` or `E` |
 | `tests/` | one test file per area, `run_all.py` runs them all | every wave |
 | `.github/workflows/` | CI: `tests.yml` (Linux, Windows, macOS), `nightly.yml` (daily builds, Windows on ARM) | Compatibility |
 | `README.md`, `README.en.md`, `ROADMAP.md`, `CHANGELOG.md` | documentation | any |
 
 Two agents of the same wave never edit the same file.
+
+## Adding a command or helper
+
+The quickest way is an extension: a file in `extensions/`, see
+[docs/extensions.md](docs/extensions.md) and the example in `docs/extensions/`. Once it proves
+itself it can move into `clientlib.py` and `kit.py` with a test and an entry in `REFERENCE`.
 
 ## Running the tests locally
 

@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import client  # noqa: E402
-from harness import blender_path, check, finish, start, stop  # noqa: E402
+from harness import NO_GPU, blender_path, check, finish, skip, start, stop  # noqa: E402
 from test_qc import cli  # noqa: E402
 
 GB = 1024 ** 3
@@ -179,19 +179,30 @@ def test_real():
     numbers = tuple(int(n) for n in version.split(" ")[0].split(".")[:2])
     tested = numbers in client.TESTED
     blender = "ok blender" if tested else "W blender"
+    # Where nothing draws (NO_GPU: macOS Intel) the probe's GPU context ends its Blender: E gpu,
+    # and doctor --fix would remember that. The rest is the same.
+    gpu = [line for line in ("E gpu", "W gpu") if line in lines] or ["ok gpu"]
+    if not NO_GPU and gpu == ["E gpu"]:
+        gpu = ["E gpu (the Blender of the tests draws)"]
     check("doctor with the running Blender: what it probes on stderr, a line each",
           "probing " in text and sorted(lines) == sorted([
               blender, "ok cycles", "ok disk", "ok kit", "ok memory", "ok running",
-              "ok session", "ok video", "W gpu" if "W gpu" in lines else "ok gpu"] + notes),
+              "ok session", "ok video"] + gpu[:1] + notes),
           text.strip())
-    code, text = cli("doctor", "--fix")
-    check("doctor --fix where all is well: the same lines, nothing fixed",
-          code == 0 and "fixed" not in text and "ok session" in text, text.strip())
+    if NO_GPU:
+        skip("doctor --fix where all is well: the same lines, nothing fixed")
+    else:
+        code, text = cli("doctor", "--fix")
+        check("doctor --fix where all is well: the same lines, nothing fixed",
+              code == 0 and "fixed" not in text and "ok session" in text, text.strip())
     check("it probes the Blender that runs; a version the tests ran on, or W",
           ("(tested)" in lines.get(blender, "")) == tested and
           client.Blender().session["executable"] in lines.get(blender, ""),
           lines.get(blender, ""))
-    check("no E: exit 0", code == 0, str(code))
+    if NO_GPU:
+        skip("no E: exit 0")
+    else:
+        check("no E: exit 0", code == 0, str(code))
     check("the running Blender: its pid", "pid {:d},".format(client.Blender().session["pid"])
           in lines.get("ok running", ""), lines.get("ok running", "") + version)
 
