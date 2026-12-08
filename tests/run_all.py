@@ -53,8 +53,10 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
 SERIAL = {"test_speed.py", "test_perf.py", "test_parallel.py", "test_longrun.py",
           "test_watch.py", "test_server.py", "test_jobs.py", "test_channel.py",
           "test_recovery.py", "test_run_all.py"}
-# Seconds of the slow files (Linux, bpy 5.3, one at a time): with --jobs N they start first.
-SLOW = {"test_nogpu.py": 60, "test_roadmap.py": 28}
+# Seconds of the slow files (Windows CI, bpy 5.3, one at a time): with --jobs N they start first.
+SLOW = {"test_qc.py": 120, "test_qc_more.py": 94, "test_bench.py": 88, "test_nogpu.py": 77,
+        "test_kit.py": 52, "test_help.py": 45, "test_characters.py": 32, "test_roadmap.py": 30,
+        "test_visual.py": 15, "test_headless.py": 14}
 
 
 def annotation(name, lines):
