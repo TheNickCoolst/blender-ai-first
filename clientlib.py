@@ -45,6 +45,7 @@ lines of the agent. `stats` counts what the agent wrote and read, so savings can
 import argparse
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
@@ -858,6 +859,29 @@ def _yaml_key(text):
 
 def parse_scene_file(text, source="scene"):
     """The data of a scene file: JSON, or the YAML described above."""
+    value = _parse_scene_text(text, source)
+    where = _not_finite(value)
+    if where is not None:
+        # 1e999, NaN, Infinity: the code that builds the scene would read inf, an unknown name.
+        raise SceneFileError("{:s}: {:s} is not a finite number".format(source, where or "it"))
+    return value
+
+
+def _not_finite(value, where=""):
+    """Where in the data a number is inf or nan ("objects[0].loc[0]"), else None."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return where
+    items = value.items() if isinstance(value, dict) else enumerate(value) \
+        if isinstance(value, list) else ()
+    for key, item in items:
+        found = _not_finite(item, "{:s}[{:d}]".format(where, key) if isinstance(key, int)
+                            else "{:s}{:s}{}".format(where, "." if where else "", key))
+        if found is not None:
+            return found
+    return None
+
+
+def _parse_scene_text(text, source):
     if text.lstrip()[:1] in "[{":
         try:
             return json.loads(text)
@@ -2371,6 +2395,14 @@ def positive(text):
     return value
 
 
+def positive_number(text):
+    """A number more than 0: video --fps 0 made the film at the scene's rate without a word."""
+    value = float(text)
+    if not 0 < value < 1000:
+        raise argparse.ArgumentTypeError("{:s} is not between 0 and 1000".format(text))
+    return value
+
+
 def detach_spec(text):
     """render --detach: N more Blenders here, or the machines A,B (ssh names; here: this one)."""
     if text.strip().isdigit():
@@ -2575,7 +2607,8 @@ def build_parser():
     video = commands.add_parser("video", help="cut rendered frames into an H.264 video")
     video.add_argument("directory")
     video.add_argument("file")
-    video.add_argument("--fps", type=float, help="frames per second, the scene's by default")
+    video.add_argument("--fps", type=positive_number,
+                       help="frames per second, the scene's by default")
     video.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
                        default="high")
     video.add_argument("--audio", metavar="FILE", help="a sound file underneath")
@@ -2621,7 +2654,8 @@ def agent_code(args, stdin, python=BLENDER_PYTHON):
         code = sys.stdin.read() if stdin is None else stdin
     else:
         try:
-            with open(args.file, encoding="utf-8") as fh:
+            # utf-8-sig: an editor on Windows (Notepad) starts the file with a BOM.
+            with open(args.file, encoding="utf-8-sig") as fh:
                 code = fh.read()
         except (OSError, UnicodeDecodeError) as ex:
             return None, 0, "{:s}: {:s}".format(args.file, getattr(ex, "strerror", None) or str(ex))
@@ -2663,6 +2697,11 @@ def command(args, blender, out, stdin):
     # helpers say on stderr is ("no GPU drawing ..."), and counted.
     blender.output = lambda text: None
     blender.output_error = lambda text: out(text, sys.stderr)
+    if name in ("render", "track") and None not in (args.start, args.end) and \
+            args.start > args.end:
+        # render said "0 frames in DIR" and ended well: the agent took it for done.
+        out("--start {:d} comes after --end {:d}".format(args.start, args.end), sys.stderr)
+        return 2, 0
     if name in ("help", "recipe"):
         # Printed already, Blender or not: here it is only counted.
         return args.help_exit, 0
@@ -2708,11 +2747,12 @@ def command(args, blender, out, stdin):
         return 0, extra
     elif name == "build":
         try:
-            with open(args.file, encoding="utf-8") as fh:
+            with open(args.file, encoding="utf-8-sig") as fh:
                 text = fh.read()
             spec = parse_scene_file(text, args.file)
-        except OSError as ex:
-            out("{:s}: {:s}".format(args.file, ex.strerror or str(ex)), sys.stderr)
+        except (OSError, UnicodeDecodeError) as ex:
+            out("{:s}: {:s}".format(args.file, getattr(ex, "strerror", None) or
+                                    "not UTF-8 text: " + str(ex)), sys.stderr)
             return 1, 0
         except SceneFileError as ex:
             out(str(ex), sys.stderr)
@@ -2728,6 +2768,10 @@ def command(args, blender, out, stdin):
                 # A new scene as a step of its own, as CLAUDE.md does it.
                 blender.run(NEW_SCENE, kit=True, step=True)
                 history_add(blender, NEW_SCENE, True)
+                if isinstance(spec, dict) and "frames" not in spec and "fps" not in spec:
+                    # A new scene starts empty, also without frames: not with the cube, light
+                    # and camera of the factory scene (an add: cube became Cube.001).
+                    spec = dict({"frames": 1}, **spec)
             built = "result = build_scene({!r})".format(spec)
             code = blender.run(built, kit=True, timeout=args.timeout, step=True, atomic=True)
             history_add(blender, built, True)
@@ -2781,7 +2825,7 @@ def command(args, blender, out, stdin):
         out("\n".join(lines))
     elif name == "replay":
         try:
-            with open(args.file, encoding="utf-8") as fh:
+            with open(args.file, encoding="utf-8-sig") as fh:
                 text = fh.read()
         except (OSError, UnicodeDecodeError) as ex:
             out("{:s}: {:s}".format(args.file, getattr(ex, "strerror", None) or str(ex)),
@@ -4082,7 +4126,13 @@ def run_batch(args, blender, out, stdin):
     Returns (exit code, characters of code read from files)."""
     parser = build_parser()
     extra = 0
-    for words in batch_parts(args.commands):
+    try:
+        parts = batch_parts(args.commands)
+    except ValueError as ex:
+        # shlex: No closing quotation, No escaped character.
+        out("do: {:s} in {:s}".format(str(ex).lower(), args.commands), sys.stderr)
+        return 2, extra
+    for words in parts:
         if words[0] in ("start", "stop", "restart", "do", "stats"):
             out("do runs commands on the Blender that runs, not {:s}".format(words[0]),
                 sys.stderr)
