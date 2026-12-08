@@ -13,8 +13,10 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  # Not on a branch push: the six jobs (macOS Intel, Windows on ARM among them) took runners from
+  # the pull requests. A change to this file runs here after merging, or by hand (workflow_dispatch).
   push:
-    branches: [main, "ccr-*", "claude/**"]
+    branches: [main]
     paths: [".github/workflows/nightly.yml", "tests/daily_build.py"]
 
 concurrency:

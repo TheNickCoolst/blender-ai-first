@@ -1,5 +1,9 @@
 # ruff with the rules of ruff.toml (syntax errors and pyflakes; kit.py left out for now).
 # Annotations on the changed lines; a few seconds, no Blender needed.
+# A branch of this repository is tested on its push; the checks of that commit show on its pull
+# request as well. pull_request runs only for a pull request from a fork: before, every commit of
+# a pull request ran twice (push and pull_request), and the runners (20 jobs at once, 5 of them
+# macOS) queued for up to an hour.
 name: lint
 
 on:
@@ -11,7 +15,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: lint-${{ github.ref }}
+  group: lint-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,6 +23,7 @@ permissions:
 
 jobs:
   ruff:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
