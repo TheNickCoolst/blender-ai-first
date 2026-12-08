@@ -3074,29 +3074,44 @@ def _warm_up():
     A first picture right after the start, while the agent thinks: Blender opens its GPU
     context and compiles the shaders of Workbench there, 160 ms of the first look --fast,
     visible or preview. EEVEE too where a real GPU draws, whose first render compiles its
-    shaders (on llvmpipe EEVEE takes seconds a frame: not there). 32 x 32 pixels, the scene's
-    engine, size, samples and output path are put back. Returns what it drew, as a line.
+    shaders (on llvmpipe EEVEE takes seconds a frame: not there). Written to a PNG file in a
+    folder of its own, removed after. 32 x 32 pixels, the scene's engine, size, samples, output
+    path and file format are put back. Returns what it drew, as a line.
     """
     import gpu
+    import os
+    import shutil
+    import tempfile
     import time
 
     scene = bpy.context.scene
     if scene is None or scene.camera is None:
         return None
     render = scene.render
+    image = render.image_settings
     keep = [(render, name, getattr(render, name)) for name in (
         "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath")]
     keep.append((scene.eevee, "taa_render_samples", scene.eevee.taa_render_samples))
+    keep += [(image, name, getattr(image, name)) for name in (
+        "media_type", "file_format", "color_mode", "color_depth", "compression")
+        if hasattr(image, name)]
     drawn = []
+    folder = tempfile.mkdtemp(prefix="aif-warm-{:d}-".format(os.getpid()))
     try:
         render.resolution_x = render.resolution_y = 32
         render.resolution_percentage = 100
         scene.eevee.taa_render_samples = 1
+        # Written as look, visible and render write their frames: the first PNG Blender writes
+        # costs it 90 to 130 ms more than the next (Linux, 5.3), now and not in the first look.
+        if hasattr(image, "media_type"):
+            image.media_type = 'IMAGE'
+        image.file_format = 'PNG'
+        render.filepath = os.path.join(folder, "warm")
         engines = ["BLENDER_WORKBENCH"]
         for engine in engines:
             began = time.perf_counter()
             render.engine = engine
-            bpy.ops.render.render()
+            bpy.ops.render.render(write_still=True)
             drawn.append("{:s} in {:.0f} ms".format(
                 engine.replace("BLENDER_", "").title(), 1000 * (time.perf_counter() - began)))
             if engine == "BLENDER_WORKBENCH":
@@ -3109,11 +3124,13 @@ def _warm_up():
                     engines.append("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in names
                                    else "BLENDER_EEVEE")
     finally:
+        # The format first: it decides which color modes and depths there are.
         for owner, name, value in keep:
             try:
                 setattr(owner, name, value)
             except Exception:
                 pass
+        shutil.rmtree(folder, ignore_errors=True)
     return ", ".join(drawn)
 
 

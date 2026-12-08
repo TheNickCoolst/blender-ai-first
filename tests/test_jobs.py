@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 from harness import blender_path, check, finish, start, stop  # noqa: E402
 from test_helpers import get, new_scene  # noqa: E402
 from test_qc import cli  # noqa: E402
+import client  # noqa: E402
 
 SCENE = '''
 add("plane", flat("Ground", "#808080"), "Ground", size=40)
@@ -123,6 +124,28 @@ def test_budget():
         os.environ["BLENDER_AI_FIRST_RENDER_BUDGET"] = "0"
 
 
+def test_old_jobs(directory):
+    """The job folders of Blenders that are gone go, once none of their jobs runs."""
+    import subprocess
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait()
+    folders = {"jobs-0123456789ab": ended.pid, "jobs-ba9876543210": os.getpid()}
+    for name, pid in folders.items():
+        os.makedirs(os.path.join(directory, name))
+        for entry, text in (("render-1.pid", str(pid)), ("render-1.blend", "x"),
+                            ("render-1.json", "{}")):
+            with open(os.path.join(directory, name, entry), "w") as fh:
+                fh.write(text)
+    live = [name for name in os.listdir(directory) if name.startswith("jobs-") and
+            name not in folders]
+    client.remove_old_jobs(directory)
+    left = sorted(name for name in os.listdir(directory) if name.startswith("jobs-"))
+    check("old job folders: gone when no job runs, kept while one does and for the Blender "
+          "that runs", left == sorted(live + ["jobs-ba9876543210"]), str(left))
+    import shutil
+    shutil.rmtree(os.path.join(directory, "jobs-ba9876543210"))
+
+
 def test_help():
     code, text = cli("help", "render")
     check("help render: --detach, jobs, wait",
@@ -142,6 +165,7 @@ def main():
         try:
             for test in (test_detach, test_cancel, test_timeout, test_budget, test_help):
                 test()
+            test_old_jobs(directory)
         finally:
             os.chdir(HERE)
             stop(process)
