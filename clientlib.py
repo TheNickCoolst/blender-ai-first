@@ -3073,6 +3073,9 @@ try:
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
         # The GPU is a preference of Blender, not saved in the file: chosen again here.
         kit["use_gpu"]()
+    # Cycles keeps what stays the same from frame to frame (aif_render): this copy of the
+    # scene ends with the job.
+    scene.render.use_persistent_data = True
     began = time.time()
     with kit["_png"](scene.render.image_settings):
         for frame in JOB["frames"]:

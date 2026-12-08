@@ -653,53 +653,105 @@ def _qc21_zfight(evaluated, names, eye):
     the floor: its bottom faces away from a camera above. Not a copy in the same place: the
     check duplicate tells that. [(name, name)]"""
     import numpy as np
-    planes, places = {}, {}
+    planes, places, boxes = {}, {}, {}
     for name in names:
         ob = evaluated[name]
         faces = _qc21_faces(ob) if ob.type == 'MESH' else None
         if faces is None:
             continue
         normals, offsets, low, high = faces
-        places[name] = (tuple(np.round(low.min(axis=0), 4)), tuple(np.round(high.max(axis=0), 4)))
-        seen = ((np.array(eye) - (low + high) / 2) * normals).sum(axis=1) > 0
-        keys = {}
-        for key, index in zip(map(tuple, np.round(normals, 3)), range(len(offsets))):
-            if seen[index]:
-                keys.setdefault(key, []).append(index)
-        planes[name] = [(key, offsets[ix], low[ix], high[ix]) for key, ix in
-                        ((key, np.array(ix)) for key, ix in keys.items())]
+        boxes[name] = (low.min(axis=0), high.max(axis=0))
+        places[name] = (tuple(np.round(boxes[name][0], 4)), tuple(np.round(boxes[name][1], 4)))
+        seen = np.flatnonzero(((np.array(eye) - (low + high) / 2) * normals).sum(axis=1) > 0)
+        if not len(seen):
+            planes[name] = {}
+            continue
+        # The faces by their normal rounded, all at once: a town has a million faces.
+        # + 0.0: -0.0 is 0.0, one key.
+        keys, which = np.unique(np.round(normals[seen], 3) + 0.0, axis=0, return_inverse=True)
+        which = which.ravel()
+        order = np.argsort(which, kind="stable")
+        groups = np.split(seen[order], np.cumsum(np.bincount(which, minlength=len(keys)))[:-1])
+        planes[name] = {tuple(key): _qc21_plane(offsets[ix], low[ix], high[ix])
+                        for key, ix in zip(keys.tolist(), groups)}
     found = []
     ordered = sorted(planes)
-    for i, first in enumerate(ordered):
-        for second in ordered[i + 1:]:
+    if len(ordered) < 2:
+        return found
+    # Two faces that overlap in a plane overlap along the two axes their normal is least
+    # along: objects whose boxes do not overlap along two axes have none. All pairs at once.
+    low = np.array([boxes[name][0] for name in ordered])
+    high = np.array([boxes[name][1] for name in ordered])
+    for i in range(len(ordered) - 1):
+        overlap = np.minimum(high[i], high[i + 1:]) - np.maximum(low[i], low[i + 1:]) > 0
+        first = ordered[i]
+        for j in np.flatnonzero(overlap.sum(axis=1) >= 2) + i + 1:
+            second = ordered[j]
             if places[first] != places[second] and _qc21_coplanar(planes[first],
                                                                     planes[second]):
                 found.append((first, second))
     return found
 
 
+def _qc21_plane(offsets, low, high):
+    """The faces of an object with one normal, sorted by their plane offsets (_qc21_coplanar):
+    (offsets, low, high, the box of them all as two tuples (low, high))."""
+    import numpy as np
+    order = np.argsort(offsets, kind="stable")
+    return (offsets[order], low[order], high[order],
+            (tuple(low.min(axis=0).tolist()), tuple(high.max(axis=0).tolist())))
+
+
+# Pairs of faces _qc21_coplanar compares at once, at most: a floor of a thousand faces on a
+# floor of a thousand would be a million.
+_COPLANAR_CHUNK = 200000
+
+
 def _qc21_coplanar(mine, theirs):
     """True when a face of one lies in a plane of a face of the other, facing the same way, and
-    the two overlap in that plane by more than a speck."""
+    the two overlap in that plane by more than a speck. `mine`, `theirs`: {normal: faces with
+    it (_qc21_plane)}; each face is compared with those of the other whose offsets are near."""
     import numpy as np
-    by_key = {}
-    for key, offsets, low, high in theirs:
-        by_key[key] = (offsets, low, high)
-    for key, offsets, low, high in mine:
-        other = by_key.get(key)
-        if other is None:
-            continue
-        axis = int(np.argmax(np.abs(key)))
+    for normal in mine.keys() & theirs.keys():
+        offsets, low, high, (low_all, high_all) = mine[normal]
+        their_offsets, their_low, their_high, (their_low_all, their_high_all) = theirs[normal]
+        axis = max(range(3), key=lambda i: abs(normal[i]))
         keep = [i for i in range(3) if i != axis]
-        for a in range(len(offsets)):
-            near = np.abs(other[0] - offsets[a]) < _ZFIGHT
-            if not near.any():
-                continue
-            lo = np.maximum(other[1][near][:, keep], low[a][keep])
-            hi = np.minimum(other[2][near][:, keep], high[a][keep])
-            area = np.clip(hi - lo, 0, None).prod(axis=1)
-            if (area > 1e-6).any():
-                return True
+        # Two faces overlap by no more than the boxes of all faces with this normal: walls in
+        # one plane side by side do not, and each has hundreds of faces. In plain Python: a
+        # ball has hundreds of normals of a face each.
+        u, v = keep
+        wide = min(high_all[u], their_high_all[u]) - max(low_all[u], their_low_all[u])
+        deep = min(high_all[v], their_high_all[v]) - max(low_all[v], their_low_all[v])
+        if wide <= 0 or deep <= 0 or wide * deep <= 1e-6:
+            continue
+        # The faces of the other within _ZFIGHT of each of mine: a run of the sorted offsets,
+        # a little wider here, the exact test below.
+        first = np.searchsorted(their_offsets, offsets - 2 * _ZFIGHT, side="left")
+        last = np.searchsorted(their_offsets, offsets + 2 * _ZFIGHT, side="right")
+        counts = last - first
+        mine_near = np.flatnonzero(counts)
+        if not len(mine_near):
+            continue
+        counts, first = counts[mine_near], first[mine_near]
+        ends = np.cumsum(counts)
+        begin = 0
+        while begin < len(mine_near):
+            stop = max(begin + 1, int(np.searchsorted(ends, (ends[begin - 1] if begin else 0) +
+                                                      _COPLANAR_CHUNK, side="right")))
+            part = slice(begin, stop)
+            a = np.repeat(mine_near[part], counts[part])
+            runs = np.repeat(first[part] - np.cumsum(counts[part]) + counts[part],
+                             counts[part])
+            b = runs + np.arange(len(a))
+            near = np.abs(their_offsets[b] - offsets[a]) < _ZFIGHT
+            if near.any():
+                a, b = a[near], b[near]
+                lo = np.maximum(their_low[b][:, keep], low[a][:, keep])
+                hi = np.minimum(their_high[b][:, keep], high[a][:, keep])
+                if (np.clip(hi - lo, 0, None).prod(axis=1) > 1e-6).any():
+                    return True
+            begin = stop
     return False
 
 
