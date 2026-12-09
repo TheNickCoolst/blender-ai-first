@@ -109,6 +109,14 @@ def test_gait():
     check("a fish swims to (2, 2), turned 45 degrees, its tail bending",
           isinstance(fish, list) and close(fish[0], [2, 2, 1]) and close([fish[1]], [45]) and
           fish[2] > 0.02, str(fish))
+    # Trotting, the thighs turn far: the skin there thinned to half (W volume-loss) for the
+    # dog, cat, cow, sheep and pig.
+    get('for i, kind in enumerate(("dog", "cat", "cow", "sheep", "pig")):\n'
+        '    gait(animal(kind, name="Trot " + kind, loc=(i * 4, 6, 0)), 3, frames=(1, 49))\n'
+        'camera((8, -14, 4), (8, 3, 0.6))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: trotting animals keep their legs round (no volume-loss)",
+          "volume-loss" not in text, text.strip().replace("\n", " | ")[:300])
     passed, text = failed('gait(bpy.data.objects["Cube"] if "Cube" in bpy.data.objects '
                           'else add("cube", None), 2)', "an animal()")
     check("not an animal: one line", passed, text)
