@@ -12,8 +12,10 @@ agent.
 - **Click an object**: which step of the agent made it and which changed it last, with the code.
 - **Click a step** in the list below: what it made or changed lights up.
 - **Timeline**: drag back to any earlier state of the scene (120 kept), *Back to live* returns.
-- **Picture**: the newest picture the agent made (`look`, `still`, `render`, in `out/`), click
-  to enlarge.
+- **Picture**: the newest picture or video the agent made (`look`, `still`, `render`, `video`,
+  in `out/`), click to enlarge; a video plays and can be scrubbed there.
+- **Renders in the background** (`render` hands long ones to `jobs`): how many frames are done
+  and about how long it takes yet, a bar each; green when done, red when it failed.
 - *agent working…* while a step runs; *Follow* frames the scene after each change, *Camera*
   looks through the scene camera, *Play* runs the animation, *Wire* shows the wireframe.
 
