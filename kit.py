@@ -505,7 +505,8 @@ Rain, snow, clouds: help outdoors.
       even with hair, particles); --every N: every Nth; --missing: those without a file;
       --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
       A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
-  jobs [--cancel ID]   background renders: frames done, time left; --cancel all
+  jobs [--cancel ID]   background renders: frames done, time left; --cancel all; a crashed one
+      starts again (twice at most) with the frames it had not written
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   film(transparent=None, motion_blur=None, time_limit=None, denoise=None)   picture settings,
       None leaves one as it is; time_limit: seconds a frame may take, Cycles (EEVEE 5.3+)
