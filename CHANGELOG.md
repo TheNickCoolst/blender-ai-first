@@ -18,6 +18,9 @@ come from its summary. Item numbers refer to the list of ideas.
 - `weather()`: rain (streaks along their way, aslant in the wind) or snow, the air full from the first frame; `clouds()`: a cloud layer that drifts and casts shadows, no volume.
 - Topic `nature`: `terrain_mat()` (ground colored by height and slope: grass, rock, snow, sand) and `landscape()` (meadow, forest, alpine, desert, island with a sea: terrain, material, trees and rocks in one call).
 - tests/test_outdoors.py.
+- Props, help topic `props`: `prop()` makes 23 small things of their usual sizes (mug, cup, glass, wine glass, bottle, plate, bowl, vase, book, a row of books, laptop, phone, monitor, tv, potted plant, candle, wall clock, picture frame, rug, crate, barrel, cardboard box, pillow), each one closed object with fitting materials (coffee in the mug, a lit screen); `on=` sets it on a table or shelf.
+- `interior()`: a furnished room in one call: living, bedroom, office, kitchen, dining; windows and a door, furniture and props placed, a ceiling light, the camera in a corner.
+- `room()` with doors or windows no longer leaves an empty material slot (check said `no-material`).
 
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).

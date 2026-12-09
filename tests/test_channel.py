@@ -184,17 +184,22 @@ while frame is not None and "_until_parked" not in frame.f_globals:
     frame = frame.f_back
 until_parked = frame.f_globals["_until_parked"]
 woken = threading.Event()
+started = []
 def probe(pause):
+    started.append(time.monotonic())
     time.sleep(pause)
     woken.wait()
 took = []
 for pause in (0.3, 0.0):
+    del started[:]
     thread = threading.Thread(target=probe, args=(pause,), name="ai_first_probe")
     thread.start()
     time.sleep(0.05)
     began = time.monotonic()
     until_parked()
     took.append(round(time.monotonic() - began, 2))
+    # How long the sleep still had to go: a slow runner (macOS CI) oversleeps the 0.05 s.
+    took.append(round(pause - (began - started[0]), 2))
     woken.set()
     thread.join()
     woken.clear()
@@ -206,9 +211,12 @@ def test_parked():
     blender = client.Blender()
     took = blender.run(PROBE)
     blender.close()
+    # took = [waited, sleep left] for the thread 0.3 s away, then for the one already there.
     check("before a step the channel waits for each of its threads to sleep where it runs no "
           "Python (one 0.25 s away from it: about that long; one there: at once)",
-          isinstance(took, list) and 0.15 <= took[0] <= 1.0 and took[1] < 0.1, str(took))
+          isinstance(took, list) and len(took) == 4
+          and max(took[1], 0.0) - 0.1 <= took[0] <= max(took[1], 0.0) + 0.75
+          and took[2] < 0.1, str(took))
 
 
 def test_quit(process, directory):

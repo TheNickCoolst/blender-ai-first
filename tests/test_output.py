@@ -153,8 +153,9 @@ def test_slow():
 
 def test_help():
     code, text = cli("help", "render")
-    check("help render: still, film, gpu, and the new options of render and video",
-          code == 0 and all(word in text for word in (
+    more = cli("help", "output")[1]
+    check("help render and output: still, film, gpu, and the new options of render and video",
+          code == 0 and all(word in text + more for word in (
               "\n  still FILE", "\n  film(", "\n  use_gpu(", "--estimate", "--fps N", "--audio FILE")),
           text[:200])
 

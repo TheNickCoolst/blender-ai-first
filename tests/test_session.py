@@ -32,6 +32,12 @@ def cli(*argv):
     return code, out.getvalue() + err.getvalue()
 
 
+def first_json(text):
+    """The state on the first line of what start printed. Its stderr may come after it: a line
+    on a Blender that crashed since the last start (Windows on ARM: one that did not load bpy)."""
+    return json.loads(text.splitlines()[0])
+
+
 def cli_process(*argv):
     """Run client.py as a process of its own, like an agent. A Blender it starts is then not a
     child of the tests, it has to outlive the client."""
@@ -112,7 +118,7 @@ def test_start(directory, blender):
     time_start = time.monotonic()
     code, text = cli_process("start", "--blender", blender)
     seconds = time.monotonic() - time_start
-    state = json.loads(text) if code == 0 else {}
+    state = first_json(text) if code == 0 else {}
     pid = state.get("pid", 0)
     check("start brings up a headless Blender that answers, its state in one line",
           code == 0 and one_line(text) and state.get("blender") and
@@ -240,7 +246,7 @@ def test_names(directory, blender):
     started = []
     for name in ("a", "b"):
         code, text = cli_process("--name", name, "start", "--blender", blender)
-        state = json.loads(text) if code == 0 else {}
+        state = first_json(text) if code == 0 else {}
         started.append(state.get("pid", 0))
         check("--name {:s} start: a Blender of that name, its state says it".format(name),
               code == 0 and state.get("name") == name, text.strip())
@@ -253,17 +259,22 @@ def test_names(directory, blender):
           (text_a.strip(), text_b.strip()) == ('"SceneA"', '"Scene"'), text_a + text_b)
     code, text = cli_process("--name", "a", "start", "--blender", blender)
     check("start of a name that runs: that one, no third Blender",
-          code == 0 and json.loads(text).get("pid") == started[0], text.strip())
+          code == 0 and first_json(text).get("pid") == started[0], text.strip())
     code, text = cli_process("--name", "c", "ping")
     check("a name no Blender has: no Blender, exit 2", code == 2 and
           text.strip() == client.NO_BLENDER, text.strip())
     code, text = cli_process("--name", "a b", "ping")
     check("a name with other characters: refused in one line", code == 2 and
           text.strip() == "A name of a Blender has only A-Z a-z 0-9 _ -", text.strip())
-    cli_process("--name", "a", "stop")
-    check("--name a stop ends a, b runs on", not client.pid_alive(started[0]) and
-          client.pid_alive(started[1]) and cli_process("--name", "b", "ping")[0] == 0,
-          str(started))
+    stopped = cli_process("--name", "a", "stop")
+    # Each part on its own in the line, with what stop said: red once on Ubuntu (bpy 5.3) and
+    # not seen again, so the next time says which part.
+    a_alive, b_alive = client.pid_alive(started[0]), client.pid_alive(started[1])
+    pinged = cli_process("--name", "b", "ping")
+    check("--name a stop ends a, b runs on", not a_alive and b_alive and pinged[0] == 0,
+          "{} stop: exit {} {!r}; a alive {}, b alive {}, ping b: exit {} {!r}".format(
+              started, stopped[0], stopped[1].strip(), a_alive, b_alive, pinged[0],
+              pinged[1].strip()[:200]))
     cli_process("--name", "b", "stop")
     check("and --name b stop ends b", not client.pid_alive(started[1]), str(started))
     return started
@@ -272,7 +283,7 @@ def test_names(directory, blender):
 def test_stuck(blender):
     """A Blender stuck in code that does not return: start says so, stop ends it anyway."""
     code, text = cli_process("start", "--blender", blender)
-    pid = json.loads(text)["pid"] if code == 0 else 0
+    pid = first_json(text)["pid"] if code == 0 else 0
     timeout = client.ANSWER_TIMEOUT
     client.ANSWER_TIMEOUT = 2.0
     stuck = subprocess.Popen([sys.executable, CLIENT, "run", "-c", "while True: pass"],

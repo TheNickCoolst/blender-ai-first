@@ -407,10 +407,12 @@ def test_latency(session):
     finally:
         blender.close()
     medians = {kind: statistics.median(values) for kind, values in times.items()}
-    # The Intel Mac runners (nightly) are about half as fast: 6.5 ms there.
+    # The Intel Mac runners (nightly) are slow and uneven: from 4 to 13 ms there from one run
+    # to the next, the same code. A wait of 0.1 s in between (what this guards against) would
+    # add 50 ms to the median, so 25 ms there still finds it.
     slow = sys.platform == "darwin" and platform.machine() == "x86_64"
     check("a round trip takes a few ms at most, no polling in between",
-          max(medians.values()) < (10.0 if slow else 5.0),
+          max(medians.values()) < (25.0 if slow else 5.0),
           "median ping {ping:.3f} ms, exec {exec:.3f} ms".format(**medians))
 
 
@@ -546,6 +548,9 @@ def test_timer_thread(blender, base, started):
     process, session = launch(headless_command(blender), directory,
                               BLENDER_AI_FIRST_TIMER="thread")
     started.append(process)
+    # Blender answers first: the time is the step's, not that of a fresh Blender still busy
+    # starting (macOS CI: 6.6 and 7.6 s for the 3 s step).
+    raw(session, code="x = 0")
     began = time.monotonic()
     answer = raw(session, code="while True:\n    pass", timeout=3)[0]
     took = time.monotonic() - began

@@ -1048,7 +1048,7 @@ def _qc30_glares(tree, seen=None):
         return False
     seen.add(tree.name)
     for node in tree.nodes:
-        if node.bl_idname == "CompositorNodeGlare" or (
+        if (node.bl_idname == "CompositorNodeGlare" and not node.label.startswith("Flare")) or (
                 node.type == 'GROUP' and node.node_tree is not None and (
                     node.node_tree.name.startswith("Bloom") or
                     _qc30_glares(node.node_tree, seen))):
@@ -1877,6 +1877,34 @@ def _qc36_kin(pair):
         one.get("aif_piece_of") == two.get("aif_piece_of")
 
 
+def _qc39_looks(scene):
+    """E backdrop-missing: the photo of backdrop() is gone. W catcher-engine: an object catches
+    shadows outside Cycles, it renders as it is. W defocus-twice: post(defocus=) on a camera
+    with its own depth of field, blurred twice."""
+    found = []
+    photo = scene.get("aif_backdrop")
+    path = str(photo.get("path", "")) if photo else ""
+    if photo and not os.path.isfile(path):
+        found.append(["E", "backdrop-missing", "the photo behind the picture is gone: {:s}; "
+                      "backdrop(PATH) again, or backdrop() for none".format(path)])
+    catchers = sorted(ob.name for ob in scene.objects if ob.is_shadow_catcher and
+                      ob.type in ('MESH', 'CURVE', 'SURFACE', 'META', 'FONT') and
+                      not ob.hide_render)
+    if catchers and scene.render.engine != 'CYCLES':
+        found.append(["W", "catcher-engine", "{:s} catch shadows in Cycles only; in {:s} they "
+                      "render as they are: render_setup(engine=\"CYCLES\")".format(
+                          _names(catchers), scene.render.engine.replace("BLENDER_", "")
+                          .replace("_NEXT", ""))])
+    post = scene.get("aif_post")
+    cam = scene.camera
+    if post and post.get("defocus") and cam is not None and cam.type == 'CAMERA' and \
+            cam.data.dof.use_dof:
+        found.append(["W", "defocus-twice", "post(defocus=) blurs what the depth of field of "
+                      "{:s} blurred already: {:s}.data.dof.use_dof = False, or "
+                      "post(defocus=0)".format(cam.name, cam.name)])
+    return found
+
+
 def qc_scene():
     scene = bpy.context.scene
     found = []
@@ -2018,6 +2046,12 @@ def qc_scene():
         found.append(["W", "duplicate", "a copy on top of the original, a step ran twice? " +
                       _names(twins)])
 
+    red = aif_node_problems([ob for ob in objects if ob.name in seen])  # noqa: F821, kit.py
+    if red:
+        found.append(["E", "node-error", "nodes Blender marks red or that do nothing: " +
+                      "; ".join("{:s}: {:s}".format(owner, problem) for owner, problem in
+                                red[:4]) + "; nodes_text(NAME) shows the tree"])
+
     bare = [ob.name for ob in objects if ob.name in seen and
             (not ob.material_slots or any(slot.material is None for slot in ob.material_slots))]
     if bare:
@@ -2128,6 +2162,7 @@ def qc_scene():
                       "{:s}; bake() sets the range".format(scene.frame_end, ", ".join(
                           "{:s} at {:d}".format(owner, end) for owner, end in short[:4]))])
     found += _qc36_sims(scene)
+    found += _qc39_looks(scene)
 
     cycles = getattr(scene, "cycles", None)
     if (scene.render.engine == 'CYCLES' and cycles is not None and cycles.samples > 1000 and
@@ -2135,9 +2170,10 @@ def qc_scene():
         found.append(["W", "slow-render", "Cycles at {:d} samples without a time limit: minutes "
                       "a frame; render_setup(samples=128) or film(time_limit=S), "
                       "render --estimate".format(cycles.samples)])
-    if scene.render.film_transparent:
-        found.append(["W", "transparent", "the film is transparent: PNG frames keep it, an H.264 "
-                      "video shows black behind; film(transparent=False) for a video"])
+    if scene.render.film_transparent and not scene.get("aif_backdrop"):
+        found.append(["W", "transparent", "the film is transparent: PNG frames and a .webm "
+                      "video keep it, an .mp4 shows black behind; film(transparent=False) for "
+                      "an .mp4"])
 
     if bpy.data.filepath:
         home = os.path.dirname(bpy.path.abspath("//"))
@@ -2437,10 +2473,168 @@ def _video_frame(video, frame, size, fps):
         bpy.data.scenes.remove(scene)
 
 
+# Wave 37: check --video of a film with titles over it, and of a GIF.
+def _qc37_covered(scene):
+    """The frames of the video (1: its first) a title of the scene stands over."""
+    shift = 1 - scene.frame_start
+    covered = set()
+    for item in _title_list(scene):  # noqa: F821, kit.py
+        if item["kind"] == "watermark":
+            # Small, in a corner: the picture is still the frame.
+            continue
+        first = item["start"] + shift
+        covered.update(range(first, first + item["frames"]))
+    return covered
+
+
+def _gif_codes(data, minimum, count):
+    """count palette indices of GIF image data (LZW, codes of minimum + 1 bits and up)."""
+    import numpy as np
+    clear, end = 1 << minimum, (1 << minimum) + 1
+    size, mask = minimum + 1, (1 << (minimum + 1)) - 1
+    table = [bytes([i]) for i in range(clear)] + [b"", b""]
+    out = bytearray()
+    buffer = bits = at = 0
+    previous = None
+    while len(out) < count:
+        while bits < size:
+            if at >= len(data):
+                raise ValueError("the image data ends early")
+            buffer |= data[at] << bits
+            bits += 8
+            at += 1
+        code = buffer & mask
+        buffer >>= size
+        bits -= size
+        if code == clear:
+            del table[end + 1:]
+            size, mask = minimum + 1, (1 << (minimum + 1)) - 1
+            previous = None
+            continue
+        if code == end:
+            break
+        if code < len(table):
+            entry = table[code]
+            if previous is not None:
+                table.append(previous + entry[:1])
+        elif previous is not None and code == len(table):
+            entry = previous + previous[:1]
+            table.append(entry)
+        else:
+            raise ValueError("a code that is not in the table")
+        out += entry
+        previous = entry
+        if len(table) == 1 << size and size < 12:
+            size += 1
+            mask = (1 << size) - 1
+    return np.frombuffer(bytes(out[:count]).ljust(count, b"\0"), dtype=np.uint8)
+
+
+def _gif_read(path, wanted=()):
+    """(width, height, delays in 1/100 s, {index: (height, width, 3) uint8}) of a GIF; the
+    frames of wanted (0: the first) decoded when they fill the whole picture."""
+    import numpy as np
+    import struct
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:6] not in (b"GIF87a", b"GIF89a"):
+        raise ValueError("not a GIF")
+    width, height, flags = struct.unpack("<HHB", data[6:11])
+    at, table = 13, None
+    if flags & 0x80:
+        size = 3 * (2 << (flags & 7))
+        table = np.frombuffer(data[at:at + size], dtype=np.uint8).reshape(-1, 3)
+        at += size
+    delays, frames, delay = [], {}, 0
+    while at < len(data) and data[at] != 0x3B:
+        kind = data[at]
+        if kind == 0x21:
+            if data[at + 1] == 0xF9:
+                delay = struct.unpack("<H", data[at + 4:at + 6])[0]
+            at += 2
+            while data[at]:
+                at += data[at] + 1
+            at += 1
+        elif kind == 0x2C:
+            left, top, wide, tall, local = struct.unpack("<HHHHB", data[at + 1:at + 10])
+            at += 10
+            colors = table
+            if local & 0x80:
+                size = 3 * (2 << (local & 7))
+                colors = np.frombuffer(data[at:at + size], dtype=np.uint8).reshape(-1, 3)
+                at += size
+            minimum = data[at]
+            at += 1
+            chunks = []
+            while data[at]:
+                chunks.append(data[at + 1:at + 1 + data[at]])
+                at += data[at] + 1
+            at += 1
+            if len(delays) in wanted and (left, top, wide, tall) == (0, 0, width, height) and \
+                    not local & 0x40 and colors is not None:
+                codes = _gif_codes(b"".join(chunks), minimum, wide * tall)
+                frames[len(delays)] = colors[np.minimum(codes, len(colors) - 1)].reshape(
+                    tall, wide, 3)
+            delays.append(delay)
+        else:
+            raise ValueError("a block of kind {:d} where none can be".format(kind))
+    return width, height, delays, frames
+
+
+def _qc37_gif(video, directory, expect=None):
+    """check --video FILE.gif: its frames, its pace, its shape and its picture."""
+    import numpy as np
+    scene = bpy.context.scene
+    files, extra = _scene_frames(directory, expect)
+    numbers = sorted(files)
+    try:
+        width, height, delays, _none = _gif_read(video)
+    except (ValueError, IndexError):
+        return [["E", "video-unreadable", "the GIF file can not be read"]]
+    found = []
+    if len(delays) != len(numbers):
+        found.append(["E", "video-frames", "the video has {:d} frames, there are {:d} frame "
+                      "files{:s}".format(len(delays), len(numbers), " in the range" if extra
+                                         else "")])
+    fps = scene.render.fps / scene.render.fps_base
+    wait = max(2, round(100.0 / fps))
+    if delays and sorted(delays)[len(delays) // 2] != wait:
+        found.append(["E", "video-rate", "the GIF shows a frame each {:d}/100 s, the scene at "
+                      "{:g} frames per second each {:d}/100 s".format(
+                          sorted(delays)[len(delays) // 2], fps, wait)])
+    if not numbers or found:
+        return found
+    first = aif_pixels(os.path.join(directory, files[numbers[0]]))  # noqa: F821, kit.py
+    # A GIF may be smaller than the frames (video makes it at most 640 wide), not of another shape.
+    if width > first.shape[1] or abs(height - first.shape[0] * width / first.shape[1]) > 1:
+        return [["E", "video-size", "the GIF is {:d}x{:d}, the frames are {:d}x{:d}: not the "
+                 "same shape".format(width, height, first.shape[1], first.shape[0])]]
+    covered = _qc37_covered(scene)
+    free = [i for i in range(len(delays)) if i + 1 not in covered]
+    picks = sorted({free[0], free[len(free) // 2], free[-1]}) if free else []
+    _w, _h, _d, frames = _gif_read(video, set(picks))
+    differ = []
+    for index in picks:
+        if index not in frames:
+            continue
+        source = _small(_shrink(aif_pixels(  # noqa: F821, kit.py
+            os.path.join(directory, files[numbers[index]])), width))
+        decoded = _small(frames[index].astype(np.float32) / 255.0)
+        tall = min(source.shape[0], decoded.shape[0])
+        if float(np.abs(source[:tall] - decoded[:tall]).mean()) > 0.05:
+            differ.append(index + 1)
+    if differ:
+        found.append(["E", "video-content", "the video shows another picture than the frame "
+                      "files at video frames: " + _ranges(differ)])
+    return found
+
+
 def qc_video(video, directory, expect=None):
     import numpy as np
     if not os.path.isfile(video) or os.path.getsize(video) == 0:
         return [["E", "video-missing", "no video file at " + video]]
+    if video.lower().endswith(".gif"):
+        return _qc37_gif(video, directory, expect)
     try:
         clip = bpy.data.movieclips.load(video)
     except RuntimeError:
@@ -2472,9 +2666,11 @@ def qc_video(video, directory, expect=None):
     if found:
         return found
 
-    # The same picture in the file as in the frames? Checked at the start, middle and end.
+    # The same picture in the file as in the frames? Checked at the start, middle and end of
+    # what no title stands over.
     differ = []
-    for index in sorted({0, frames // 2, frames - 1}):
+    free = [i for i in range(frames) if i + 1 not in _qc37_covered(scene)]
+    for index in sorted({free[0], free[len(free) // 2], free[-1]} if free else ()):
         source = _small(aif_pixels(os.path.join(directory, files[numbers[index]])))  # noqa: F821
         decoded = _small(_video_frame(video, index + 1, size, fps))
         if float(np.abs(source - decoded).mean()) > 0.05:
@@ -2485,10 +2681,53 @@ def qc_video(video, directory, expect=None):
     return found
 
 
-def qc_run(directory=None, video=None, expect=None):
+# check DIR --loop: the film is to play again and again. The step from the last frame to the first
+# is looked at like a step from one frame to the next: this many times the usual one is a jump.
+_LOOP_JUMP = 3.0
+# At most this many steps between frames are measured, spread over the film.
+_LOOP_STEPS = 48
+
+
+def _qc38_loop(directory, expect=None):
+    """W loop-jump: the last frame does not lead into the first as frames lead into the next.
+    W loop-double: the last frame is the first again, shown twice in a loop."""
+    import numpy as np
+    files, _extra = _scene_frames(directory, expect)
+    numbers = sorted(files)
+    if len(numbers) < 3:
+        return []
+    cache = {}
+
+    def picture(number):
+        if number not in cache:
+            cache[number] = _small(aif_pixels(  # noqa: F821, kit.py
+                os.path.join(directory, files[number])), 80)
+        return cache[number]
+    pairs = list(zip(numbers, numbers[1:]))
+    if len(pairs) > _LOOP_STEPS:
+        pairs = [pairs[round(i * (len(pairs) - 1) / (_LOOP_STEPS - 1))]
+                 for i in range(_LOOP_STEPS)]
+    steps = sorted(float(np.abs(picture(a) - picture(b)).mean()) for a, b in pairs)
+    usual = steps[len(steps) // 2]
+    wrap = float(np.abs(picture(numbers[-1]) - picture(numbers[0])).mean())
+    if wrap < 1e-3 and usual > 2e-3:
+        return [["W", "loop-double", "frame {:d} is frame {:d} again: in a loop it shows twice, "
+                 "a stutter; the film ends one frame sooner (frame_end = {:d})".format(
+                     numbers[-1], numbers[0], numbers[-1] - 1)]]
+    if wrap > _LOOP_JUMP * usual + 0.01:
+        return [["W", "loop-jump", "from frame {:d} back to {:d} the picture changes {:.0f} times "
+                 "as much as from a frame to the next: the loop jumps; the last keys as the "
+                 "first, at frame_end + 1 (loop(ob), turntable())".format(
+                     numbers[-1], numbers[0], wrap / max(usual, 1e-4))]]
+    return []
+
+
+def qc_run(directory=None, video=None, expect=None, loop=False):
     found = qc_scene()
     if directory:
         found += qc_frames(directory, expect)
+        if loop:
+            found += _qc38_loop(directory, expect)
         if video:
             found += qc_video(video, directory, expect)
     # The scene's criteria last: "no E" and "no W" go by what was found before them.
