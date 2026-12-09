@@ -328,7 +328,7 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   world(color, strength=1)   background color, it lights the scene too
   lights(style="studio", target=None, strength=1.0, ratio=None)   lights aimed at target
       (None: the subjects), as bright on a coin as on a house; style studio product outdoor
-      night; ratio: key to fill, 2 soft, 8 low key
+      night (these two: a sky if the world is still grey); ratio: key to fill
   light_link(light, objects, mode="only", shadows=False)   the light lights only these
       objects (mode "exclude": all but them); shadows: theirs only; objects None: all again
   hdri(name="studio", strength=1.0, rot=0, sun=None)   world lit by an HDRI Blender ships:
@@ -6456,12 +6456,34 @@ def aim(ob, target):
     return ob
 
 
+# The world of a style while it is Blender's grey: a light blue sky by day, a dark blue night.
+_RIG_SKY = {"outdoor": ("#9fb4c8", 0.6), "night": _NIGHT_SKY}
+
+
+def _world_grey(scene):
+    """True while the world is as Blender makes it: none, or a grey Background of strength 1
+    and nothing else. One the agent set (world(), sky(), a color, a node) is not touched."""
+    if scene.world is None:
+        return True
+    if not scene.world.node_tree:
+        return True
+    tree = scene.world.node_tree
+    if sorted(n.type for n in tree.nodes) != ["BACKGROUND", "OUTPUT_WORLD"]:
+        return False
+    background = next(n for n in tree.nodes if n.type == 'BACKGROUND')
+    color, strength = background.inputs["Color"], background.inputs["Strength"]
+    return (not color.is_linked and not strength.is_linked and
+            all(abs(c - 0.0509) < 0.002 for c in color.default_value[:3]) and
+            abs(strength.default_value - 1.0) < 1e-6)
+
+
 def lights(style="studio", target=None, strength=1.0, ratio=None):
     """Lights for the subject: placed around it by its size, aimed at it, as bright on it
     whatever its size. style studio (key, fill, rim), product (soft, from above), outdoor (a
     sun and the blue of the sky) or night. ratio: the key that many times as bright as the
     fill (2 soft, 4 dramatic, 8 low key); None: the style's own. Lights of the names of the
-    style are replaced. Returns them."""
+    style are replaced. outdoor and night set their sky too while the world is Blender's grey
+    (a light blue, a dark blue night). Returns them."""
     if style not in _RIG:
         raise ValueError("no style {!r}, use: {:s}".format(style, " ".join(_RIG)))
     if ratio is not None:
@@ -6475,6 +6497,9 @@ def lights(style="studio", target=None, strength=1.0, ratio=None):
                                  if any("Fill" in row[0] for row in rig))))
     center, radius = _cam_bounds(target)
     scene = bpy.context.scene
+    if style in _RIG_SKY and _world_grey(scene):
+        # Blender's grey around a night or outdoor scene reads as a grey wall: their sky.
+        world(*_RIG_SKY[style])
     # The side the camera looks from, so the key comes from the front, not from behind.
     view = (scene.camera.matrix_world.translation - center) if scene.camera else Vector((0, -1, 0))
     front = math.atan2(view.y, view.x)
