@@ -61,6 +61,7 @@ def test_live(agent, url):
     status, _headers, page = get(url, "")
     check("the page: three.js from this folder, no network", status == 200 and
           b"./vendor/three-live.min.js" in page and b"cdn." not in page, page[:200])
+    check("the page has the object list (Objects, key O)", b'id="outliner"' in page)
     status, headers, script = get(url, "vendor/three-live.min.js")
     check("three.js is served", status == 200 and script.startswith(b"/**") and
           "javascript" in headers["Content-Type"], str(headers))
