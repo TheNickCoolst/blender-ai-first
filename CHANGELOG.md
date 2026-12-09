@@ -5,6 +5,16 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- Found by making a five-minute film of five scenes with the tool (`tests/test_film.py`):
+  - `check` no longer takes the plane of `clouds()` for the ground (every camera was `camera-under`, every object `buried` "under Clouds") nor `fog()` and `smoke()` for closed objects (every lamp in fog was `light-inside`).
+  - `gait()`: the animal sets off from standing and stands again at the end. Its legs stayed where the last stride left them, bent in the air, for the rest of the film.
+  - `chase(ahead=True)`: the camera goes before what it follows and looks back at its face. While an animal stands, `chase()` is behind its back, not at its side.
+  - `shot()`: `side="front"` is before the subject's own front when it has one (a dog along +x, a figure turned round, a car), not always -Y of the world (a change for scenes that chose a side of the world for a turned subject: name the side of the subject now); `framing="close"` and `"extreme"` of a figure or animal are of its head, not of its belly with the head cut off.
+  - `outfit()`: shirt, pants, shoes and hair on a `figure()`, which was one skin color all over.
+  - `terrain(edge=0.3)`: the hills sink to the ground toward the border, so far mountains do not hang in the air as an open sheet.
+  - `music()`: a WAV to lay under a film, made in Blender: chords and a slow tune in a mood (calm sad hopeful happy tense night), with rain, wind, crickets or birds.
+  - `concat VIDEO ... FILE [--audio FILE] [--fade S]`: the videos of scenes that were each built, rendered and cut on their own, in one film.
+  - `doctor` names the GPU of Cycles on a Mac (Metal). It said "no GPU device": the kinds were read from an enum newer Blenders fill only when asked.
 - `prop()`: a kitchen: toaster, kettle, microwave, fridge, pot, pan, apple, bread, cake, pizza. Round street props (lamp_post, trash_can, planter, bollard) no longer claim a front.
 - `animal()`: birds: bird (a robin), duck, chicken, with beak, legs and toes, tail feathers, a hen's comb; `gait()` walks them with short steps.
 - `interior()`: the chairs of the kitchen and dining room faced away from the table, now they face it. Furniture, props, vehicles and buildings carry a `front` property (an own model: `ob["front"] = "-Y"`); `inspect` says where the front points and what is ahead; `check` warns `tipped` (tipped over, upside down), `faces-away` (a chair with its back to its table) and `faces-wall` (the front against a wall, room behind).

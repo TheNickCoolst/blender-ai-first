@@ -33,7 +33,7 @@ assign is yours (back: key = _aif["key"]).
       materials: unlit; lit, shadow color, needs light; lit
   light(kind, name, energy, loc=(0,0,0), target=None)   kind: SUN POINT SPOT AREA
   world(color, strength=1)   background
-  camera(loc, target, lens=35)   camera aimed at target; frame() fits all
+  camera(loc, target, lens=35)   aimed at target; frame() fits all
   key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   keys them
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE if GPU, else CYCLES
 ## session: the Blender, your code, files
@@ -212,8 +212,9 @@ The same seed the same town. Run again: replaced. Whole landscapes: help nature.
       a tree: "leafy" or "pine", standing on loc, exactly height tall; bark, leaves:
       materials
   terrain(size=20, height=2, seed=0, detail=64, roughness=0.5, mat=None, name="Terrain",
-      loc=(0,0,0))   hills: size x size meters, detail squares a side, z 0 to height;
-      roughness 0 smooth to 1 rugged; UVs
+      loc=(0,0,0), edge=0.0)   hills: size x size meters, detail squares a side, z 0 to
+      height; roughness 0 smooth to 1 rugged; edge 0.3: the outer 30 % sinks to 0, far
+      mountains that meet the ground; UVs
   rock(size=1, seed=0, detail=3, roughness=0.4, mat=None, name="Rock", loc=(0,0,0))   a
       stone size long, flat base resting on loc; detail 1 to 5
   from_heightmap(image, size=20, height=2, detail=128, mat=None, name="Heightmap",
@@ -379,8 +380,8 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   exposure(target=0.45, width=48, every=None)   view exposure so the picture's mean is about
       target (test renders); every=N: keyed every N frames as the light changes; the stops
   chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
-      look=1.0)   the camera follows target from behind, turning with its way lag seconds
-      late, looking at it; keyed frame by frame
+      look=1.0, ahead=False)   the camera follows target from behind (ahead: before it,
+      looking back), turning lag s late; keyed per frame
   relief(picture=None, wide=64)   how the picture reads in depth: near, middle, far, sky
 Moves add up on the camera's motion (chase() keys its own); an aimed one stays aimed.
 ## animation: keyframes
@@ -459,6 +460,9 @@ Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of the
       foot to foot; looped; arms and head stay free
   gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
       from frame on, back to how it stood; returns the frame it ends at
+  outfit(fig, shirt="#3b6ea5", pants="#2f3640", shoes="#2a2a2a", hair="#3b2a1e")   clothes
+      on a figure(): trunk and arms, hips and legs, feet in these colors, hair a cap on the
+      head; None: bare; without it one skin color all over
   crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
       variants=3, spacing=0.9, facing=None, on=None)   people of figure() spread over the
       area, motion idle walk stand, each its own rhythm; on: a ground they stand and walk on
@@ -518,6 +522,11 @@ Rain, snow, clouds: help outdoors.
   video DIR FILE [--fps N] [--quality Q] [--audio FILE] [--prores]   the rendered frames as a
       video with titles: .mp4 .mov .mkv .webm (alpha kept) .gif; Q lossless high medium low;
       --prores: .mov ProRes 422 HQ, 4444 with alpha (Blender 4.5 on)
+  concat VIDEO ... FILE [--audio FILE] [--fade S] [--quality Q]   videos one after the other
+      in one film; --audio: under all; --fade: through black
+  music(path, parts="calm", seconds=None, seed=0, volume=0.8)   a .wav for --audio, made
+      here; parts "mood", "mood+ambience" or (that, seconds), one or a list: calm sad
+      hopeful happy tense night; rain wind crickets birds
   still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
       .webp .tif; --transparent: no background (png exr webp tif); passes(): multilayer EXR
   sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames (DIR: or a
@@ -643,8 +652,9 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   shot(name, start, end, subject=None, framing="medium", side="front", move="static",
       focus=None, transition="cut", lens=50, color=None)   a camera "Shot <name>" cut to at
       start, color: shot_color() from there:
-      framing wide full medium close extreme (or a share); side front back left right
-      three-quarter high low above; move static push pull orbit crane handheld follow
+      framing wide full medium close extreme (or a share; close: the head of a figure);
+      side front back left right three-quarter high low above, of the subject's own front;
+      move static push pull orbit crane handheld follow
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
       from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
@@ -3754,16 +3764,22 @@ def _noise_at(point, offset, octaves, roughness):
 
 
 def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, name="Terrain",
-            loc=(0, 0, 0)):
+            loc=(0, 0, 0), edge=0.0):
     """Rolling ground: a grid size by size meters of detail by detail squares, centered on loc,
     raised by fractal noise from 0 to height. seed: another landscape; roughness 0 to 1: smooth
-    hills to rugged ones. UVs, smooth shading. mat None: a plain grass. Returns it."""
+    hills to rugged ones. edge 0 to 1: that share of the way from the border to the middle the
+    hills sink to 0, so a range of mountains set down far off meets the ground all round (0:
+    its border is as high as the noise there, an open sheet seen from the side). UVs, smooth
+    shading. mat None: a plain grass. Returns it."""
     if not isinstance(detail, int) or not 1 <= detail <= 512:
         raise ValueError("terrain: detail is 1 to 512 squares a side, not {!r}".format(detail))
     if not 0 <= roughness <= 1:
         raise ValueError("terrain: roughness is 0 to 1, not {!r}".format(roughness))
     if size <= 0 or height < 0:
         raise ValueError("terrain: size over 0, height 0 or more")
+    if isinstance(edge, bool) or not isinstance(edge, (int, float)) or not 0 <= edge <= 1:
+        raise ValueError("terrain: edge is 0 to 1, the share that sinks to the ground, not "
+                         "{!r}".format(edge))
     rng = random.Random(seed)
     offset = Vector([rng.uniform(-500.0, 500.0) for _axis in range(3)])
     count = detail + 1
@@ -3774,7 +3790,15 @@ def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, n
               for x, y in points]
     low, high = min(values), max(values)
     span = (high - low) or 1.0
-    verts = [(x, y, height * (value - low) / span) for (x, y), value in zip(points, values)]
+    def sunk(x, y):
+        # 0 at the border, 1 from edge of the way in: a smooth step.
+        if not edge:
+            return 1.0
+        t = min(1.0, (1.0 - 2.0 * max(abs(x), abs(y)) / size) / edge)
+        return t * t * (3.0 - 2.0 * t)
+
+    verts = [(x, y, height * (value - low) / span * sunk(x, y))
+             for (x, y), value in zip(points, values)]
     faces = [(j * count + i, j * count + i + 1, (j + 1) * count + i + 1, (j + 1) * count + i)
              for j in range(detail) for i in range(detail)]
     data = bpy.data.meshes.new(name)
@@ -7996,6 +8020,188 @@ def beats(file, fps=None):
     return round(bpm, 1), [scene.frame_start + round(t * fps) for t in times]
 
 
+# music(): a mood is (its chords, the notes its tune walks over, seconds from note to note,
+# the share of rests, how bright the tone is 0 to 1).
+_MUSIC_MOODS = {
+    "calm": (("C3 G3 C4 E4", "A2 E3 A3 C4", "F2 C3 F3 A3", "G2 D3 G3 B3"),
+             "C4 D4 E4 G4 A4 C5 D5 E5", 2.0, 0.35, 0.4),
+    "sad": (("A2 E3 A3 C4", "F2 C3 F3 A3", "D2 A2 D3 F3", "E2 B2 E3 G3"),
+            "A3 C4 D4 E4 G4 A4 C5", 2.2, 0.4, 0.3),
+    "hopeful": (("F2 C3 F3 A3", "C3 G3 C4 E4", "D3 A3 D4 F4", "Bb2 F3 Bb3 D4"),
+                "F4 G4 A4 C5 D5 F5", 1.8, 0.3, 0.6),
+    "happy": (("C3 G3 C4 E4", "F2 C3 F3 A3", "G2 D3 G3 B3", "C3 G3 C4 E4"),
+              "C4 D4 E4 G4 A4 C5 D5 E5 G5", 1.2, 0.2, 0.7),
+    "tense": (("E2 B2 E3 G3", "C2 G2 C3 E3", "A2 E3 A3 C4", "B2 F#3 B3 D4"),
+              "E3 G3 A3 B3 D4 E4", 2.6, 0.5, 0.25),
+    "night": (("D2 A2 D3 F3", "Bb1 F2 Bb2 D3", "G2 D3 G3 Bb3", "A2 E3 A3 C#4"),
+              "D4 F4 G4 A4 C5 D5", 2.4, 0.55, 0.2)}
+_MUSIC_AMBIENCE = ("rain", "wind", "crickets", "birds")
+_MUSIC_RATE = 44100
+
+
+def _music_hz(note):
+    """The pitch of a note name: A4 440, C#4, Bb2."""
+    step = {"C": -9, "D": -7, "E": -5, "F": -4, "G": -2, "A": 0, "B": 2}[note[0]]
+    rest = note[1:]
+    if rest[0] in "#b":
+        step += 1 if rest[0] == "#" else -1
+        rest = rest[1:]
+    return 440.0 * 2.0 ** ((step + 12 * (int(rest) - 4)) / 12.0)
+
+
+def _music_noise(count, low, high, rng):
+    """count samples of noise between the pitches low and high, its peak at 1."""
+    import numpy as np
+    spectrum = np.fft.rfft(rng.standard_normal(count))
+    pitch = np.fft.rfftfreq(count, 1.0 / _MUSIC_RATE)
+    spectrum *= 1.0 / (1.0 + (low / np.maximum(pitch, 1e-6)) ** 4) / (1.0 + (pitch / high) ** 4)
+    noise = np.fft.irfft(spectrum, count)
+    return noise / (np.abs(noise).max() + 1e-9)
+
+
+def _music_part(mood, ambience, seconds, rng):
+    """One part of music(): seconds of mood (None: silence) with ambience (None: none) as
+    samples."""
+    import numpy as np
+    rate = _MUSIC_RATE
+    count = int(round(seconds * rate))
+    track = np.zeros(count)
+
+    def put(sound, at, gain):
+        first = int(at * rate)
+        last = min(count, first + len(sound))
+        if last > first:
+            track[first:last] += gain * sound[:last - first]
+
+    if mood is not None:
+        chords, scale, gap, rests, bright = _MUSIC_MOODS[mood]
+        # Chords of six seconds, each swelling in under the one before.
+        step, swell = 6.0, int(1.8 * rate)
+        for k in range(int(math.ceil(seconds / step))):
+            notes = chords[k % len(chords)].split()
+            time = np.arange(int((step + 3.0) * rate)) / rate
+            chord = np.zeros(len(time))
+            for note in notes:
+                pitch = _music_hz(note)
+                for off, loud in ((-0.35, 0.5), (0.0, 1.0), (0.4, 0.5)):
+                    phase = rng.uniform(0.0, 2.0 * math.pi)
+                    turn = 2.0 * np.pi * (pitch + off) * time + phase
+                    chord += loud * (np.sin(turn) + 0.18 * np.sin(2.0 * turn))
+            chord *= 0.85 + 0.15 * np.sin(2.0 * np.pi * 0.13 * time)
+            chord[:swell] *= np.linspace(0.0, 1.0, swell) ** 2
+            chord[-swell:] *= np.linspace(1.0, 0.0, swell) ** 2
+            put(chord / (len(notes) * 2.4), max(0.0, k * step - 1.5), 0.5)
+        # The tune: plucked notes that walk up and down the scale, with rests and an echo.
+        scale = scale.split()
+        at, degree = min(2.0, seconds / 4.0), len(scale) // 2
+        while at < seconds - 1.0:
+            if rng.random() >= rests:
+                degree = max(0, min(len(scale) - 1, degree + int(rng.choice((-2, -1, -1, 1, 1,
+                                                                             2)))))
+                pitch = _music_hz(scale[degree])
+                time = np.arange(int(2.6 * rate)) / rate
+                note = np.sin(2.0 * np.pi * pitch * time) * np.exp(-2.2 * time)
+                note += bright * 0.4 * np.sin(4.0 * np.pi * pitch * time) * np.exp(-4.0 * time)
+                note += bright * 0.15 * np.sin(6.0 * np.pi * pitch * time) * np.exp(-6.0 * time)
+                note[:int(0.008 * rate)] *= np.linspace(0.0, 1.0, int(0.008 * rate))
+                for late, gain in ((0.0, 0.22), (0.42, 0.08), (0.84, 0.03)):
+                    put(note, at + late, gain)
+            at += gap
+    if ambience == "rain":
+        track += 0.085 * _music_noise(count, 1800.0, 9000.0, rng) * (
+            0.75 + 0.25 * _music_noise(count, 0.05, 2.0, rng))
+    elif ambience == "wind":
+        track += 0.12 * _music_noise(count, 250.0, 1500.0, rng) * (
+            0.35 + 0.65 * np.abs(_music_noise(count, 0.02, 0.35, rng)))
+    elif ambience == "crickets":
+        time = np.arange(count) / rate
+        track += 0.012 * np.sin(2.0 * np.pi * 4300.0 * time) * (
+            np.sin(2.0 * np.pi * 31.0 * time) > 0.2) * (np.sin(2.0 * np.pi * 0.9 * time) > 0.1)
+    elif ambience == "birds":
+        for _bird in range(max(1, int(seconds))):
+            length = rng.uniform(0.07, 0.16)
+            time = np.arange(int(length * rate)) / rate
+            chirp = np.sin(2.0 * np.pi * (rng.uniform(2600.0, 4200.0) * time + rng.uniform(
+                -6000.0, 9000.0) * time * time)) * np.sin(np.pi * time / length) ** 2
+            put(chirp, rng.uniform(0.0, max(0.1, seconds - 0.5)), 0.03 * rng.uniform(0.3, 1.0))
+    return track
+
+
+def music(path, parts="calm", seconds=None, seed=0, volume=0.8):
+    """A sound file to lay under a film (video DIR FILE --audio, concat --audio), made here:
+    soft chords and a slow plucked tune in a mood, with the sound of a place if asked. parts:
+    one mood or several one after the other, each "mood", "mood+ambience", "+ambience" (no
+    music) or (one of these, seconds); moods calm sad hopeful happy tense night, ambience rain
+    wind crickets birds. seconds: of all of it, shared by the parts without a length of their
+    own; None: the length of the scene. seed: another tune. volume: its peak, 0 to 1. A WAV,
+    44.1 kHz stereo; the parts fade into each other, the end fades out. Returns the seconds."""
+    import numpy as np
+    import wave
+    if not str(path).lower().endswith(".wav"):
+        raise ValueError("music: a .wav file, not {!r}".format(path))
+    if not 0 < volume <= 1:
+        raise ValueError("music: volume is over 0 to 1, not {!r}".format(volume))
+    rows = []
+    for part in ([parts] if isinstance(parts, str) or (
+            isinstance(parts, tuple) and len(parts) == 2 and
+            isinstance(parts[1], (int, float))) else list(parts)):
+        text, length = (part, None) if isinstance(part, str) else (part[0], float(part[1]))
+        mood, _plus, ambience = str(text).partition("+")
+        mood, ambience = mood.strip() or None, ambience.strip() or None
+        if mood is not None and mood not in _MUSIC_MOODS:
+            raise ValueError("music: a mood is one of {:s}, not {!r}".format(
+                " ".join(_MUSIC_MOODS), mood))
+        if ambience is not None and ambience not in _MUSIC_AMBIENCE:
+            raise ValueError("music: an ambience is one of {:s}, not {!r}".format(
+                " ".join(_MUSIC_AMBIENCE), ambience))
+        if mood is None and ambience is None:
+            raise ValueError("music: a part is \"mood\", \"mood+ambience\" or \"+ambience\", "
+                             "not {!r}".format(text))
+        if length is not None and length <= 0:
+            raise ValueError("music: the seconds of a part are over 0, not {!r}".format(length))
+        rows.append([mood, ambience, length])
+    if not rows:
+        raise ValueError("music: no parts: parts=\"calm\" or [\"sad+rain\", (\"happy\", 20)]")
+    scene = bpy.context.scene
+    if seconds is None:
+        seconds = (scene.frame_end - scene.frame_start + 1) / (
+            scene.render.fps / scene.render.fps_base)
+    fixed = sum(row[2] for row in rows if row[2] is not None)
+    free = [row for row in rows if row[2] is None]
+    if free:
+        if seconds - fixed <= 0:
+            raise ValueError("music: the parts with a length take {:g} s of the {:g} s, none "
+                             "is left for the others: seconds= more".format(fixed, seconds))
+        for row in free:
+            row[2] = (seconds - fixed) / len(free)
+    total = sum(row[2] for row in rows)
+    if not 0.5 <= total <= 3600:
+        raise ValueError("music: half a second to an hour, not {:g} s".format(total))
+    rng = np.random.default_rng(seed)
+    tracks = []
+    for mood, ambience, length in rows:
+        track = _music_part(mood, ambience, length, rng)
+        ramp = max(1, min(int(1.2 * _MUSIC_RATE), len(track) // 4))
+        track[:ramp] *= np.linspace(0.0, 1.0, ramp)
+        track[-ramp:] *= np.linspace(1.0, 0.0, ramp)
+        tracks.append(track)
+    sound = np.concatenate(tracks)
+    ramp = max(1, min(int(4.0 * _MUSIC_RATE), len(sound) // 3))
+    sound[-ramp:] *= np.linspace(1.0, 0.0, ramp) ** 1.5
+    sound *= volume / (np.abs(sound).max() + 1e-9)
+    # A little room: the right ear hears it 12 ms later.
+    late = int(0.012 * _MUSIC_RATE)
+    right = np.concatenate([np.zeros(late), sound[:-late]]) * 0.96
+    full = os.path.abspath(path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with wave.open(full, "wb") as file:
+        file.setnchannels(2)
+        file.setsampwidth(2)
+        file.setframerate(_MUSIC_RATE)
+        file.writeframes((np.stack([sound, right], axis=1) * 32767.0).astype("<i2").tobytes())
+    return round(len(sound) / _MUSIC_RATE, 2)
+
+
 def on_beat(ob, file, scale=1.15, frames=4):
     """ob pulses on every beat of the sound file: scale times its size (its first time) on the
     beat, back within frames. Put the sound in the video with video --audio FILE. Returns the
@@ -8167,8 +8373,8 @@ def figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0, 0, 0),
             first = a if a in _FIGURE_JOINTS else a + "." + side
             second = b if b in _FIGURE_JOINTS else b + "." + side
             edges.append((names.index(first), names.index(second)))
-    _remove([ob for ob in (bpy.data.objects.get(name), bpy.data.objects.get(name + " Rig"))
-             if ob is not None])
+    _remove([ob for ob in (bpy.data.objects.get(name), bpy.data.objects.get(name + " Rig"),
+                           bpy.data.objects.get(name + " Hair")) if ob is not None])
     skeleton = bpy.data.meshes.new(name + " Skeleton")
     skeleton.from_pydata([tuple(joints[n]) for n in names], edges, [])
     ob = bpy.data.objects.new(name, skeleton)
@@ -8321,6 +8527,94 @@ def _figure_face(body, arm, name, size, head):
     for ob in parts:
         ob["aif_rest"] = [tuple(ob.location), tuple(ob.rotation_euler), tuple(ob.scale)]
     return parts
+
+
+# outfit(): the bones of a figure() whose skin each piece of clothing covers.
+_OUTFIT = (("Shirt", ("spine", "chest", "upper_arm", "forearm")),
+           ("Pants", ("hips", "thigh", "shin")), ("Shoes", ("foot",)))
+
+
+def outfit(fig, shirt="#3b6ea5", pants="#2f3640", shoes="#2a2a2a", hair="#3b2a1e"):
+    """Clothes on a figure() (or a mesh rigged like it: auto_rig()): the skin its trunk and
+    arm bones move takes the color shirt, hips and legs pants, the feet shoes, each a
+    material "<name> Shirt", "<name> Pants", "<name> Shoes"; hair: a cap on the head, the
+    object "<name> Hair", riding on the bone head. Each a color or a material; None: bare
+    skin, no hair. Without it a figure is one skin color all over: a mannequin. Again:
+    recolored. fig: the figure, its armature or its name. Returns the mesh."""
+    import bmesh
+    fig = _object_of(fig, "figure")
+    if fig.type == 'ARMATURE':
+        arm = fig
+        body = next((ob for ob in fig.children if ob.type == 'MESH' and any(
+            mod.type == 'ARMATURE' and mod.object == fig for mod in ob.modifiers)), None)
+    else:
+        body, arm = fig, fig.find_armature()
+    if body is None or body.type != 'MESH' or arm is None:
+        raise ValueError("outfit: {:s} is no rigged figure: figure() makes one, auto_rig() "
+                         "rigs a mesh".format(fig.name))
+    name = body.name
+    mesh = body.data
+    if mesh.users > 1:
+        # A body of a crowd shares its mesh: this one gets its own.
+        mesh = body.data = mesh.copy()
+    wear = {}
+    for (label, bones), value in zip(_OUTFIT, (shirt, pants, shoes)):
+        title = "{:s} {:s}".format(name, label)
+        old = next((i for i, slot in enumerate(body.material_slots)
+                    if slot.material is not None and slot.material.name == title), None)
+        if value is None:
+            mat = None
+        elif isinstance(value, bpy.types.Material):
+            mat = value
+        else:
+            mat = pbr(title, value, roughness=0.8)
+        if mat is None:
+            index = 0
+        elif old is not None:
+            mesh.materials[old] = mat
+            index = old
+        else:
+            mesh.materials.append(mat)
+            index = len(mesh.materials) - 1
+        for bone in bones:
+            wear[bone] = index
+    groups = {group.index: group.name.split(".")[0] for group in body.vertex_groups}
+    # Each vertex by the bone that moves it most, each face by most of its corners.
+    most = [wear.get(groups.get(max(v.groups, key=lambda g: g.weight).group), 0)
+            if v.groups else 0 for v in mesh.vertices]
+    for polygon in mesh.polygons:
+        votes = [most[i] for i in polygon.vertices]
+        polygon.material_index = max(set(votes), key=votes.count)
+    mesh.update()
+    part = name + " Hair"
+    _remove([ob for ob in (bpy.data.objects.get(part),) if ob is not None])
+    bone = arm.data.bones.get("head")
+    if hair is not None and bone is not None:
+        length = bone.length
+        cap = bpy.data.meshes.new(part)
+        sphere = bmesh.new()
+        bmesh.ops.create_uvsphere(sphere, u_segments=16, v_segments=10, radius=0.62 * length)
+        sphere.to_mesh(cap)
+        sphere.free()
+        for polygon in cap.polygons:
+            polygon.use_smooth = True
+        cap.materials.append(hair if isinstance(hair, bpy.types.Material)
+                             else pbr(part, hair, roughness=0.9))
+        ob = bpy.data.objects.new(part, cap)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.parent = arm
+        ob.parent_type = 'BONE'
+        ob.parent_bone = "head"
+        # In the axes of the rig while the head rests, as the face is: over the crown, a
+        # little back (the figure faces -Y), flattened.
+        ob.matrix_parent_inverse = (bone.matrix_local @ Matrix.Translation(
+            (0.0, length, 0.0))).inverted()
+        ob.location = bone.head_local + (bone.tail_local - bone.head_local) * 0.78 + \
+            Vector((0.0, 0.15 * length, 0.0))
+        ob.scale = (1.0, 1.05, 0.8)
+        ob["aif_outfit"] = name
+    bpy.context.view_layer.update()
+    return body
 
 
 # expression(): per part (brow, eye, mouth) what it does: brows by (raise meters, inner end
@@ -9607,13 +9901,15 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
 
 
 def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
-          look=1.0):
-    """The camera follows target (a figure's armature, a car, anything that moves) from
-    behind: distance m back, height m up, side m to the right, looking at the point look m
-    above it, frame by frame over frames (start, end), the scene's. It turns with the way the
-    target goes, lag seconds behind (0: at once), so a corner is a smooth swing; while the
-    target stands, behind its back. Keys the camera's location and rotation in those frames;
-    a Track To of the camera is muted (it aims itself). Returns the camera."""
+          look=1.0, ahead=False):
+    """The camera follows target (a figure's armature, a car, an animal, anything that moves)
+    from behind: distance m back, height m up, side m to the right, looking at the point look
+    m above it, frame by frame over frames (start, end), the scene's. ahead: it goes before
+    the target instead, distance m in front, looking back at its face (a walk-and-talk). It
+    turns with the way the target goes, lag seconds behind (0: at once), so a corner is a
+    smooth swing; while the target stands, behind its back (ahead: before its face). Keys the
+    camera's location and rotation in those frames; a Track To of the camera is muted (it
+    aims itself). Returns the camera."""
     target = _object_of(target)
     cam = _move_cam(cam)
     if target == cam:
@@ -9625,13 +9921,16 @@ def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=
     start, end = _move_frames(frames)
     fps = scene.render.fps / scene.render.fps_base
     anchor = _people_anchor(target) if target.type == 'ARMATURE' else Vector()
+    # Where it faces while it stands: its front if it knows one (animal(), vehicle(), prop()),
+    # else -Y as figure() does.
+    faces = _front_axis(target) or Vector((0.0, -1.0, 0.0))
     keep = scene.frame_current
     places, fronts = [], []
     for f in range(start, end + 1):
         scene.frame_set(f)
         world = target.matrix_world
         places.append((world @ anchor).copy())
-        front = world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+        front = world.to_3x3() @ faces
         fronts.append(Vector((front.x, front.y, 0.0)))
     scene.frame_set(keep)
     alpha = 1.0 if lag <= 0 else 1.0 - math.exp(-1.0 / (lag * fps))
@@ -9653,7 +9952,8 @@ def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=
                 way = want
             way.normalize()
         right = Vector((way.y, -way.x, 0.0))
-        spot = place - way * distance + Vector((0.0, 0.0, height)) + right * side
+        spot = place + way * (distance if ahead else -distance) + \
+            Vector((0.0, 0.0, height)) + right * side
         aim = place + Vector((0.0, 0.0, look))
         rows_loc.append((start + i, spot))
         rows_rot.append((start + i, (aim - spot).to_track_quat('-Z', 'Y').to_euler('XYZ')))
@@ -10191,6 +10491,8 @@ Output(Surface=surface)
                 point.interpolation = 'LINEAR'
             curve.extrapolation = 'LINEAR'
     ob.visible_shadow = True
+    # No ground: check does not say the cameras and all the rest are under it.
+    ob["aif_sky"] = "clouds"
     return ob
 
 
@@ -12011,7 +12313,8 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     """The animal ob (from animal()) walks distance meters along its +x, or to the point to,
     turned to face it, over frames (start, end), the scene's by default: the legs in a trot
     (fore and hind of opposite sides together), the body bobbing, the tail swaying; a fish
-    swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
+    swims with a wave down its body. It sets off from standing and stands again at the end.
+    step: meters a stride (None: its usual). Returns ob."""
     arm = _animal_arm(ob)
     scene = bpy.context.scene
     # Where the agent is in time stays: the keys are made at other frames.
@@ -12052,6 +12355,12 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     bones = arm.pose.bones
     fish = arm["aif_animal"] == "fish"
     bird = arm["aif_animal"] in BIRDS
+    # It sets off from standing and comes to a stand: the swing grows over the first frames
+    # and dies away over the last (a quarter of a second, a fifth of a short walk at most).
+    # Without it the legs stopped wherever the last stride was, bent in the air, for the rest
+    # of the film. A fish swims on, its body never straight.
+    fps = scene.render.fps / scene.render.fps_base
+    ramp = 0.0 if fish else max(1.0, min(0.25 * fps, (end - start) / 5.0))
     for frame in range(start, end + 1):
         t = (frame - start) / (end - start)
         phase = 2 * math.pi * abs(distance) * t / stride
@@ -12059,23 +12368,25 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
             for i, name in enumerate(("spine.1", "spine.2", "spine.3", "head")):
                 turn(bones[name], up, 14 * (1 - i / 4) * math.sin(phase * 2 - i * 0.9))
             continue
+        near = min(frame - start, end - frame) / ramp
+        go = 1.0 if near >= 1.0 else near * near * (3.0 - 2.0 * near)
         if bird:
             # Short quick steps, one leg then the other, the head jerking with each.
-            turn(bones["leg.L"], side, -28 * math.sin(phase))
-            turn(bones["leg.R"], side, 28 * math.sin(phase))
-            turn(bones["neck"], side, 10 * math.sin(2 * phase))
-            turn(bones["tail"], up, 6 * math.sin(phase))
+            turn(bones["leg.L"], side, -28 * go * math.sin(phase))
+            turn(bones["leg.R"], side, 28 * go * math.sin(phase))
+            turn(bones["neck"], side, 10 * go * math.sin(2 * phase))
+            turn(bones["tail"], up, 6 * go * math.sin(phase))
             continue
         for leg, offset in (("front_{:s}.L", 0.0), ("back_{:s}.R", 0.0),
                             ("front_{:s}.R", math.pi), ("back_{:s}.L", math.pi)):
             swing = math.sin(phase + offset)
-            turn(bones[leg.format("thigh")], side, -24 * swing)
+            turn(bones[leg.format("thigh")], side, -24 * go * swing)
             lift = max(0.0, math.cos(phase + offset))
             bend = 35 * lift if leg.startswith("back") else -35 * lift
-            turn(bones[leg.format("shin")], side, bend)
-        turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
-        turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
-        turn(bones["tail"], up, 15 * math.sin(phase))
+            turn(bones[leg.format("shin")], side, bend * go)
+        turn(bones["spine"], side, 1.5 * go * math.sin(2 * phase))
+        turn(bones["head"], side, 4 * go * math.sin(2 * phase + 0.6))
+        turn(bones["tail"], up, 15 * go * math.sin(phase))
     scene.frame_set(frame_before)
     return arm
 
@@ -13686,6 +13997,67 @@ _SHOT_SIDES = {"front": (0.0, -1.0, 0.12), "back": (0.0, 1.0, 0.12), "left": (-1
 _SHOT_MOVES = ("static", "push", "pull", "orbit", "crane", "handheld", "follow")
 
 
+def _front_axis(ob):
+    """The axis of ob, in its own space, its front points along: +X of an animal(), the
+    "front" property of a prop, a piece of furniture, a vehicle, a building or your own model
+    ("-Y"). None: it knows none."""
+    if ob.get("aif_animal"):
+        return Vector((1.0, 0.0, 0.0))
+    text = str(ob.get("front", "")).strip().upper()
+    if len(text) == 1:
+        text = "+" + text
+    if len(text) != 2 or text[0] not in "+-" or text[1] not in _AXES:
+        return None
+    return Vector(_AXES[text[1]]) * (1 if text[0] == "+" else -1)
+
+
+def _shot_front(ob):
+    """Where the subject ob faces, level, in the world (a unit Vector): the front it or its
+    rig knows (_front_axis), -Y of the rig of a figure(); None for a thing without a front."""
+    arm = ob if ob.type == 'ARMATURE' else ob.find_armature()
+    for item in (ob, arm, ob.parent):
+        axis = _front_axis(item) if item is not None else None
+        if axis is not None:
+            break
+    else:
+        if arm is None:
+            return None
+        item, axis = arm, Vector((0.0, -1.0, 0.0))
+    way = item.matrix_world.to_3x3() @ axis
+    way.z = 0.0
+    return way.normalized() if way.length > 1e-6 else None
+
+
+def _shot_head(ob):
+    """(middle, size, height) of the head of the subject ob as it is posed now: the box of the
+    skin its bone "head" moves most (figure(), animal(), auto_rig()), size its longest side;
+    of the bone alone when no skin is bound to it. None without such a bone."""
+    import numpy as np
+    arm = ob if ob.type == 'ARMATURE' else ob.find_armature()
+    bone = arm.pose.bones.get("head") if arm is not None else None
+    if bone is None:
+        return None
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    body = ob if ob.type == 'MESH' else next(
+        (child for child in arm.children if child.type == 'MESH' and
+         child.vertex_groups.get("head") is not None), None)
+    group = body.vertex_groups.get("head") if body is not None else None
+    if group is not None:
+        shown = body.evaluated_get(depsgraph)
+        if len(shown.data.vertices) == len(body.data.vertices):
+            points = [shown.matrix_world @ shown.data.vertices[v.index].co
+                      for v in body.data.vertices
+                      if any(g.group == group.index and g.weight > 0.5 for g in v.groups)]
+            if len(points) >= 4:
+                points = np.array([tuple(p) for p in points])
+                low, high = points.min(axis=0), points.max(axis=0)
+                return Vector((low + high) / 2), float((high - low).max()), \
+                    float(high[2] - low[2])
+    world = arm.evaluated_get(depsgraph).matrix_world
+    a, b = world @ bone.head, world @ bone.tail
+    return (a + b) / 2, (b - a).length * 1.3, abs(b.z - a.z) * 1.3
+
+
 def _shot_subject(subject):
     """The objects a shot is of: names (one or a list), objects, None: the subjects frame()
     takes."""
@@ -13699,9 +14071,11 @@ def _shot_subject(subject):
 def shot(name, start, end, subject=None, framing="medium", side="front", move="static",
          focus=None, transition="cut", lens=50, color=None):
     """One shot of a shot list, frames start to end: a camera "Shot <name>" on the side of the
-    subject (front back left right three-quarter three-quarter-left high low above) at the
-    distance where it fills the picture as framing says (wide full medium close extreme, or a
-    share: 0.5), aimed at it, cut to at start; move over the shot: static push pull orbit
+    subject (front back left right three-quarter three-quarter-left high low above; its own
+    sides when it has a front: a figure(), an animal(), a vehicle, a prop, turned as it is in
+    the middle of the shot) at the distance where it fills the picture as framing says (wide
+    full medium close extreme, or a share: 0.5; close and extreme of one with a head: its
+    head), aimed at it, cut to at start; move over the shot: static push pull orbit
     crane handheld follow; focus "auto" or a name: depth of field; transition "fade": through
     black from 6 frames before; color: shot_color() from start on, a look or {look:, exposure:,
     saturation:, warmth:}. Again: replaced. Returns the camera."""
@@ -13734,8 +14108,29 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
     middle = Vector((low + high) / 2)
     radius = max(0.05, float(np.linalg.norm(high - low)) / 2)
     way = Vector(_SHOT_SIDES[side]).normalized()
-    # Far enough that a 50 mm lens takes it in at that fill; lens_for() then makes it exact.
-    distance = max(radius * 1.2, radius / math.tan(math.atan(18.0 / lens)) / min(fill, 1.0))
+    # The sides are the subject's own: "front" is before its face, wherever it is turned (a
+    # dog that walks along +x, a car, a chair); a thing without a front, or several subjects,
+    # are seen from the world's sides (front: from -Y).
+    faces = _shot_front(objects[0]) if len(objects) == 1 else None
+    if faces is not None:
+        way.rotate(Matrix.Rotation(math.atan2(faces.y, faces.x) + math.pi / 2, 3, 'Z'))
+    # A close shot of one with a head is of the head, not of the belly: close takes in head
+    # and shoulders, extreme the face.
+    head = _shot_head(objects[0]) if len(objects) == 1 and framing in ("close", "extreme") \
+        else None
+    if head is not None:
+        # The shorter side of the picture takes in 2.4 heads (close: head and shoulders) or
+        # 1.25 (extreme: the face).
+        middle, radius = head[0], max(0.02, head[1] * (1.2 if framing == "close" else 0.625))
+        if framing == "close":
+            # Aimed at the chin: the eyes in the upper third, the shoulders in the picture.
+            middle = middle - Vector((0.0, 0.0, 0.3 * head[2]))
+        short = min(1.0, scene.render.resolution_y / max(1, scene.render.resolution_x))
+        distance = radius / (18.0 / lens * short)
+    else:
+        # Far enough that a 50 mm lens takes it in at that fill; lens_for() makes it exact.
+        distance = max(radius * 1.2,
+                       radius / math.tan(math.atan(18.0 / lens)) / min(fill, 1.0))
     place = middle + way * distance
     floor = float(low[2])
     if place.z < floor + 0.15:
@@ -13749,7 +14144,8 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
             (where.z - place.z) < max(1.0, 2.0 * radius):
         place.z = where.z + 0.15
     cam = camera(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
-    lens_for(objects, fill=fill, cam=cam)
+    if head is None:
+        lens_for(objects, fill=fill, cam=cam)
     cam["aif_shot"] = {"start": start, "end": end, "framing": str(framing), "side": side,
                        "move": move, "subject": [ob.name for ob in objects]}
     # A marker of the shot's name bound to its camera; again: the old one goes.
@@ -19113,6 +19509,117 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None, prores=Fa
     finally:
         bpy.data.scenes.remove(scene)
     return len(names)
+
+
+def _strip_frames(strip):
+    """How many frames a strip of the sequencer shows: .duration from Blender 5.1,
+    frame_final_duration before."""
+    return strip.duration if hasattr(strip, "duration") else strip.frame_final_duration
+
+
+def aif_concat(videos, video, audio=None, fade=0.0, quality="high"):
+    """Videos one after the other in one file: a film of scenes that were each built, rendered
+    and cut on their own (video DIR FILE keeps the titles of each). The size and frame rate
+    of the first; each keeps its sound; audio: a sound file under all of it; fade: seconds
+    each part comes out of black and goes back into it. .mp4 .mov .mkv .webm. Returns
+    [frames, seconds, parts]."""
+    rates = {"lossless": 'LOSSLESS', "high": 'HIGH', "medium": 'MEDIUM', "low": 'LOW'}
+    if quality not in rates:
+        raise ValueError("quality is {:s}, not {!r}".format(" ".join(rates), quality))
+    ending = os.path.splitext(video)[1].lower()
+    if ending not in (".mp4", ".mov", ".mkv", ".webm"):
+        raise ValueError("concat makes .mp4 .mov .mkv or .webm, not {:s}".format(
+            ending or "a file without an ending"))
+    if not bpy.app.build_options.codec_ffmpeg:
+        raise RuntimeError("This Blender was built without FFmpeg: it cannot read or write videos")
+    if not videos:
+        raise ValueError("concat: no videos to join")
+    if isinstance(fade, bool) or not isinstance(fade, (int, float)) or fade < 0:
+        raise ValueError("concat: --fade is seconds, 0 or more, not {!r}".format(fade))
+    sound = bool(getattr(bpy.app.build_options, "audaspace", True))
+    if audio is not None and not os.path.isfile(audio):
+        raise FileNotFoundError("no sound file {:s}".format(audio))
+    if audio is not None and not sound:
+        raise RuntimeError("this Blender has no sound (built without Audaspace): concat without "
+                           "--audio, then ffmpeg -i FILM -i SOUND -c:v copy -shortest OUT")
+    clips = []
+    for path in videos:
+        if not os.path.isfile(path):
+            raise FileNotFoundError("no video {:s}".format(path))
+        if os.path.abspath(path) == os.path.abspath(video):
+            raise ValueError("concat: {:s} is one of the videos and the file to write: another "
+                             "name for the film".format(os.path.basename(video)))
+        clip = bpy.data.movieclips.load(os.path.abspath(path))
+        try:
+            clips.append((os.path.abspath(path), tuple(clip.size), clip.frame_duration,
+                          float(clip.fps)))
+        finally:
+            bpy.data.movieclips.remove(clip)
+        if not clips[-1][2] or not clips[-1][1][0]:
+            raise ValueError("{:s}: no frames to read".format(path))
+    (width, height), rate = clips[0][1], clips[0][3]
+    other = next((c for c in clips if abs(c[3] - rate) > 0.01), None)
+    if other is not None:
+        raise ValueError("concat: {:s} has {:g} frames a second, {:s} has {:g}: make them alike "
+                         "(video DIR FILE --fps {:g})".format(
+                             os.path.basename(other[0]), other[3],
+                             os.path.basename(clips[0][0]), rate, rate))
+    scene = bpy.data.scenes.new("Edit")
+    try:
+        scene.render.resolution_x, scene.render.resolution_y = width, height
+        scene.render.resolution_percentage = 100
+        _set_fps(scene.render, rate)
+        scene.view_settings.view_transform = 'Standard'
+        editor = scene.sequence_editor_create()
+        strips = _strips(editor)
+        ramp = int(round(fade * rate))
+        at, heard = 1, audio is not None
+        for index, (path, _size, length, _fps) in enumerate(clips):
+            try:
+                strip = strips.new_movie("Part {:d}".format(index + 1), path, 1, at,
+                                         fit_method='FIT')
+            except TypeError:
+                strip = strips.new_movie("Part {:d}".format(index + 1), path, 1, at)
+            length = _strip_frames(strip) or length
+            voice = None
+            if sound:
+                # Its own sound, if it has any: a film without sound gives no strip.
+                try:
+                    voice = strips.new_sound("Sound {:d}".format(index + 1), path, 2, at)
+                except RuntimeError:
+                    voice = None
+                if voice is not None and not _strip_frames(voice):
+                    strips.remove(voice)
+                    voice = None
+            heard = heard or voice is not None
+            count = min(ramp, length // 2)
+            if count:
+                for frame, value in ((at, 0.0), (at + count, 1.0),
+                                     (at + length - 1 - count, 1.0), (at + length - 1, 0.0)):
+                    strip.blend_alpha = value
+                    strip.keyframe_insert("blend_alpha", frame=frame)
+                    if voice is not None:
+                        voice.volume = value
+                        voice.keyframe_insert("volume", frame=frame)
+            at += length
+        scene.frame_start, scene.frame_end = 1, at - 1
+        if audio is not None:
+            under = strips.new_sound("Music", audio, 3, 1)
+            count = min(ramp, (at - 1) // 2)
+            if count:
+                for frame, value in ((at - 1 - count, 1.0), (at - 1, 0.0)):
+                    under.volume = value
+                    under.keyframe_insert("volume", frame=frame)
+        _video_format(scene, video, rates[quality], False)
+        if heard:
+            scene.render.ffmpeg.audio_codec = 'AAC' if ending != ".webm" else 'OPUS'
+        os.makedirs(os.path.dirname(os.path.abspath(video)), exist_ok=True)
+        scene.render.filepath = video
+        bpy.ops.render.render(animation=True, scene=scene.name)
+        frames = at - 1
+    finally:
+        bpy.data.scenes.remove(scene)
+    return [frames, round(frames / rate, 2), len(clips)]
 
 
 # -----------------------------------------------------------------------------
