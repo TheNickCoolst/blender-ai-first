@@ -15,6 +15,9 @@ on a big scene.
 - check under rain: with many instances (rain drops, particles) the rays down that find what an
   object stands on go through a BVH tree per mesh and boxes, not scene.ray_cast (which goes
   through every instance on every ray): the same findings, the time printed.
+- walk_cycle (crowd, walk_to, idle, gesture): which way a bone swings is worked out from its
+  matrix with one scene update, not nine (crowd() 0.75 -> 0.38 s); the same answer as turning
+  the bone, also for posed, scaled, moved and constrained bones.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
   frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
 - video: waits for the background renders into its folder.
@@ -273,6 +276,39 @@ def test_check_rain():
     count, differ = json.loads(text.splitlines()[-1])
     check("{:d} rays down: the same surface as scene.ray_cast".format(count), not differ,
           str(differ[:4]))
+SIGNS = '''
+from mathutils import Vector
+fig, arm = figure(name="Signs", loc=(1, 2, 0))
+arm.rotation_euler = (0, 0, 1)
+arm.scale = (1.3, 1.3, 1.3)
+bones = arm.pose.bones
+bones["upper_arm.L"].rotation_mode = "XYZ"
+bones["upper_arm.L"].rotation_euler = (0.3, 0.5, 1.0)
+bones["spine"].rotation_mode = "QUATERNION"
+bones["spine"].rotation_quaternion = (0.9, 0.1, 0.2, 0.1)
+bones["thigh.R"].scale = (1, 1.2, 1)
+bones["shin.L"].location = (0, 0.05, 0)
+arm.data.bones["forearm.R"].inherit_scale = "NONE"
+arm.data.bones["shin.R"].use_inherit_rotation = False
+bones["hand.L"].constraints.new("COPY_ROTATION").target = bpy.data.objects["Wall"]
+differ, count = [], 0
+for bone in bones:
+    for want in (Vector((0, -1, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
+        turned = [_aif["_walk_sign"](arm, bone.name, axis, want) for axis in (0, 1, 2)]
+        worked = _aif["_walk_signs"](arm, bone.name, want)
+        count += 1
+        if max(abs(a - b) for a, b in zip(turned, worked)) > 1e-4:
+            differ.append([bone.name, turned, worked])
+result = [count, differ]
+'''
+
+
+def test_walk_signs():
+    run(NEW_FILE)
+    run('clear(1)\nadd("cube", None, "Wall")')
+    count, differ = json.loads(run(SIGNS).splitlines()[-1])
+    check("{:d} bones and ways: the swing worked out as turning the bone finds it".format(count),
+          count > 30 and not differ, str(differ[:3]))
 
 
 def test_video_waits():
@@ -379,6 +415,7 @@ def main():
             test_check()
             test_check_trees()
             test_check_rain()
+            test_walk_signs()
             test_video_waits()
             test_denoise()
             test_look_cache()
