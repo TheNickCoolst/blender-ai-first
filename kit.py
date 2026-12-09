@@ -11453,6 +11453,8 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
         vert.co = fit @ vert.co
     bones = [(b, tuple(fit @ Vector(head)), tuple(fit @ Vector(tail)), parent)
              for b, head, tail, parent in bones]
+    # Where the skin of two branches meets it can leave faces of no area (check: mesh-health).
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges[:])
     bm.normal_update()
     bm.to_mesh(mesh)
     bm.free()
