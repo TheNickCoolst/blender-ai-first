@@ -2452,6 +2452,8 @@ def qc_frames(directory, expect=None):
     steps = []
     # (frame, mean brightness, change from the frame before, change from the one before that)
     rows = []
+    # The mean brightness of each part of a 4x4 grid, per frame: for flicker-region.
+    grids = []
     for number in numbers:
         pixels = aif_pixels(os.path.join(directory, files[number]))  # noqa: F821, from kit.py
         size = (pixels.shape[1], pixels.shape[0])
@@ -2482,6 +2484,7 @@ def qc_frames(directory, expect=None):
         if before is not None and before.shape == small.shape:
             back = float(np.abs(small - before).mean())
         rows.append((number, float(luma.mean()), step, back))
+        grids.append(_grid(luma))
         previous, before = small, previous
 
     if wrong:
@@ -2527,7 +2530,61 @@ def qc_frames(directory, expect=None):
             if flickering:
                 found.append(["W", "flicker", "the brightness flickers at frames: " +
                               _ranges(flickering)])
+            else:
+                region = _flicker_region(rows, grids, broken)
+                if region:
+                    found.append(["W", "flicker-region", "a part of the picture ({:s}) flickers "
+                                  "at frames {:s}: few samples, two faces in one place, a light "
+                                  "that blinks".format(", ".join(region[1]),
+                                                       _ranges(region[0]))])
     return found
+
+
+def _grid(luma, parts=4):
+    """The mean brightness of each part of a parts x parts grid over the picture (rows from the
+    top); None for a picture too small."""
+    tall, wide = luma.shape
+    if tall < parts or wide < parts:
+        return None
+    rows, cols = tall // parts, wide // parts
+    return luma[:rows * parts, :cols * parts].reshape(parts, rows, parts, cols).mean(axis=(1, 3))
+
+
+_GRID_NAMES = ("top", "upper middle", "lower middle", "bottom")
+_GRID_SIDES = ("left", "left of center", "right of center", "right")
+
+
+def _flicker_region(rows, grids, broken, least=0.04):
+    """([frames], [parts]) where one part of the picture flickers while the whole does not:
+    three frames in a row each brighter or darker than both neighbors by `least`, and the part
+    as it was two frames before. Shadow noise, a z-fight or a blinking light in one corner."""
+    frames, parts = set(), []
+    shape = next((g.shape for g in grids if g is not None), None)
+    if shape is None or any(g is None or g.shape != shape for g in grids):
+        return None
+    for y in range(shape[0]):
+        for x in range(shape[1]):
+            values = [g[y, x] for g in grids]
+            run, hits = [], []
+            for i in range(1, len(values)):
+                if i < len(values) - 1 and rows[i][0] not in broken:
+                    down, up = values[i] - values[i - 1], values[i + 1] - values[i]
+                    flick = (min(abs(down), abs(up)) > least and down * up < 0 and
+                             abs(values[i + 1] - values[i - 1]) < 0.5 * min(abs(down), abs(up)))
+                else:
+                    flick = False
+                if flick:
+                    run.append(rows[i][0])
+                else:
+                    hits += run if len(run) >= 3 else []
+                    run = []
+            if hits:
+                frames.update(hits)
+                parts.append("{:s} {:s}".format(_GRID_NAMES[y], _GRID_SIDES[x]))
+    if not frames:
+        return None
+    return sorted(frames), parts[:3] + (["{:d} more".format(len(parts) - 3)]
+                                        if len(parts) > 3 else [])
 
 
 def _stutter(rows, broken):
