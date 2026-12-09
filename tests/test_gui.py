@@ -180,7 +180,9 @@ def gone(pid, seconds=10):
 
 
 def test_stop(t3):
-    for name, code, grace in (("gently", CHILD, 10.0), ("by force", STUBBORN, 1.0)):
+    # Windows: nothing is sent gently (the console's Ctrl-C does that), taskkill /T after grace.
+    gentle = 3.0 if os.name == "nt" else 10.0
+    for name, code, grace in (("gently", CHILD, gentle), ("by force", STUBBORN, 1.0)):
         process = t3.spawn([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
         grand = int(process.stdout.readline())
         began = time.monotonic()

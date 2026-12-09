@@ -166,11 +166,11 @@ def live_running(port, timeout=1.0):
 
 
 def spawn(argv, **options):
-    """A process in a group of its own: stop() ends it with everything it started (pnpm starts
-    node, node starts vite and the server)."""
-    if os.name == "nt":
-        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
+    """A process that stop() ends with everything it started (pnpm starts node, node starts
+    vite and the server). On Linux and macOS in a group of its own; on Windows in the console's,
+    where Ctrl-C reaches all of them anyway (a CTRL_BREAK to a group of its own did not end
+    every child)."""
+    if os.name != "nt":
         options["start_new_session"] = True
     return subprocess.Popen(argv, **options)
 
@@ -179,14 +179,12 @@ def stop(process, grace=20.0):
     """End `process` and its children: gently first, after `grace` seconds by force."""
     if process is None or process.poll() is not None:
         return
-    try:
-        if os.name == "nt":
-            # A process of another group gets no Ctrl-C; CTRL_BREAK_EVENT is what it takes.
-            process.send_signal(signal.CTRL_BREAK_EVENT)
-        else:
+    if os.name != "nt":
+        # On Windows the Ctrl-C of the console reached it already.
+        try:
             os.killpg(process.pid, signal.SIGINT)
-    except OSError:
-        pass
+        except OSError:
+            pass
     try:
         process.wait(timeout=grace)
         return
