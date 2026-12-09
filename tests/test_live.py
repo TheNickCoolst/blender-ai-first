@@ -244,19 +244,33 @@ def main():
                   found["state"].startswith("waiting"), str(found))
             code, out, err = agent("start", "--blender", blender)
             check("start", code == 0, out + err)
+            pid = next((json.loads(line)["pid"] for line in out.splitlines()
+                        if line.startswith("{")), 0)
             test_live(agent, url)
-            agent("stop")
+            began = time.monotonic()
+            stopped = agent("stop")
+            # Whether stop or live.py is at fault when it fails (red on macOS 4 times).
+            stopped = "stop: exit {}, {:.1f} s, {!r}; Blender {} alive after stop {}".format(
+                stopped[0], time.monotonic() - began, (stopped[1] + stopped[2]).strip()[:300],
+                pid, clientlib.pid_alive(pid))
             found = wait_for(url, lambda s: s["pid"] is None)
             gone = found["pid"] is None
             if not gone:
+                stopped += ", after the wait {}".format(clientlib.pid_alive(pid))
+                try:
+                    with open(os.path.join(session, "blender-{:d}.out".format(pid)),
+                              encoding="utf-8", errors="replace") as fh:
+                        stopped += "\nits output ends:\n" + fh.read()[-1500:]
+                except OSError as ex:
+                    stopped += "; no output file: {!s}".format(ex)
                 # What live.py printed tells where it hangs (CI shows nothing else of it),
                 # with the stack of each thread where the system has SIGUSR1.
                 if hasattr(signal, "SIGUSR1"):
                     live.send_signal(signal.SIGUSR1)
                     time.sleep(1.0)
                 live.kill()
-                found = "{!s}\nlive.py stderr:\n{:s}".format(
-                    {key: found.get(key) for key in ("state", "pid", "busy", "error")},
+                found = "{:s}\n{!s}\nlive.py stderr:\n{:s}".format(
+                    stopped, {key: found.get(key) for key in ("state", "pid", "busy", "error")},
                     live.communicate(timeout=30)[1][-3000:])
             check("Blender gone: live.py waits for the next one", gone, str(found))
         finally:
