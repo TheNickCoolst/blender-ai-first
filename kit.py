@@ -12406,9 +12406,32 @@ def bake():
         # Its cache reset: Blender 4.2 bakes on from frames it kept after a body changed.
         world.time_scale = world.time_scale
     now = scene.frame_current
-    with bpy.context.temp_override(scene=scene):
-        bpy.ops.ptcache.free_bake_all()
-        bpy.ops.ptcache.bake_all(bake=True)
+    import time
+    total = scene.frame_end - scene.frame_start + 1
+    began = time.time()
+    most = [0]
+
+    def baked(scene, *rest):
+        # The agent sees how far it is while it runs: "120/400 frames baked, about 60 s left".
+        # Blender goes back to the first frame at the end: the count only grows.
+        done = most[0] = max(most[0], min(total, scene.frame_current - scene.frame_start + 1))
+        left = (time.time() - began) * (total - done) / done if done else 0
+        try:
+            long = time.time() - began + left > 60
+            progress(done, total, "frames baked" + (", about {:.0f} s left".format(left)
+                                                    if left >= 1 else "") +
+                     (" (simulate --detach: in the background)" if long else ""))
+        except BaseException:
+            # A time limit that ends here cannot stop the bake: Blender prints what a handler
+            # raises and bakes on. The bake runs to its end and is kept.
+            pass
+    bpy.app.handlers.frame_change_post.append(baked)
+    try:
+        with bpy.context.temp_override(scene=scene):
+            bpy.ops.ptcache.free_bake_all()
+            bpy.ops.ptcache.bake_all(bake=True)
+    finally:
+        bpy.app.handlers.frame_change_post.remove(baked)
     scene.frame_set(now)
     return len(caches)
 
