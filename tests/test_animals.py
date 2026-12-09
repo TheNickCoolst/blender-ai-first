@@ -65,6 +65,10 @@ def test_options():
     check("a misspelt kind: the one meant", passed, text)
     passed, text = failed('animal("cat", size=0)', "size")
     check("size 0: one line", passed, text)
+    # Where the cat's skin branches met it left two faces of no area: check said mesh-health.
+    found = get('result = [k for k in animal() if k != "fish" and any(p.area < 1e-12 for p in '
+                'bpy.data.objects[animal(k, name="Health " + k).name + " body"].data.polygons)]')
+    check("no animal has faces of no area (check: mesh-health)", found == [], str(found))
 
 
 def test_gait():
