@@ -32,6 +32,12 @@ def cli(*argv):
     return code, out.getvalue() + err.getvalue()
 
 
+def first_json(text):
+    """The state on the first line of what start printed. Its stderr may come after it: a line
+    on a Blender that crashed since the last start (Windows on ARM: one that did not load bpy)."""
+    return json.loads(text.splitlines()[0])
+
+
 def cli_process(*argv):
     """Run client.py as a process of its own, like an agent. A Blender it starts is then not a
     child of the tests, it has to outlive the client."""
@@ -240,7 +246,7 @@ def test_names(directory, blender):
     started = []
     for name in ("a", "b"):
         code, text = cli_process("--name", name, "start", "--blender", blender)
-        state = json.loads(text) if code == 0 else {}
+        state = first_json(text) if code == 0 else {}
         started.append(state.get("pid", 0))
         check("--name {:s} start: a Blender of that name, its state says it".format(name),
               code == 0 and state.get("name") == name, text.strip())
@@ -272,7 +278,7 @@ def test_names(directory, blender):
 def test_stuck(blender):
     """A Blender stuck in code that does not return: start says so, stop ends it anyway."""
     code, text = cli_process("start", "--blender", blender)
-    pid = json.loads(text)["pid"] if code == 0 else 0
+    pid = first_json(text)["pid"] if code == 0 else 0
     timeout = client.ANSWER_TIMEOUT
     client.ANSWER_TIMEOUT = 2.0
     stuck = subprocess.Popen([sys.executable, CLIENT, "run", "-c", "while True: pass"],
