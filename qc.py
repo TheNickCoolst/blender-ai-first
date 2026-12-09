@@ -1268,6 +1268,20 @@ def _qc32_through_at(cam, meshes, depsgraph, closed, rooms):
     return hits
 
 
+def _qc32_under(scene, depsgraph, eye, closed):
+    """The name of the ground the point eye is under: straight up from it the first surface
+    faces up and belongs to an open mesh (a ground plane, a terrain; a closed one is a room or
+    a solid the camera is inside of: camera-inside). Else None."""
+    from mathutils import Vector
+    up = Vector((0.0, 0.0, 1.0))
+    hit, _where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, eye, up)
+    if not hit or normal.z <= 0.5 or other.type != 'MESH':
+        return None
+    if other.name not in closed:
+        closed[other.name] = _qc32_closed(other.evaluated_get(depsgraph))
+    return None if closed[other.name] else other.name
+
+
 def _qc32_title_safe(scene, objects, frames):
     """Names of the texts that reach outside the title-safe area in every checked frame that
     shows them (at least half of them on the picture)."""
@@ -1358,14 +1372,14 @@ def _qc32_spans(frames, step):
 
 def _qc32_camera(scene, objects, inside, checked):
     """What the shots and their cameras do wrong: W short-shot, cut-jump, tilted,
-    camera-through, title-safe."""
+    camera-through, camera-under, title-safe."""
     found = []
     shots = _qc32_shots(scene)
     if not shots:
         return found
     fps = scene.render.fps / scene.render.fps_base
     now = scene.frame_current
-    jumps, rolls, through, step = [], {}, {}, 2
+    jumps, rolls, through, step, under = [], {}, {}, 2, {}
     try:
         # Only between two cuts: a film may start or end on a short shot of a title.
         short = ["{:s} {:d}-{:d}".format(cam.name, first, last)
@@ -1384,6 +1398,10 @@ def _qc32_camera(scene, objects, inside, checked):
                 scene.frame_set(frame)
                 eyes.append(cam.matrix_world.translation.copy())
                 rolls.setdefault(cam.name, []).append(_qc32_roll(cam.matrix_world))
+                ground = _qc32_under(scene, bpy.context.evaluated_depsgraph_get(), eyes[-1],
+                                     closed)
+                if ground is not None:
+                    under.setdefault((cam.name, ground), []).append(frame)
             if max((eye - eyes[0]).length for eye in eyes) > 1e-4:
                 for frame in range(first, last + 1, step):
                     scene.frame_set(frame)
@@ -1413,6 +1431,13 @@ def _qc32_camera(scene, objects, inside, checked):
         found.append(["W", "tilted", "the horizon tilts a little, it looks like a mistake: " +
                       _names(tilted) + "; level it with aim(cam, target), or tilt it over "
                       "10° on purpose"])
+    if under:
+        found.append(["W", "camera-under", "the camera is under the ground, it sees the scene "
+                      "from below through it: " + _names(
+                          "{:s} under {:s} (frames {:d}-{:d})".format(
+                              name, ground, min(frames), max(frames))
+                          for (name, ground), frames in sorted(under.items())) +
+                      "; raise the camera above the ground"])
     through = {name: frames for name, frames in through.items() if name not in inside}
     if through:
         found.append(["W", "camera-through", "the moving camera goes through an object (inside "

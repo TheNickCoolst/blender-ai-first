@@ -12854,6 +12854,14 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
     floor = float(low[2])
     if place.z < floor + 0.15:
         place.z = floor + 0.15
+    # Not under the ground either: a subject sunk into it (a ball half in the floor) has its
+    # bottom below the ground, a low shot went under it. Up from there, a surface that faces
+    # up is the ground over the camera (a ceiling faces down).
+    hit, where, normal, _index, other, _matrix = scene.ray_cast(
+        depsgraph, place, Vector((0.0, 0.0, 1.0)))
+    if hit and normal.z > 0.5 and other not in objects and \
+            (where.z - place.z) < max(1.0, 2.0 * radius):
+        place.z = where.z + 0.15
     cam = camera(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
     lens_for(objects, fill=fill, cam=cam)
     cam["aif_shot"] = {"start": start, "end": end, "framing": str(framing), "side": side,
