@@ -477,6 +477,38 @@ def test_scene_diff(directory):
     check("scene --diff of a checkpoint that is not there: those there are",
           result[0] == 1 and result[2].startswith("No checkpoint nothing, there are: ") and
           "before" in result[2], show(result))
+    # scene --text: the scene as lines for git, scene --diff FILE against one.
+    result = cli("scene", "--text", "out/scene.txt")
+    with open("out/scene.txt", encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    check("scene --text FILE: a line for the scene, one per material, one per object, by name",
+          result[0] == 0 and result[1].startswith("out/scene.txt: 2 objects, ") and
+          lines[0].startswith('{"format": "blender-ai-first scene 1"') and
+          [line[:18] for line in lines if line.startswith('{"object"')] ==
+          ['{"object": "Crate"', '{"object": "Tree",'] and
+          any(line.startswith('{"material": "Red", ') and '"color": ' in line
+              for line in lines), show(result) + repr(lines))
+    again = cli("scene", "--text", "out/again.txt")
+    with open("out/again.txt", encoding="utf-8") as fh:
+        check("the same scene: the same text, byte for byte", again[0] == 0 and
+              fh.read().splitlines() == lines, show(again))
+    cli("run", "-c", "bpy.data.objects['Tree'].scale.z = 2\n"
+        "bpy.data.materials['Red'].diffuse_color = (0, 1, 0, 1)\n"
+        "add('cube', {:s}, 'Lid', loc=(0, 0, 2))".format(RED))
+    result = cli("scene", "--diff", "out/scene.txt")
+    check("scene --diff FILE: against the text, materials too",
+          result[0] == 0 and result[1].startswith("since out/scene.txt: 1 added, 0 removed, "
+                                                  "1 changed\n") and
+          "+ Lid (mesh) at 0,0,2" in result[1] and "~ Tree: scale 1,1,1 -> 1,1,2" in result[1],
+          show(result))
+    with open("out/broken.txt", "w", encoding="utf-8") as fh:
+        fh.write("not a scene\n")
+    result = cli("scene", "--diff", "out/broken.txt")
+    check("a file that is not one: says which line", result[0] == 1 and
+          "broken.txt line 1: not a line of scene --text" in result[2], show(result))
+    result = cli("scene", "--diff", "before", "--text", "out/x.txt")
+    check("--diff and --text together: one line", result[0] == 2 and
+          "--diff or --text, not both" in result[2], show(result))
     folder = [d for d in os.listdir(directory) if d.startswith("checkpoints-")
               and os.path.exists(os.path.join(directory, d, "before.json"))]
     os.remove(os.path.join(directory, folder[0], "before.json"))

@@ -2463,6 +2463,12 @@ def checkpoint(args, blender, out):
 
 def scene_diff(blender, out, name):
     """scene --diff NAME: the scene against checkpoint NAME's numbers. Returns the exit code."""
+    if os.path.isfile(name) and not re.match(r"^[\w.-]+$", name) or \
+            name.endswith((".txt", ".jsonl")) and os.path.isfile(name):
+        # A file of scene --text, from git (git show HEAD:scene.txt > old.txt) or kept.
+        out(blender.run("result = _aif['aif_scene_diff']({!r}, {!r}, is_file=True)".format(
+            os.path.abspath(name), name), kit=True))
+        return 0
     directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
     path = os.path.join(directory, name + ".json")
     if not os.path.isfile(path):
@@ -3015,8 +3021,10 @@ def build_parser():
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
-    commands.add_parser("scene", help="short summary of the scene").add_argument(
-        "--diff", metavar="NAME", help="what changed since checkpoint NAME")
+    scene = commands.add_parser("scene", help="short summary of the scene")
+    scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
+                       "a file of scene --text")
+    scene.add_argument("--text", metavar="FILE", help="the scene as text for git: a line each")
     commands.add_parser("gc", help="remove data nothing uses, memory comes back")
     history = commands.add_parser("history", help="the steps that worked, as replay runs them")
     history.add_argument("count", nargs="?", type=int, default=20, metavar="N",
@@ -3597,8 +3605,14 @@ def command(args, blender, out, stdin):
         line = blender.run("result = _aif['aif_gc']()", kit=True)
         after = blender.ping()["result"].get("rss_mb")
         out("{:s}; Blender {} -> {} MB".format(line, before, after))
+    elif name == "scene" and args.diff and args.text:
+        out("scene: --diff or --text, not both", sys.stderr)
+        return 2, 0
     elif name == "scene" and args.diff:
         return scene_diff(blender, out, args.diff), 0
+    elif name == "scene" and args.text:
+        out("{:s}: {:s}".format(args.text, blender.run("result = _aif['aif_scene_text']({!r})"
+                                                         .format(target(args.text)), kit=True)))
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
     elif name == "vars":
