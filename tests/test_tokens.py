@@ -54,6 +54,27 @@ def test_do():
     code, text = cli("do", "inspect Nope; scene")
     check("it stops at the first that fails: exit 1, the next one does not run",
           code == 1 and "no object Nope" in text and "frames" not in text, repr(text[:120]))
+    code, text = cli("do", "inspect Nope || inspect Ball; scene")
+    check("A || B: B runs when A failed, and after B works do goes on: exit 0",
+          code == 0 and "no object Nope" in text and text.count("Ball") >= 1 and
+          "frames" in text, repr(text[:160]))
+    code, text = cli("do", "inspect Ball || inspect Box; scene")
+    check("A || B: B does not run when A works", code == 0 and "Box:" not in text and
+          "frames" in text, repr(text[:160]))
+    code, text = cli("do", "inspect Nope || inspect Gone; scene")
+    check("A || B: when both fail do stops there: exit 1", code == 1 and "frames" not in text,
+          repr(text[:160]))
+    code, text = cli("do", 'run --quiet -c "print(1 || 2)" || scene')
+    check("a || inside quotes is part of the code (a SyntaxError), then scene runs",
+          code == 0 and "SyntaxError" in text and "frames" in text,
+          repr(text[:160]))
+    code, text = cli("do", "try inspect Nope; scene")
+    check("try CMD: do goes on after CMD fails and says so, exit 0", code == 0 and
+          "no object Nope" in text and "try goes on" in text and "frames" in text,
+          repr(text[:200]))
+    code, text = cli("do", "try; scene")
+    check("try alone: one line, exit 2", code == 2 and "try needs a command" in text,
+          text.strip())
     code, text = cli("do", "stop; scene")
     check("start, stop, stats and do are no part of do: one line", code == 1 and
           "do runs commands on the Blender that runs, not stop" in text, text.strip())

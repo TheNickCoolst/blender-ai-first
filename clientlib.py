@@ -4737,9 +4737,15 @@ def doctor(args, out):
 
 
 def batch_parts(text):
-    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command,
-    and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
-    parts, start, quote, at = [], 0, None, 0
+    """The commands of `do`, split at the ; and || outside quotes: run -c "a; b" stays one
+    command, and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
+    return [words for _joint, words in batch_steps(text)]
+
+
+def batch_steps(text):
+    """(joint, words) for each command of `do`; joint is how it follows the one before: ";"
+    (only if that one did not fail) or "||" (only if it failed)."""
+    parts, start, quote, at, joints, joint = [], 0, None, 0, [], ";"
     while at < len(text):
         char = text[at]
         if quote:
@@ -4751,31 +4757,50 @@ def batch_parts(text):
             quote = char
         elif char == "\\":
             at += 1
-        elif char == ";":
+        elif char == ";" or text.startswith("||", at):
             parts.append(text[start:at])
+            joints.append(joint)
+            joint = ";" if char == ";" else "||"
+            at += len(joint) - 1
             start = at + 1
         at += 1
     parts.append(text[start:])
+    joints.append(joint)
     found = []
-    for part in parts:
+    for joint, part in zip(joints, parts):
         words = shlex.split(part, posix=True)
         if words:
-            found.append(words)
+            found.append((joint, words))
+        elif found and joint == "||":
+            # "a || ; b": nothing to run when a fails, b still follows a.
+            continue
     return found
 
 
 def run_batch(args, blender, out, stdin):
-    """Several commands in one call: one process, one connection. Stops at the first that fails.
+    """Several commands in one call: one process, one connection. Stops at the first that fails;
+    A || B runs B only if A failed (and goes on if B works); try CMD goes on if CMD fails.
     Returns (exit code, characters of code read from files)."""
     parser = build_parser()
     extra = 0
     try:
-        parts = batch_parts(args.commands)
+        parts = batch_steps(args.commands)
     except ValueError as ex:
         # shlex: No closing quotation, No escaped character.
         out("do: {:s} in {:s}".format(str(ex).lower(), args.commands), sys.stderr)
         return 2, extra
-    for words in parts:
+    code = 0
+    for joint, words in parts:
+        if joint == "||" and not code:
+            continue
+        if joint == ";" and code:
+            return code, extra
+        tolerant = words[0] == "try"
+        if tolerant:
+            words = words[1:]
+            if not words:
+                out("do: try needs a command after it", sys.stderr)
+                return 2, extra
         if words[0] in ("start", "stop", "restart", "do", "stats"):
             out("do runs commands on the Blender that runs, not {:s}".format(words[0]),
                 sys.stderr)
@@ -4800,9 +4825,10 @@ def run_batch(args, blender, out, stdin):
                 out(str(ex), sys.stderr)
                 code, more = 2, 0
         extra += more
-        if code:
-            return code, extra
-    return 0, extra
+        if code and tolerant:
+            out("do: {:s} failed (exit {:d}), try goes on".format(words[0], code), sys.stderr)
+            code = 0
+    return code, extra
 
 
 def main(argv=None, stdin=None):
