@@ -21,21 +21,21 @@ replaces or rebuilds what has it, and the scene does not fill up with copies (Bo
 # commands is made from them. A new helper or command: an entry in the topic of its area. A
 # topic without entries is not listed in the core yet.
 REFERENCE = """\
-`run` code has bpy, math, random, Vector and these helpers. One expression returns its value,
-else set `result = ...`; print() works. Paths: relative to your folder.
+`run` code has bpy, math, random, Vector and these helpers. One expression is the result,
+else set `result = ...`; print() works. Paths: from your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
-An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
+An existing name is replaced, a material rebuilt: steps may rerun. A helper name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove objects, unused data; frame range
+  clear(frames=1, fps=24)   remove objects, unused data; frames
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
-      materials: unlit; lit and shadow color, needs a light; lit
+      materials: unlit; lit, shadow color, needs light; lit
   light(kind, name, energy, loc=(0,0,0), target=None)   kind: SUN POINT SPOT AREA
-  world(color, strength=1)   background color
-  camera(loc, target, lens=35)   camera, looks at target; frame() fits all
-  key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   set values, keyframe them
-  render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE on a GPU, else CYCLES
+  world(color, strength=1)   background
+  camera(loc, target, lens=35)   camera aimed at target; frame() fits all
+  key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   keys them
+  render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE if GPU, else CYCLES
 ## session: the Blender, your code, files
   help [TOPIC|NAME ...]   the core; a topic; the entry of a helper or command
   run [FILE|-c CODE] [--timeout S] [--full] [--atomic] [--quiet]   your Python code in
@@ -302,7 +302,8 @@ Patterns as in help textures: mat is a material, an object's or a name; again re
   geonodes(ob, text, name="Nodes")   a Geometry Nodes modifier from text as nodes() reads it:
       i = Input() is ob, Output(...) what it becomes; an object input takes a name
   nodes_text(target)   a node tree as the text nodes() builds again (an object: its Geometry
-      Nodes, else its material): read it, change it, build it
+      Nodes, else its material): read it, change it, build it; red links as # red: lines
+api NodeType: the node as a line of text; api examples: Geometry Nodes trees, tested.
 Type: a short name (Noise Principled ColorRamp Mix Math Bump Image Coords Output) or the
 bl_idname. Inputs by name, spaces as _ (Base_Color=), or in order. A value is a number,
 (x, y, z), "#rrggbb" or "3200K", "text", or a node above: noise (its first output),
@@ -487,17 +488,54 @@ Rain, snow, clouds: help outdoors.
       A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
-  video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
-      H.264 video; Q lossless high medium low; FILE: a sound (wav, mp3) underneath
-  still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
-      .webp .tif; --transparent: no background (png exr webp tif)
   film(transparent=None, motion_blur=None, time_limit=None, denoise=None)   picture settings,
       None leaves one as it is; time_limit: seconds a frame may take, Cycles (EEVEE 5.3+)
   use_gpu()   Cycles on the GPU if there is one, else the CPU; returns the kind
-## compositing: effects on the rendered picture
-  post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0)   effects in every frame, look
-      and still: bloom glow round bright parts (1 is clear), vignette darker corners 0-1,
-      grain 0-1, contrast -1 to 1, aberration color fringes 0-1; post(): none
+## output: videos, stills, thumbnails, in-betweens, a watermark
+  video DIR FILE [--fps N] [--quality Q] [--audio FILE] [--prores]   the rendered frames as a
+      video with titles: .mp4 .mov .mkv .webm (alpha kept) .gif; Q lossless high medium low;
+      --prores: .mov ProRes 422 HQ, 4444 with alpha (Blender 4.5 on)
+  still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
+      .webp .tif; --transparent: no background (png exr webp tif); passes(): multilayer EXR
+  sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames (DIR: or a
+      video) in one picture; --shots: first, middle, last of each shot
+  thumbnail SRC FILE [--frame N] [--title TEXT] [--size 1280x720]   the frame of SRC (a
+      folder of frames or a video) with the most to see, cut to size, the title large in it
+  inbetween DIR OUT [--factor 2]   frames between the rendered ones, by their motion, not
+      rendered: then video OUT FILE; the edges of what moves may smear; retime() is exact
+  watermark(text=None, image=None, corner="bottom right", size=0.04, opacity=0.6)   a text
+      or a logo file that video puts on every frame, as the titles; neither: none
+## formats: sizes for where it goes, 360 and stereo, passes, a product sheet
+  social(kind, fit=True)   the picture's size: youtube 1920x1080, short reel story tiktok
+      1080x1920, square, portrait 1080x1350, x, cinema; or "4:5"; fit: frame() again
+  camera_360(kind="equirect", loc=None, cam=None)   the camera sees all around: equirect
+      (2:1, 360 players, VR), dome (fisheye up), mirrorball; Cycles; None: a lens again
+  stereo(mode="side", eyes=0.065, focus=None)   a picture for each eye in one file: side,
+      over, anaglyph; focus: m where they meet (None: the subjects); mode None: one again
+  passes(*names, clear=False)   passes still FILE.exr writes with the picture: depth mist
+      normal position vector ao diffuse glossy emission shadow index material uv cryptomatte
+  exr_channels(path)   the channels of an EXR file: ["ViewLayer.Depth.Z", ...]
+  product_sheet(ob, path, views=("front","right","back","three-quarter","left","top"),
+      size=480, title=None, background="#ffffff", columns=3)   ob from all sides at one
+      scale, each named, the title over them; ob alone in the scene's light
+## compositing: effects on the rendered picture, a photo behind, color per shot, tone, LUTs
+  post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0, flare=0, defocus=0)   effects
+      in every frame, look and still: bloom glow round bright parts (1 is clear), vignette
+      darker corners 0-1, grain 0-1, contrast -1 to 1, aberration color fringes 0-1, flare
+      streaks and ghosts of the brightest parts 0-1, defocus depth of field by the render's
+      depth, an f-stop (1.4 strong, 8 weak), sharp at the camera's focus; post(): none
+  backdrop(path=None, fit="cover")   a photo behind what renders (cover or stretch), the
+      film transparent; tone(transform="Standard") keeps its colors; None: none
+  shadow_catcher(ob=None)   ob shows only the shadows on it, else transparent: the ground for
+      a backdrop; its material lit (pbr); Cycles; None: none
+  shot_color(start=None, look=None, exposure=None, saturation=None, warmth=None)   the color
+      from frame start (or a shot's name) to the next: look neutral warm cool golden night
+      bleach vivid noir dark bright, warmth -1 to 1; shot(color=) too; shot_color(): none
+  tone(look="none", transform="AgX", exposure=None)   how light becomes color: transform AgX
+      Filmic Standard (flat) "Khronos PBR Neutral" ACES (5.x); look punchy greyscale base
+      high low "very high" "very low" "medium high" "medium low"; exposure in stops
+  grade SRC OUT --lut FILE.cube [--strength 1]   rendered frames (a folder) or a picture
+      through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
   scene   short summary of the scene
   inspect NAME [--why]   facts about objects (* and ? work); --why: why it is or is not seen
@@ -506,19 +544,18 @@ Rain, snow, clouds: help outdoors.
   imgstats FILE   brightness, contrast, % white, % black, saturation of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
-  measure A B   how two objects stand: gap or overlap per axis, which is above
+  measure A B   two objects: gap or overlap per axis, which is above, middles apart
   look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading MODE]   one
       frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
       of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
       side | top, the camera a red cone; --shading: random xray matcap flat texture cavity
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
-      object, point, distance, which way it faces, material
+      object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
       picture, fast like look --fast, nothing rendered
-  sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames in one
-      picture; --shots: first, middle, last of each shot
-  check [DIR] [--video FILE] [--frames N]   quality gate: the scene, rendered frames and their
-      video; prints only problems, E must be fixed, W is a hint; --frames: how many there are
+  check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, rendered frames
+      and their video; prints only problems, E must be fixed, W is a hint; --frames: how many
+      there are; --loop: the film plays round, the last frame leads into the first
 ## assets: import, export, deliver
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
@@ -526,9 +563,11 @@ Rain, snow, clouds: help outdoors.
   import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground] [--probe] [--look PIC]   load()
       as a command, one line on what came in; --probe: only what the file holds (textures
       missing, animation, bones, cm or mm?), scene unchanged; --look: a picture of it alone
-  export FILE [--objects PATTERN] [--no-modifiers] [--from MODEL] [--look PIC] [--web]   objects
-      to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and compared, one
-      line; --from: convert a model file, scene unchanged; --web: an .html beside a glb or gltf
+  export FILE [--objects P] [--no-modifiers] [--from M] [--look PIC] [--web] [--for ENGINE]
+      objects to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and
+      compared: points, materials, bones, the shape over the frames; --from MODEL: convert a
+      model file, scene unchanged; --web: an .html beside a glb or gltf; --for unity unreal
+      godot print (help exchange)
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -536,6 +575,33 @@ Rain, snow, clouds: help outdoors.
   from_svg(path, depth=0.05, size=1, mat=None, name=None, mesh=False, loc=(0,0,0),
       rot=(90,0,0))   a logo: the filled shapes of an SVG, size across, standing like text();
       its colors as materials "SVG #rrggbb" unless mat; mesh: a mesh object
+## exchange: game engines, 3D printing, a library of your own files
+  printable(ob=None, height=None, wall=0.8, bed=(220, 220, 250), fix=False)   can it be 3D
+      printed: size, volume, grams of PLA; E holes non-manifold inside-out too-big, W
+      intersect thin overhang parts; height: mm tall; fix: merge, close holes, turn faces out
+  library(text=None, add=None, kind=None, limit=10)   search your files: .blend contents,
+      models, texture sets, HDRIs, Blender's node groups; each hit is the call that brings it
+      in; add: a folder, kept; kind object material model texture hdri ...; no text: folders
+export FILE --for unity|unreal|godot|print: their settings (unity unreal: .fbx, godot: .glb,
+print: .stl), read back, then what to fix first: scale not applied, no UV, texture sizes,
+heavy meshes, bones a point follows; print: printable() of each mesh.
+## graphics: titles, subtitles, credits over the film; drawings, charts
+  title_card(text, start=1, length="3 s", sub=None, color="#101010", text_color="#f2f2f2",
+      fade=0.5)   a card over the picture, text in its middle, fading in and out (seconds)
+  subtitles(lines, size=0.05, color="#ffffff", clear=True)   at the bottom on a dark band:
+      lines [(from, to, text)] in seconds, "36 f" or "0:01.5", or a .srt file
+  lower_third(title, sub=None, start=1, length="4 s", color="#1d3557", text_color="#ffffff")   a
+      name and a role at the bottom left on a band, sliding in and out
+  credits(lines, start=None, length="6 s", color="#000000", text_color="#ffffff")   lines
+      rolling up over a card; start None: they end with the film
+  titles(clear=False)   the titles of the scene, a line each
+  draw(name, strokes, color="#111111", thickness=0.02, loc=(0,0,0), rot=(90,0,0), fill=None,
+      closed=False)   Grease Pencil lines: strokes [[(x, y), ...], ...] in m, standing as text
+  chart(data, kind="bar", x=None, y=None, size=(6.0,3.0), colors=None, name="Chart",
+      loc=(0,0,0), grow=None, labels=True)   bars or a line of a .csv or of rows, standing;
+      the top value size[1] high; y: a column or a list; grow (start, end): rising, keyed
+Times: frames (48), seconds ("2 s", 2.5) or "0:01.5". video sets the titles over the frames,
+which stay as rendered: look and render do not show them, sheet out/film.mp4 FILE does.
 ## recipes: code and scene files to start from
   build FILE [--add] [--code] [--to F] [--timeout S] [--plan]   a new scene (--add: into this
       one) from YAML or JSON: frames fps render world hdri sky materials objects camera steps
@@ -551,11 +617,12 @@ Rain, snow, clouds: help outdoors.
       also as blender-ai-first init after pip install blender-ai-first[bpy]
 ## script: a script into a scene: shot list, criteria, storyboard
   shot(name, start, end, subject=None, framing="medium", side="front", move="static",
-      focus=None, transition="cut", lens=50)   a camera "Shot <name>" cut to at start:
+      focus=None, transition="cut", lens=50, color=None)   a camera "Shot <name>" cut to at
+      start, color: shot_color() from there:
       framing wide full medium close extreme (or a share); side front back left right
       three-quarter high low above; move static push pull orbit crane handheld follow
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
-      from, move, focus, transition}]; the range ends with the last
+      from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
       visible hidden moves still; NAME fills 10%+; NAME left of NAME; length 5 s; shots 3;
       no E, no W, no CODE; WHEN after them: in shot 2, at 24, 1-48, start, end
@@ -10885,10 +10952,11 @@ def bake():
 # render --estimate and video --fps/--quality/--audio use the functions at the end of the file.
 
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
-    """Settings of the picture, each left as it is when None: transparent background (PNG and
-    EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate": slower,
-    for noisy albedo such as depth of field at few samples). Returns them as they are now."""
+    """Settings of the picture, each left as it is when None: transparent background (PNG,
+    EXR and a .webm video keep it; an .mp4 shows black there), motion_blur, time_limit seconds
+    a frame may take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate":
+    slower, for noisy albedo such as depth of field at few samples). Returns them as they are
+    now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:
@@ -10952,31 +11020,74 @@ _POST = "AI Post"
 _POST_STEPS = (("bloom", "Bloom", "Strength"), ("aberration", "Chromatic Aberration", "Factor"),
                ("contrast", "Tune Image", "Contrast"), ("vignette", "Vignette", "Factor"),
                ("grain", "Film Grain", "Factor"))
+# What is done to the picture, in this order: the photo behind it first (it blurs and glows with
+# the rest), the color of each shot before the film's own contrast, vignette and grain.
+_POST_ORDER = ("backdrop", "defocus", "bloom", "flare", "aberration", "color", "contrast",
+               "vignette", "grain")
 
 
-def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
+def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0, flare=0, defocus=0):
     """Effects on the rendered picture, in every frame, look and still: bloom (a glow around
     bright parts, 1 is clear), vignette (darker corners, 0 to 1), grain (film grain, 0 to 1),
-    contrast (-1 to 1), aberration (color fringes, 0 to 1). All 0: no effects. Again: the
-    effects are set anew. Returns the compositor node tree, or None."""
+    contrast (-1 to 1), aberration (color fringes, 0 to 1), flare (streaks and ghosts of the
+    brightest parts, as a lens makes them, 0 to 1), defocus (depth of field from the render's
+    depth: the f-stop, 1.4 strong, 8 weak; sharp at the camera's focus, focus()). All 0: no
+    effects. Again: the effects are set anew; backdrop() and shot_color() stay. Returns the
+    compositor node tree, or None."""
     scene = bpy.context.scene
     amounts = {"bloom": bloom, "aberration": aberration, "contrast": contrast,
-               "vignette": vignette, "grain": grain}
-    effects = getattr(scene, "compositor_effects", None)
-    # Blender 5.0 to 5.2 have no effects: the scene's compositing node group, which takes the
-    # picture from a Render Layers node.
-    legacy = effects is None
-    if legacy and not hasattr(scene, "compositing_node_group"):
-        return _post_scene_nodes(scene, amounts)
-    if legacy:
+               "vignette": vignette, "grain": grain, "flare": flare, "defocus": defocus}
+    for key, value in amounts.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("post({:s}=) is a number, not {!r}".format(key, value))
+        if value < 0 and key != "contrast":
+            raise ValueError("post({:s}=) is 0 or more, not {!r}".format(key, value))
+    if defocus and scene.camera is None:
+        raise ValueError("post(defocus=) blurs by the camera's focus: the scene has no camera")
+    _post_own(scene)
+    scene["aif_post"] = {key: float(value) for key, value in amounts.items() if value}
+    return _post_build(scene)
+
+
+def _post_own(scene):
+    """Blender 5.0 to 5.2: a compositing node group of the scene's own (not post()'s) is not
+    replaced: an error says how to free it."""
+    if getattr(scene, "compositor_effects", None) is None and \
+            hasattr(scene, "compositing_node_group"):
         old = scene.compositing_node_group
         if old is not None and old.name != _POST:
             raise ValueError("the scene has a compositing node group of its own, {!r}: post() "
                              "would replace it; scene.compositing_node_group = None "
                              "first".format(old.name))
-    else:
-        old = effects.get(_POST)
-    if not any(amounts.values()):
+
+
+def _post_kept(scene):
+    """What post(), backdrop() and shot_color() keep in the scene: (amounts, photo, colors)."""
+    amounts = {key: float(value) for key, value in dict(scene.get("aif_post", {})).items()}
+    photo = scene.get("aif_backdrop")
+    colors = sorted([float(v) for v in row] for row in scene.get("aif_shot_color", []))
+    return amounts, (dict(photo) if photo else None), colors
+
+
+def _post_build(scene):
+    """The scene's compositor anew from what post(), backdrop() and shot_color() keep in it: the
+    photo behind, depth of field, glow and flare, fringes, the color of each shot, contrast,
+    vignette, grain, in this order. Effects of Blender 5.3, the scene's node group of 5.0 to
+    5.2, the scene's node tree before. Nothing kept: none. Returns the node tree, or None."""
+    amounts, photo, colors = _post_kept(scene)
+    wanted = bool(any(amounts.values()) or photo or colors)
+    if amounts.get("defocus"):
+        # The depth of each pixel, which the blur is measured by.
+        bpy.context.view_layer.use_pass_z = True
+    effects = getattr(scene, "compositor_effects", None)
+    # Blender 5.0 to 5.2 have no effects: the scene's compositing node group, which takes the
+    # picture from a Render Layers node.
+    legacy = effects is None
+    if legacy and not hasattr(scene, "compositing_node_group"):
+        return _post_scene_nodes(scene, amounts, photo, colors)
+    _post_own(scene)
+    old = scene.compositing_node_group if legacy else effects.get(_POST)
+    if not wanted:
         if old is not None and legacy:
             scene.compositing_node_group = None
         elif old is not None:
@@ -10987,28 +11098,60 @@ def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
         tree = bpy.data.node_groups.new(_POST, 'CompositorNodeTree')
     tree.nodes.clear()
     tree.interface.clear()
+    tree.animation_data_clear()
     if not legacy:
         tree.interface.new_socket("Image", in_out='INPUT', socket_type='NodeSocketColor')
     tree.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
     begin = tree.nodes.new("CompositorNodeRLayers" if legacy else "NodeGroupInput")
     end = tree.nodes.new("NodeGroupOutput")
     socket = begin.outputs["Image"] if legacy else begin.outputs[0]
+    layers = [begin if legacy else None]
+    place = [0]
+
+    def add(kind, label):
+        node = tree.nodes.new(kind)
+        node.name = node.label = label
+        place[0] += 1
+        node.location = (200 * place[0], 0)
+        return node
+
+    def depth():
+        if layers[0] is None:
+            # An effect of 5.3 gets the picture alone: the depth from the render's layers.
+            layers[0] = tree.nodes.new("CompositorNodeRLayers")
+            layers[0].location = (0, -300)
+        return layers[0].outputs["Depth"]
+
     shipped = {item for names in _shape_assets().values() for item in names}
-    for step, (argument, group, setting) in enumerate(_POST_STEPS):
-        if not amounts[argument]:
-            continue
-        if group == "Bloom" and group not in shipped:
-            # Blender 5.2 ships no Bloom group: the bloom of the Glare node is what it is made of.
-            node = tree.nodes.new("CompositorNodeGlare")
-            node.label = group
-            node.inputs["Type"].default_value = "Bloom"
-            node.inputs["Strength"].default_value = amounts[argument]
-        else:
-            node = essentials(group, tree, **{setting: amounts[argument]})
-        node.location = (200 * (step + 1), 0)
-        tree.links.new(socket, node.inputs[0])
-        socket = node.outputs[0]
-    end.location = (200 * (len(_POST_STEPS) + 1), 0)
+    groups = {argument: (group, setting) for argument, group, setting in _POST_STEPS}
+    for step in _POST_ORDER:
+        if step == "backdrop":
+            if photo:
+                socket = _post_photo(tree, add, socket, photo)
+        elif step == "defocus":
+            if amounts.get("defocus"):
+                socket = _post_defocus(tree, add, socket, depth(), scene, amounts["defocus"])
+        elif step == "flare":
+            if amounts.get("flare"):
+                socket = _post_flare(tree, add, socket, amounts["flare"])
+        elif step == "color":
+            if colors:
+                socket = _post_color(tree, add, socket, colors, scene)
+        elif amounts.get(step):
+            group, setting = groups[step]
+            if group == "Bloom" and group not in shipped:
+                # Blender 5.2 ships no Bloom group: the bloom of the Glare node is what it is
+                # made of.
+                node = add("CompositorNodeGlare", group)
+                node.inputs["Type"].default_value = "Bloom"
+                node.inputs["Strength"].default_value = amounts[step]
+            else:
+                node = essentials(group, tree, **{setting: amounts[step]})
+                place[0] += 1
+                node.location = (200 * place[0], 0)
+            tree.links.new(socket, node.inputs[0])
+            socket = node.outputs[0]
+    end.location = (200 * (place[0] + 1), 0)
     tree.links.new(socket, end.inputs[0])
     if legacy:
         scene.compositing_node_group = tree
@@ -11020,13 +11163,146 @@ def post(bloom=0, vignette=0, grain=0, contrast=0, aberration=0):
     return tree
 
 
-def _post_scene_nodes(scene, amounts):
+def _post_photo(tree, add, socket, photo):
+    """The photo of backdrop() behind the picture: at the render's size, the picture over it.
+    Returns the socket of the two."""
+    node = add("CompositorNodeImage", "Backdrop")
+    node.image = bpy.data.images.load(photo["path"], check_existing=True)
+    size = add("CompositorNodeScale", "Backdrop Size")
+    fit = photo.get("fit", "cover")
+    if "Type" in size.inputs:
+        size.inputs["Type"].default_value = "Render Size"
+        size.inputs["Frame Type"].default_value = _BACKDROP_FITS[fit].title()
+    else:
+        size.space = 'RENDER_SIZE'
+        size.frame_method = _BACKDROP_FITS[fit]
+    tree.links.new(node.outputs["Image"], size.inputs[0])
+    over = add("CompositorNodeAlphaOver", "Backdrop Over")
+    # Blender 5: Background and Foreground; before: two inputs named Image, back first.
+    back = over.inputs["Background"] if "Background" in over.inputs else over.inputs[1]
+    front = over.inputs["Foreground"] if "Foreground" in over.inputs else over.inputs[2]
+    tree.links.new(size.outputs[0], back)
+    tree.links.new(socket, front)
+    return over.outputs[0]
+
+
+def _post_defocus(tree, add, socket, depth, scene, fstop):
+    """Depth of field by the scene camera's lens and focus, at this f-stop. Returns its
+    socket."""
+    node = add("CompositorNodeDefocus", "Defocus")
+    node.scene = scene
+    node.use_zbuffer = True
+    node.f_stop = float(fstop)
+    node.blur_max = 64.0
+    tree.links.new(socket, node.inputs["Image"])
+    tree.links.new(depth, node.inputs["Z"])
+    return node.outputs[0]
+
+
+def _post_glare(node, kind, strength, **settings):
+    """A Glare node of a kind (BLOOM GHOSTS STREAKS ...) at a strength: inputs of Blender 5,
+    properties and inputs of 4.4 and 4.5, properties and mix of 4.2."""
+    if "Type" in node.inputs:
+        node.inputs["Type"].default_value = kind.title()
+        node.inputs["Quality"].default_value = "High"
+    else:
+        node.glare_type = kind
+        node.quality = 'HIGH'
+    names = {"threshold": "Threshold", "streaks": "Streaks", "fade": "Fade",
+             "angle_offset": "Streaks Angle"}
+    for key, value in settings.items():
+        if names[key] in node.inputs:
+            node.inputs[names[key]].default_value = value
+        else:
+            setattr(node, key, value)
+    if "Strength" in node.inputs:
+        node.inputs["Strength"].default_value = strength
+    else:
+        # 4.2: mix -1 is the picture alone, 1 the glare alone.
+        node.mix = max(-0.95, min(0.5, -1.0 + 0.2 * strength))
+
+
+def _post_flare(tree, add, socket, amount):
+    """Ghosts (bright copies along the lens's axis) and six streaks of the brightest parts.
+    Returns the socket after them."""
+    ghosts = add("CompositorNodeGlare", "Flare Ghosts")
+    _post_glare(ghosts, "GHOSTS", 0.25 * amount, threshold=2.0)
+    tree.links.new(socket, ghosts.inputs[0])
+    streaks = add("CompositorNodeGlare", "Flare Streaks")
+    _post_glare(streaks, "STREAKS", 0.4 * amount, threshold=2.0, streaks=6, fade=0.9,
+                angle_offset=0.2)
+    tree.links.new(ghosts.outputs[0], streaks.inputs[0])
+    return streaks.outputs[0]
+
+
+def _post_multiply(add, label):
+    """A node that multiplies the picture by a color: (node, picture in, color in, out). Mix RGB
+    before Blender 5, the Mix node of shaders from 5 on."""
+    if hasattr(bpy.types, "CompositorNodeMixRGB"):
+        node = add("CompositorNodeMixRGB", label)
+        node.blend_type = 'MULTIPLY'
+        node.inputs[0].default_value = 1.0
+        return node, node.inputs[1], node.inputs[2], node.outputs[0]
+    node = add("ShaderNodeMix", label)
+    node.data_type = 'RGBA'
+    node.blend_type = 'MULTIPLY'
+
+    def find(sockets, key):
+        return next(s for s in sockets if s.identifier == key)
+    find(node.inputs, "Factor_Float").default_value = 1.0
+    return (node, find(node.inputs, "A_Color"), find(node.inputs, "B_Color"),
+            find(node.outputs, "Result_Color"))
+
+
+def _shot_tint(warmth):
+    """The color the picture is multiplied by for a warmth from -1 (blue) to 1 (orange): a
+    black body from 13000 K to 3250 K against 6500 K, its brightness kept."""
+    if not warmth:
+        return (1.0, 1.0, 1.0)
+    rgb = [c / w for c, w in zip(_kelvin_linear(6500.0 * 2.0 ** -warmth),
+                                 _kelvin_linear(6500.0))]
+    luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    return tuple(c / luma for c in rgb)
+
+
+def _post_color(tree, add, socket, colors, scene):
+    """The color of each shot: exposure, saturation, warmth, keyed where each starts, held
+    (constant) to the next. Returns the socket after them."""
+    exposure = add("CompositorNodeExposure", "Shot Exposure")
+    saturation = add("CompositorNodeHueSat", "Shot Saturation")
+    _node, picture, tint, out = _post_multiply(add, "Shot Warmth")
+    tree.links.new(socket, exposure.inputs["Image"])
+    tree.links.new(exposure.outputs[0], saturation.inputs["Image"])
+    tree.links.new(saturation.outputs[0], picture)
+    targets = (exposure.inputs["Exposure"], saturation.inputs["Saturation"], tint)
+    rows = [list(row) for row in colors]
+    if rows[0][0] > scene.frame_start:
+        # Before the first shot with a color: the picture as it is.
+        rows.insert(0, [scene.frame_start, 0.0, 1.0, 0.0])
+    for start, stops, amount, warmth in rows:
+        targets[0].default_value = stops
+        targets[1].default_value = amount
+        targets[2].default_value = _shot_tint(warmth) + (1.0,)
+        if len(rows) > 1:
+            for target in targets:
+                target.keyframe_insert("default_value", frame=int(start))
+    for curve in _fcurves(tree):
+        if "Shot " in curve.data_path:
+            for point in curve.keyframe_points:
+                point.interpolation = 'CONSTANT'
+    return out
+
+
+def _post_scene_nodes(scene, amounts, photo=None, colors=()):
     """post() before Blender 5: nodes in the scene's own compositing tree, between its Render
     Layers and Composite node, all named "{_POST} ...". No grain there (no noise node)."""
     scene.use_nodes = True
     tree = scene.node_tree
     for node in [node for node in tree.nodes if node.name.startswith(_POST)]:
         tree.nodes.remove(node)
+    curves = _fcurves(tree)
+    for curve in [c for c in curves if '"' + _POST in c.data_path]:
+        curves.remove(curve)
 
     def first(kind):
         return next((n for n in tree.nodes if n.bl_idname == kind), None) or tree.nodes.new(kind)
@@ -11046,28 +11322,29 @@ def _post_scene_nodes(scene, amounts):
         tree.links.new(socket, node.inputs[into])
         return node.outputs[0]
 
-    if amounts["bloom"]:
+    if photo:
+        socket = _post_photo(tree, add, socket, photo)
+    if amounts.get("defocus"):
+        socket = _post_defocus(tree, add, socket, layers.outputs["Depth"], scene,
+                               amounts["defocus"])
+    if amounts.get("bloom"):
         glare = add("CompositorNodeGlare", "Bloom")
-        glare.glare_type = 'BLOOM'
-        glare.quality = 'HIGH'
-        glare.threshold = 1.0
-        if "Strength" in glare.inputs:
-            # Blender 4.4 and 4.5: the strength of Blender 5; they leave mix aside.
-            glare.inputs["Strength"].default_value = amounts["bloom"]
-        else:
-            # 4.2: mix -1 is the picture alone, 1 the glow alone. -1 + 0.2 * bloom matches the
-            # strength of 4.5 (measured from 0.5 to 3).
-            glare.mix = max(-0.95, min(0.5, -1.0 + 0.2 * amounts["bloom"]))
+        # The strength of 4.2's mix matches the one of 4.5 (measured from 0.5 to 3).
+        _post_glare(glare, "BLOOM", amounts["bloom"], threshold=1.0)
         socket = chain(glare)
-    if amounts["aberration"]:
+    if amounts.get("flare"):
+        socket = _post_flare(tree, add, socket, amounts["flare"])
+    if amounts.get("aberration"):
         lens = add("CompositorNodeLensdist", "Aberration")
         lens.inputs["Dispersion"].default_value = 0.1 * min(1.0, amounts["aberration"])
         socket = chain(lens)
-    if amounts["contrast"]:
+    if colors:
+        socket = _post_color(tree, add, socket, colors, scene)
+    if amounts.get("contrast"):
         bright = add("CompositorNodeBrightContrast", "Contrast")
         bright.inputs["Contrast"].default_value = 50.0 * amounts["contrast"]
         socket = chain(bright)
-    if amounts["vignette"]:
+    if amounts.get("vignette"):
         ellipse = add("CompositorNodeEllipseMask", "Vignette Mask")
         ellipse.width = ellipse.height = 0.95
         ellipse.inputs["Value"].default_value = 1.0
@@ -11080,11 +11357,157 @@ def _post_scene_nodes(scene, amounts):
         mix.inputs[0].default_value = min(1.0, amounts["vignette"])
         tree.links.new(blur.outputs[0], mix.inputs[2])
         socket = chain(mix, 1)
-    if amounts["grain"]:
+    if amounts.get("grain"):
         print("post(): no grain before Blender 5, the rest is set")
     tree.links.new(socket, composite.inputs["Image"])
     scene.render.use_compositing = True
-    return tree if any(amounts.values()) else None
+    return tree if (any(amounts.values()) or photo or colors) else None
+
+
+# backdrop(fit=): how the photo meets the picture's size, as the Scale node says it.
+_BACKDROP_FITS = {"cover": "CROP", "stretch": "STRETCH"}
+
+
+def backdrop(path=None, fit="cover"):
+    """A photo behind what renders, in every frame, look and still: the film is transparent,
+    the picture goes over the photo in the compositor. fit: cover (fills the picture, its
+    edges cut) or stretch (all of it, out of shape). The view transform works on the photo too:
+    tone(transform="Standard") shows it as it is. A shadow on it: shadow_catcher(ground).
+    None: no photo, the film as it was. Returns one line."""
+    scene = bpy.context.scene
+    # A copy: what the scene keeps is gone (freed) once deleted.
+    old = scene.get("aif_backdrop")
+    old = dict(old) if old else None
+    if path is None:
+        if old:
+            del scene["aif_backdrop"]
+            # Transparent as it was, or for a shadow catcher's shadows.
+            scene.render.film_transparent = bool(old.get("transparent")) or bool(
+                _catchers(scene))
+        _post_build(scene)
+        return "no backdrop"
+    if fit not in _BACKDROP_FITS:
+        raise ValueError("fit is one of {:s}, not {!r}".format(" ".join(_BACKDROP_FITS), fit))
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    _post_own(scene)
+    image = bpy.data.images.load(full, check_existing=True)
+    width, height = image.size
+    if not width:
+        raise ValueError("{:s} is no picture Blender reads".format(path))
+    # The film as it was before a backdrop or a shadow catcher made it transparent.
+    before = old["transparent"] if old else scene.get("aif_catcher_transparent",
+                                                      scene.render.film_transparent)
+    scene["aif_backdrop"] = {"path": full, "fit": fit, "transparent": bool(before)}
+    scene.render.film_transparent = True
+    _post_build(scene)
+    view = scene.view_settings.view_transform
+    return "{:s} ({:d}x{:d}) behind the picture, {:s}{:s}".format(
+        os.path.basename(full), width, height, fit, "" if view == "Standard" else
+        "; the view transform {:s} changes its colors too: tone(transform=\"Standard\") keeps "
+        "them".format(view))
+
+
+def _catchers(scene):
+    """The objects of the scene that catch shadows. (Lights have the flag on, it means nothing
+    there.)"""
+    return [ob for ob in scene.objects if ob.is_shadow_catcher and _has_surface(ob)]
+
+
+def shadow_catcher(ob=None):
+    """ob (an object, its name, or a list) shows only the shadows that fall on it: transparent
+    but for them, the ground of a photo behind (backdrop()) or of a film to lay over. Cycles
+    only: the engine becomes Cycles, the film transparent. None: no object catches shadows.
+    Returns one line."""
+    scene = bpy.context.scene
+    if ob is None:
+        names = [each.name for each in _catchers(scene)]
+        for name in names:
+            scene.objects[name].is_shadow_catcher = False
+        if "aif_catcher_transparent" in scene:
+            if not scene.get("aif_backdrop"):
+                # The film as it was before the first catcher.
+                scene.render.film_transparent = bool(scene["aif_catcher_transparent"])
+            del scene["aif_catcher_transparent"]
+        return "no shadow catcher" + (" ({:s} renders again)".format(", ".join(names))
+                                      if names else "")
+    obs = [bpy.data.objects[each] if isinstance(each, str) else each
+           for each in (ob if isinstance(ob, (list, tuple)) else [ob])]
+    flat = [each.name for each in obs if not _has_surface(each)]
+    if flat:
+        raise ValueError("{:s} has no surface to catch shadows on".format(flat[0]))
+    for each in obs:
+        each.is_shadow_catcher = True
+    if "aif_catcher_transparent" not in scene:
+        photo = scene.get("aif_backdrop")
+        scene["aif_catcher_transparent"] = bool(
+            photo["transparent"] if photo else scene.render.film_transparent)
+    scene.render.film_transparent = True
+    engine = scene.render.engine
+    scene.render.engine = 'CYCLES'
+    # A material that takes no light (flat(), an emission) gets no shadow to show.
+    unlit = [each.name for each in obs if each.material_slots and not any(
+        slot.material and slot.material.node_tree and any(
+            node.type.startswith("BSDF") for node in slot.material.node_tree.nodes)
+        for slot in each.material_slots)]
+    return "{:s} {:s} the shadows, the film is transparent{:s}{:s}".format(
+        ", ".join(each.name for each in obs), "catch" if len(obs) > 1 else "catches",
+        "" if engine == 'CYCLES' else "; the engine is Cycles now ({:s} has no shadow "
+        "catcher)".format(engine.replace("BLENDER_", "").replace("_NEXT", "")),
+        "; {:s}: its material takes no light, no shadow shows: pbr()".format(
+            ", ".join(unlit)) if unlit else "")
+
+
+# shot_color(look=): a grade by name: (exposure in stops, saturation, warmth -1 to 1).
+_SHOT_LOOKS = {"neutral": (0.0, 1.0, 0.0), "warm": (0.0, 1.05, 0.5), "cool": (0.0, 0.95, -0.5),
+               "golden": (0.2, 1.15, 0.8), "night": (-1.0, 0.6, -0.7),
+               "bleach": (0.15, 0.45, 0.0), "vivid": (0.0, 1.4, 0.0), "noir": (0.0, 0.0, 0.0),
+               "dark": (-0.7, 1.0, 0.0), "bright": (0.5, 1.0, 0.0)}
+
+
+def shot_color(start=None, look=None, exposure=None, saturation=None, warmth=None):
+    """The color of the picture from frame start on (a frame, or a shot's name: its first) to
+    the next shot_color: look neutral warm cool golden night bleach vivid noir dark bright,
+    exposure (stops), saturation (1 as it is, 0 gray), warmth (-1 blue to 1 orange); numbers
+    given go over the look's. In the compositor: every frame, look, still. start None: from
+    the first frame. No look nor number: that one goes; shot_color(): all go. Returns
+    [(start, exposure, saturation, warmth)]."""
+    scene = bpy.context.scene
+    given = (exposure, saturation, warmth)
+    nothing = look is None and all(value is None for value in given)
+    everything = nothing and start is None
+    if start is None:
+        start = scene.frame_start
+    elif isinstance(start, str):
+        cam = bpy.data.objects.get(start) or bpy.data.objects.get("Shot " + start)
+        if cam is None or "aif_shot" not in cam:
+            shots = sorted(ob.name[5:] for ob in bpy.data.objects if "aif_shot" in ob)
+            raise ValueError("no shot {:s}{:s}".format(start, ": shots " + ", ".join(shots)
+                                                       if shots else ", no shot()"))
+        start = int(cam["aif_shot"]["start"])
+    elif isinstance(start, bool) or not isinstance(start, int):
+        raise ValueError("start is a frame or a shot's name, not {!r}".format(start))
+    if look is not None and look not in _SHOT_LOOKS:
+        raise ValueError("look is one of {:s}, not {!r}".format(" ".join(_SHOT_LOOKS), look))
+    _post_own(scene)
+    rows = [list(row) for row in scene.get("aif_shot_color", [])
+            if not everything and int(row[0]) != start]
+    if not nothing:
+        values = list(_SHOT_LOOKS[look or "neutral"])
+        for index, value in enumerate(given):
+            if value is not None:
+                values[index] = float(value)
+        values[1] = max(0.0, values[1])
+        values[2] = max(-1.0, min(1.0, values[2]))
+        rows.append([float(start)] + values)
+    rows.sort()
+    if rows:
+        scene["aif_shot_color"] = rows
+    elif "aif_shot_color" in scene:
+        del scene["aif_shot_color"]
+    _post_build(scene)
+    return [(int(row[0]), row[1], row[2], row[3]) for row in rows]
 
 
 # -----------------------------------------------------------------------------
@@ -11096,7 +11519,9 @@ def _post_scene_nodes(scene, amounts):
 # Importer and exporter by the ending of a file: (operator, keywords) of bpy.ops.
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
-           ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
+           # No sphere object for each bone to show it by.
+           ".glb": ("import_scene.gltf", {"disable_bone_shape": True}),
+           ".gltf": ("import_scene.gltf", {"disable_bone_shape": True}),
            # The scene keeps its frames: USD and Alembic readers set them to the file's (0-0).
            ".usd": ("wm.usd_import", {"set_frame_range": False}),
            ".usda": ("wm.usd_import", {"set_frame_range": False}),
@@ -11110,11 +11535,16 @@ _EXPORT = {".obj": ("wm.obj_export", {"export_selected_objects": True,
                                        "apply_modifiers": True}),
            ".stl": ("wm.stl_export", {"export_selected_objects": True, "apply_modifiers": True}),
            ".ply": ("wm.ply_export", {"export_selected_objects": True, "apply_modifiers": True}),
-           ".fbx": ("export_scene.fbx", {"use_selection": True, "use_mesh_modifiers": True}),
+           # No end bone added to each chain of bones. glTF: the action each object plays, not
+           # every action of the file (a step run again leaves old ones).
+           ".fbx": ("export_scene.fbx", {"use_selection": True, "use_mesh_modifiers": True,
+                                         "add_leaf_bones": False}),
            ".glb": ("export_scene.gltf", {"use_selection": True, "export_format": 'GLB',
-                                          "export_apply": True}),
+                                          "export_apply": True,
+                                          "export_animation_mode": 'ACTIVE_ACTIONS'}),
            ".gltf": ("export_scene.gltf", {"use_selection": True,
-                                           "export_format": 'GLTF_SEPARATE', "export_apply": True}),
+                                           "export_format": 'GLTF_SEPARATE', "export_apply": True,
+                                           "export_animation_mode": 'ACTIVE_ACTIONS'}),
            ".usd": ("wm.usd_export", {"selected_objects_only": True}),
            ".usdc": ("wm.usd_export", {"selected_objects_only": True}),
            ".usda": ("wm.usd_export", {"selected_objects_only": True}),
@@ -11712,13 +12142,14 @@ def _shot_subject(subject):
 
 
 def shot(name, start, end, subject=None, framing="medium", side="front", move="static",
-         focus=None, transition="cut", lens=50):
+         focus=None, transition="cut", lens=50, color=None):
     """One shot of a shot list, frames start to end: a camera "Shot <name>" on the side of the
     subject (front back left right three-quarter three-quarter-left high low above) at the
     distance where it fills the picture as framing says (wide full medium close extreme, or a
     share: 0.5), aimed at it, cut to at start; move over the shot: static push pull orbit
     crane handheld follow; focus "auto" or a name: depth of field; transition "fade": through
-    black from 6 frames before. Again: replaced. Returns the camera."""
+    black from 6 frames before; color: shot_color() from start on, a look or {look:, exposure:,
+    saturation:, warmth:}. Again: replaced. Returns the camera."""
     import numpy as np
     if end < start:
         raise ValueError("shot {:s}: it ends at {:d}, before it starts at {:d}".format(
@@ -11796,6 +12227,10 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
                 # Through the scene: Blender 4.4 makes no path from the view settings.
                 scene.keyframe_insert("view_settings.exposure", frame=frame)
                 view.exposure = keep
+    if isinstance(color, dict):
+        shot_color(start, **color)
+    elif color is not None:
+        shot_color(start, color)
     return cam
 
 
@@ -11816,13 +12251,15 @@ def _shot_frames(spec, fps):
 
 
 def shot_list(entries):
-    """A shot list: [{name, for, subject, framing, from, move, focus, transition}, ...], each
+    """A shot list: [{name, for, subject, framing, from, move, focus, transition, color}, ...],
+    each
     shot() after the last (for: "2 s" or frames); the scene's range ends with the last.
     Returns [(name, start, end)]."""
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     start, made = scene.frame_start, []
-    keys = {"name", "for", "subject", "framing", "from", "move", "focus", "transition", "lens"}
+    keys = {"name", "for", "subject", "framing", "from", "move", "focus", "transition", "lens",
+            "color"}
     for number, entry in enumerate(entries):
         if not isinstance(entry, dict):
             raise ValueError("shots[{:d}]: a shot is {{name:, for:, subject:, ...}}, not "
@@ -11837,7 +12274,8 @@ def shot_list(entries):
             shot(name, start, start + length - 1, subject=entry.get("subject"),
                  framing=entry.get("framing", "medium"), side=entry.get("from", "front"),
                  move=entry.get("move", "static"), focus=entry.get("focus"),
-                 transition=entry.get("transition", "cut"), lens=entry.get("lens", 50))
+                 transition=entry.get("transition", "cut"), lens=entry.get("lens", 50),
+                 color=entry.get("color"))
         except Exception as exc:
             raise type(exc)("shots[{:d}]: {}".format(number, exc)) from None
         made.append((name, start, start + length - 1))
@@ -12221,6 +12659,7 @@ def nodes_text(target):
         finally:
             tree.nodes.remove(fresh)
         lines.append("{:s} = {:s}({:s})".format(names[node.name], word, ", ".join(parts)))
+    lines += ["# red: " + problem for problem in _node_problems(tree)]
     return "\n".join(lines)
 
 
@@ -12764,6 +13203,1855 @@ def aif_sim_detach(blend):
 
 
 # -----------------------------------------------------------------------------
+# Wave 37, text, 2D and output: titles over the film (a card, subtitles, a lower third,
+# credits) that video sets as text strips, Grease Pencil lines, charts of a CSV file,
+# what Blender marks red in node trees, GIF and WebM, a sheet of a video.
+
+# Text over the film as a title program puts it: a title card, subtitles, a lower third,
+# rolling credits. Kept in the scene (scene["aif_titles"], saved with the .blend); `video` sets
+# them over the frames as text strips of the sequencer, the frames stay as rendered.
+_TITLE_KINDS = ("card", "subtitle", "lower", "credits")
+
+
+def _title_list(scene):
+    """The titles of the scene as plain dicts."""
+    return [item.to_dict() if hasattr(item, "to_dict") else dict(item)
+            for item in scene.get("aif_titles", [])]
+
+
+def _title_time(value, fps, what, seconds=False):
+    """Frames from the start of the film of a time: frames (48), seconds ("2 s", 2.5),
+    "1:02.5" or "00:01:02,500" (as in a .srt file); seconds: a bare number is seconds."""
+    if seconds and not isinstance(value, bool) and re.fullmatch(
+            r"\s*\d+(?:\.\d+)?\s*", str(value)):
+        return round(float(value) * fps)
+    if isinstance(value, str):
+        found = re.fullmatch(r"\s*(?:(\d+):)?(\d+):(\d+(?:[.,]\d+)?)\s*", value)
+        if found:
+            hours, minutes, seconds = found.groups()
+            total = int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds.replace(",", "."))
+            return round(total * fps)
+    try:
+        return _shot_frames(value, fps)
+    except ValueError:
+        raise ValueError("{:s}: a time is frames (48), seconds (\"2 s\", 2.5) or \"1:02.5\", "
+                         "not {!r}".format(what, value)) from None
+
+
+def _title_add(entry, same=None):
+    """Put a title into the scene, in place of those same(entry) says are the same."""
+    scene = bpy.context.scene
+    have = [item for item in _title_list(scene) if not (same and same(item))]
+    have.append(entry)
+    scene["aif_titles"] = have
+    return have
+
+
+def title_card(text, start=1, length="3 s", sub=None, color="#101010", text_color="#f2f2f2",
+               fade=0.5):
+    """A card over the whole picture, text in its middle (sub: a smaller line under it), from
+    frame start for length (frames or "3 s"), fading in and out over fade seconds. `video`
+    puts it over the frames. Again at the same start: replaced. Returns the titles."""
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    frames = _title_time(length, fps, "title_card length")
+    col(color), col(text_color)
+    return _title_add({"kind": "card", "start": int(start), "frames": frames, "text": str(text),
+                       "sub": str(sub) if sub else "", "color": color,
+                       "text_color": text_color, "fade": round(float(fade) * fps)},
+                      lambda item: item["kind"] == "card" and item["start"] == int(start))
+
+
+def _srt_lines(path):
+    """[(from, to, text)] of a .srt file."""
+    with open(path, encoding="utf-8-sig") as fh:
+        blocks = re.split(r"\n\s*\n", fh.read().replace("\r\n", "\n").strip())
+    lines = []
+    for block in blocks:
+        rows = block.strip().split("\n")
+        when = next((i for i, row in enumerate(rows) if "-->" in row), None)
+        if when is None:
+            continue
+        begin, end = (part.strip() for part in rows[when].split("-->"))
+        lines.append((begin, end.split()[0], "\n".join(rows[when + 1:]).strip()))
+    if not lines:
+        raise ValueError("subtitles: no subtitle in {:s}: blocks of a number, 00:00:01,000 --> "
+                         "00:00:03,000 and the text".format(path))
+    return lines
+
+
+def subtitles(lines, size=0.05, color="#ffffff", clear=True):
+    """Subtitles at the bottom, centered, on a dark band: lines [(from, to, text)], times in
+    seconds (1.5), frames ("36 f") or "0:01.5", or a .srt file; size: of the letters, a share
+    of the picture's height. clear: the old ones go first. Returns the titles."""
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    if isinstance(lines, str):
+        if not os.path.isfile(lines):
+            raise ValueError("subtitles: no file {:s}; or give [(from, to, text), ...]".format(
+                os.path.abspath(lines)))
+        lines = _srt_lines(lines)
+    col(color)
+    entries = []
+    for number, row in enumerate(lines):
+        if len(row) != 3:
+            raise ValueError("subtitles[{:d}]: (from, to, text), not {!r}".format(number, row))
+        begin = _title_time(row[0], fps, "subtitles[{:d}]".format(number), seconds=True)
+        end = _title_time(row[1], fps, "subtitles[{:d}]".format(number), seconds=True)
+        if end <= begin:
+            raise ValueError("subtitles[{:d}]: it ends at {!r}, not after it starts at "
+                             "{!r}".format(number, row[1], row[0]))
+        entries.append({"kind": "subtitle", "start": scene.frame_start + begin,
+                        "frames": end - begin, "text": str(row[2]), "size": float(size),
+                        "text_color": color})
+    # All read before the old ones go: a wrong line leaves them.
+    if clear:
+        scene["aif_titles"] = [item for item in _title_list(scene) if item["kind"] != "subtitle"]
+    for entry in entries:
+        _title_add(entry)
+    return _title_list(scene)
+
+
+def lower_third(title, sub=None, start=1, length="4 s", color="#1d3557", text_color="#ffffff"):
+    """A name (title) and a line under it (sub, a role) at the bottom left on a band of color,
+    sliding in at frame start and out after length. Again at the same start: replaced.
+    Returns the titles."""
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    col(color), col(text_color)
+    return _title_add({"kind": "lower", "start": int(start),
+                       "frames": _title_time(length, fps, "lower_third length"),
+                       "text": str(title), "sub": str(sub) if sub else "", "color": color,
+                       "text_color": text_color},
+                      lambda item: item["kind"] == "lower" and item["start"] == int(start))
+
+
+def credits(lines, start=None, length="6 s", color="#000000", text_color="#ffffff"):
+    """Rolling credits: lines (a list or text with line breaks) move up over a card from frame
+    start (None: they end with the film) for length. Again: replaced. Returns the titles."""
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    frames = _title_time(length, fps, "credits length")
+    text = "\n".join(lines) if isinstance(lines, (list, tuple)) else str(lines)
+    first = scene.frame_end - frames + 1 if start is None else int(start)
+    col(color), col(text_color)
+    return _title_add({"kind": "credits", "start": first, "frames": frames, "text": text,
+                       "color": color, "text_color": text_color},
+                      lambda item: item["kind"] == "credits")
+
+
+def _watermark_into(strips, item, edit, channel):
+    """The watermark as a strip over the whole film of the edit scene."""
+    width, height = edit.render.resolution_x, edit.render.resolution_y
+    across, up = _CORNERS[item["corner"]]
+    length = edit.frame_end
+    if item["text"]:
+        mark = _strip_new(strips, "Watermark", 'TEXT', channel, 1, length)
+        _strip_text(mark, item["text"], height * item["size"], "#ffffff",
+                    (0.03 if across == "LEFT" else 0.97, 0.04 if up == "BOTTOM" else 0.96),
+                    (across, up))
+    else:
+        mark = strips.new_image("Watermark", item["image"], channel, 1, fit_method='ORIGINAL')
+        # .duration from Blender 5.1, frame_final_duration before.
+        setattr(mark, "duration" if hasattr(mark, "duration") else "frame_final_duration", length)
+        picture = bpy.data.images.load(item["image"], check_existing=False)
+        try:
+            wide, tall = picture.size
+        finally:
+            bpy.data.images.remove(picture)
+        # Its pixels as they are, scaled to its share of the height, moved from the middle.
+        scale = height * item["size"] / tall
+        mark.transform.scale_x = mark.transform.scale_y = scale
+        margin = 0.03 * height
+        half_w, half_h = wide * scale / 2, tall * scale / 2
+        mark.transform.offset_x = (width / 2 - margin - half_w) * (1 if across == "RIGHT" else -1)
+        mark.transform.offset_y = (height / 2 - margin - half_h) * (1 if up == "TOP" else -1)
+        mark.blend_type = 'ALPHA_OVER'
+    mark.blend_alpha = item["opacity"]
+
+
+def titles(clear=False):
+    """The titles of the scene, a line each (kind, frames, text); clear=True: none left."""
+    scene = bpy.context.scene
+    if clear:
+        scene["aif_titles"] = []
+    return ["watermark, all frames: {:s}".format(item["text"] or os.path.basename(
+        item["image"])) if item["kind"] == "watermark" else "{:s} {:d}-{:d}: {:s}".format(
+            item["kind"], item["start"], item["start"] + item["frames"] - 1,
+            item["text"].replace("\n", " / ")[:60])
+            for item in sorted(_title_list(scene), key=lambda item: item["start"])]
+
+
+def _strip_new(strips, name, kind, channel, start, frames):
+    """An effect strip (TEXT, COLOR) over frames: frame_end before Blender 4.4, length after."""
+    try:
+        return strips.new_effect(name, type=kind, channel=channel, frame_start=start,
+                                 length=frames)
+    except TypeError:
+        return strips.new_effect(name, type=kind, channel=channel, frame_start=start,
+                                 frame_end=start + frames)
+
+
+def _strip_color(color):
+    """A color as the strips of the sequencer take it: sRGB, not linear as col() gives."""
+    return _srgb_tuple(col(color))
+
+
+def _strip_text(strip, text, size, color, where, anchor=("CENTER", "CENTER"), box=None,
+                wrap=0.9):
+    """The settings of a text strip, by the names of this Blender (anchor_x or align_x)."""
+    strip.text = text
+    strip.font_size = max(8, round(size))
+    strip.color = (*_strip_color(color), 1.0)
+    strip.location = where
+    strip.wrap_width = wrap
+    for name, value in (("anchor_x", anchor[0]), ("anchor_y", anchor[1])):
+        if hasattr(strip, name):
+            setattr(strip, name, value)
+        else:
+            setattr(strip, name.replace("anchor", "align"), value)
+    if hasattr(strip, "alignment_x"):
+        strip.alignment_x = anchor[0]
+    strip.use_shadow = box is None
+    if box is not None:
+        strip.use_box = True
+        strip.box_color = box
+        strip.box_margin = 0.012
+    strip.blend_type = 'ALPHA_OVER'
+
+
+def _strip_keys(strip, path, keys):
+    """Keys of a strip's property: [(frame, value)]."""
+    for frame, value in keys:
+        setattr(strip, path, value)
+        strip.keyframe_insert(path, frame=frame)
+
+
+def _titles_into(edit, source, height, factor=1):
+    """The titles of the source scene as strips of the edit scene, over the frames on channel 1
+    (frame 1 there is the first frame of the film); factor: frames there for one of the scene
+    (inbetween)."""
+    strips = _strips(edit.sequence_editor)
+    shift = 1 - source.frame_start
+    channel = 2
+    for number, item in enumerate(sorted(_title_list(source), key=lambda t: t["start"])):
+        start = round((item["start"] + shift - 1) * factor) + 1
+        frames = max(1, round(item["frames"] * factor))
+        item = dict(item, fade=round(item.get("fade", 0) * factor))
+        name = "Title {:d}".format(number + 1)
+        if item["kind"] == "watermark":
+            _watermark_into(strips, item, edit, channel)
+            channel += 1
+        elif item["kind"] == "card":
+            back = _strip_new(strips, name + " card", 'COLOR', channel, start, frames)
+            back.color = _strip_color(item["color"])
+            words = _strip_new(strips, name, 'TEXT', channel + 1, start, frames)
+            _strip_text(words, item["text"], height * 0.09, item["text_color"],
+                        (0.5, 0.55 if item["sub"] else 0.5))
+            made = [back, words]
+            if item["sub"]:
+                under = _strip_new(strips, name + " sub", 'TEXT', channel + 2, start, frames)
+                _strip_text(under, item["sub"], height * 0.045, item["text_color"], (0.5, 0.42))
+                made.append(under)
+            fade = max(0, min(item["fade"], frames // 2))
+            if fade:
+                # At the start of the film it stands from the first frame, it only fades out.
+                keys = ([(start, 0.0), (start + fade, 1.0)] if start > 1 else []) + [
+                    (start + frames - fade, 1.0), (start + frames, 0.0)]
+                for strip in made:
+                    _strip_keys(strip, "blend_alpha", keys)
+            channel += 3
+        elif item["kind"] == "subtitle":
+            words = _strip_new(strips, name, 'TEXT', channel, start, frames)
+            _strip_text(words, item["text"], height * item["size"], item["text_color"],
+                        (0.5, 0.06), ("CENTER", "BOTTOM"), box=(0.0, 0.0, 0.0, 0.6), wrap=0.8)
+            channel += 1
+        elif item["kind"] == "lower":
+            band = (*_strip_color(item["color"]), 0.92)
+            words = _strip_new(strips, name, 'TEXT', channel, start, frames)
+            _strip_text(words, item["text"], height * 0.055, item["text_color"], (0.06, 0.17),
+                        ("LEFT", "BOTTOM"), box=band, wrap=0.6)
+            made = [words]
+            if item["sub"]:
+                under = _strip_new(strips, name + " sub", 'TEXT', channel + 1, start, frames)
+                _strip_text(under, item["sub"], height * 0.035, item["text_color"],
+                            (0.06, 0.1), ("LEFT", "BOTTOM"), box=band, wrap=0.6)
+                made.append(under)
+            slide = max(1, min(10, frames // 4))
+            for strip in made:
+                y = strip.location[1]
+                _strip_keys(strip, "location", [(start, (-0.5, y)), (start + slide, (0.06, y)),
+                                                (start + frames - slide, (0.06, y)),
+                                                (start + frames, (-0.5, y))])
+            channel += 2
+        elif item["kind"] == "credits":
+            back = _strip_new(strips, name + " card", 'COLOR', channel, start, frames)
+            back.color = _strip_color(item["color"])
+            words = _strip_new(strips, name, 'TEXT', channel + 1, start, frames)
+            rows = item["text"].count("\n") + 1
+            size = height * 0.05
+            _strip_text(words, item["text"], size, item["text_color"], (0.5, 0.0),
+                        ("CENTER", "TOP"))
+            tall = rows * size * 1.3 / height
+            _strip_keys(words, "location", [(start, (0.5, -0.02)),
+                                            (start + frames, (0.5, 1.02 + tall))])
+            channel += 2
+    return channel - 2
+
+
+def draw(name, strokes, color="#111111", thickness=0.02, loc=(0, 0, 0), rot=(90, 0, 0),
+         fill=None, closed=False):
+    """Lines drawn with Grease Pencil: strokes [[(x, y), ...], ...] in meters on the object's
+    plane, which stands facing -Y as text does (rot=(0, 0, 0): flat on the ground); a point may
+    be (x, y, z). color and thickness (m) of the lines; fill: a color inside each stroke;
+    closed: each ends where it started. Grease Pencil 3 from Blender 4.3, the older one before.
+    Again: replaced. Returns the object."""
+    scene = bpy.context.scene
+    if not strokes or any(len(stroke) < 2 for stroke in strokes):
+        raise ValueError("draw: strokes are lists of 2 or more points: [[(0, 0), (1, 1)], ...]")
+    rows = [[tuple(float(v) for v in point) + (0.0,) * (3 - len(point)) for point in stroke]
+            for stroke in strokes]
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        data = old.data
+        bpy.data.objects.remove(old, do_unlink=True)
+        for store in (getattr(bpy.data, "grease_pencils_v3", None), bpy.data.grease_pencils):
+            if data is not None and data.users == 0 and store is not None and \
+                    store.get(data.name) == data:
+                store.remove(data)
+                break
+    mat = bpy.data.materials.get(name + " Ink") or bpy.data.materials.new(name + " Ink")
+    if mat.grease_pencil is None:
+        bpy.data.materials.create_gpencil_data(mat)
+    style = mat.grease_pencil
+    style.color = (*col(color), 1.0)
+    if bpy.app.version < (5, 1):
+        # From 5.1 a stroke is filled by its fill_id, the material only gives the color.
+        style.show_stroke = True
+        style.show_fill = fill is not None
+    if fill is not None:
+        style.fill_color = (*col(fill), 1.0)
+    new = hasattr(bpy.types, "GreasePencilv3") or not hasattr(bpy.types, "GPencilStroke")
+    if new:
+        # Blender 4.3 to 4.5 keep Grease Pencil 3 apart; an empty store is false, so no `or`.
+        store = getattr(bpy.data, "grease_pencils_v3", None)
+        if store is None:
+            store = bpy.data.grease_pencils
+        data = store.new(name)
+        data.materials.append(mat)
+        layer = data.layers.new("Lines")
+        drawing = layer.frames.new(scene.frame_start).drawing
+        drawing.add_strokes([len(stroke) for stroke in rows])
+        for number, (stroke, points) in enumerate(zip(drawing.strokes, rows)):
+            stroke.cyclic = bool(closed)
+            stroke.material_index = 0
+            if fill is not None and hasattr(stroke, "fill_id"):
+                stroke.fill_id = number + 1
+            for point, place in zip(stroke.points, points):
+                point.position = place
+                point.radius = float(thickness) / 2
+    else:
+        data = bpy.data.grease_pencils.new(name)
+        data.materials.append(mat)
+        layer = data.layers.new("Lines")
+        frame = layer.frames.new(scene.frame_start)
+        for points in rows:
+            stroke = frame.strokes.new()
+            stroke.display_mode = '3DSPACE'
+            stroke.line_width = max(1, round(float(thickness) * 1000))
+            stroke.use_cyclic = bool(closed)
+            stroke.material_index = 0
+            stroke.points.add(len(points))
+            for point, place in zip(stroke.points, points):
+                point.co = place
+                point.pressure = 1.0
+    ob = bpy.data.objects.new(name, data)
+    scene.collection.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = tuple(math.radians(a) for a in rot)
+    return ob
+
+
+def _chart_rows(data, x, y):
+    """(labels, {series: values}) of a CSV file, or of rows [(label, value), ...] or
+    [{column: value}, ...]."""
+    import csv
+    if isinstance(data, str):
+        if not os.path.isfile(data):
+            raise ValueError("chart: no file {:s}".format(os.path.abspath(data)))
+        with open(data, newline="", encoding="utf-8-sig") as fh:
+            sample = fh.read(4096)
+            fh.seek(0)
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t") if sample.strip() else \
+                csv.excel
+            rows = list(csv.DictReader(fh, dialect=dialect))
+    elif data and isinstance(data[0], dict):
+        rows = [dict(row) for row in data]
+    else:
+        rows = [{"label": row[0], "value": row[1]} for row in data]
+    if not rows:
+        raise ValueError("chart: no rows")
+    columns = list(rows[0])
+
+    def number(value):
+        try:
+            return float(str(value).replace(",", ".") if str(value).count(",") == 1 and
+                         "." not in str(value) else value)
+        except (TypeError, ValueError):
+            return None
+    numeric = [c for c in columns if all(number(row[c]) is not None for row in rows)]
+    x = x or next((c for c in columns if c not in numeric), columns[0])
+    wanted = [y] if isinstance(y, str) else list(y) if y else [c for c in numeric if c != x][:1]
+    missing = [c for c in [x] + wanted if c not in columns]
+    if missing or not wanted:
+        raise ValueError("chart: no column {:s}; there are: {:s}".format(
+            ", ".join(missing) or "of numbers", ", ".join(columns)))
+    bad = [c for c in wanted if c not in numeric]
+    if bad:
+        raise ValueError("chart: column {:s} holds more than numbers".format(bad[0]))
+    return [str(row[x]) for row in rows], {c: [number(row[c]) for row in rows] for c in wanted}
+
+
+# Colors of the series of a chart, one after the other.
+_CHART_COLORS = ("#2a9d8f", "#e76f51", "#264653", "#e9c46a", "#8ab17d", "#9b5de5")
+
+
+def chart(data, kind="bar", x=None, y=None, size=(6.0, 3.0), colors=None, name="Chart",
+          loc=(0, 0, 0), grow=None, labels=True):
+    """A bar or line chart standing on the ground, facing -Y: data a .csv file (the first row
+    names the columns) or rows [(label, value)] or [{column: value}]; x: the column of the
+    labels (the first that is not numbers), y: a column of values or a list of them, side by
+    side, a color each; size (width, height) in meters, the largest value as high; grow
+    (start, end): the bars rise, the line draws itself, keyed; labels: names under, values over.
+    Again: replaced. Returns the empty that holds it."""
+    names, series = _chart_rows(data, x, y)
+    if kind not in ("bar", "line"):
+        raise ValueError("chart: kind is bar or line, not {!r}".format(kind))
+    for old in [o for o in bpy.data.objects if o.get("aif_chart") == name]:
+        bpy.data.objects.remove(old, do_unlink=True)
+    scene = bpy.context.scene
+    holder = bpy.data.objects.new(name, None)
+    scene.collection.objects.link(holder)
+    holder["aif_chart"] = name
+    holder.location = loc
+    width, height = float(size[0]), float(size[1])
+    values = [v for column in series.values() for v in column]
+    top = max(max(values), 0.0)
+    low = min(min(values), 0.0)
+    scale = height / ((top - low) or 1.0)
+    slot = width / len(names)
+    palette = list(colors or _CHART_COLORS)
+    made = []
+
+    def keep(ob):
+        ob.parent = holder
+        ob["aif_chart"] = name
+        made.append(ob)
+        return ob
+    ink = flat(name + " Ink", "#333333")
+    base = keep(add("cube", ink, name + " Axis", loc=(0, 0, -low * scale), size=1,
+                    scale=(width + slot * 0.3, 0.02, 0.01)))
+    base.location.x = 0.0
+    count = len(series)
+    for index, (column, numbers) in enumerate(series.items()):
+        mat = pbr("{:s} {:s}".format(name, column), palette[index % len(palette)],
+                  roughness=0.5)
+        if kind == "bar":
+            each = slot * 0.75 / count
+            for i, value in enumerate(numbers):
+                tall = max(abs(value) * scale, 1e-4)
+                cx = -width / 2 + slot * (i + 0.5) - slot * 0.375 + each * (index + 0.5)
+                bar = keep(add("cube", mat, "{:s} {:s} {:d}".format(name, column, i + 1),
+                               size=1, loc=(cx, 0, -low * scale)))
+                bar.data.transform(Matrix.Translation((0, 0, 0.5 if value >= 0 else -0.5)))
+                bar.scale = (each * 0.9, each * 0.9, tall)
+                if grow:
+                    first, last = grow
+                    bar.scale.z = 1e-4
+                    bar.keyframe_insert("scale", index=2, frame=first)
+                    bar.scale.z = tall
+                    bar.keyframe_insert("scale", index=2, frame=last)
+                if labels:
+                    words = keep(text("{:g}".format(value), ink, "{:s} {:s} {:d} value".format(
+                        name, column, i + 1), size=min(0.25, slot * 0.3), extrude=0.0,
+                        loc=(cx, -each, -low * scale + (tall if value >= 0 else -tall) +
+                             (0.06 if value >= 0 else -0.3))))
+                    words.parent = holder
+        else:
+            points = [(-width / 2 + slot * (i + 0.5), 0.0, (value - low) * scale)
+                      for i, value in enumerate(numbers)]
+            line = keep(tube("{:s} {:s} line".format(name, column), points, 0.03, mat,
+                             smooth=False))
+            for i, place in enumerate(points):
+                keep(add("sphere", mat, "{:s} {:s} {:d}".format(name, column, i + 1),
+                         loc=place, radius=0.07))
+            if grow:
+                first, last = grow
+                cut = line.modifiers.new("Grow", 'BUILD')
+                cut.frame_start = first
+                cut.frame_duration = max(1, last - first)
+    if labels:
+        for i, label in enumerate(names):
+            keep(text(label, ink, "{:s} label {:d}".format(name, i + 1),
+                      size=min(0.25, slot * 0.3), extrude=0.0,
+                      loc=(-width / 2 + slot * (i + 0.5), -0.05, -low * scale - 0.32)))
+        if count > 1:
+            for index, column in enumerate(series):
+                keep(text(column, pbr("{:s} {:s}".format(name, column),
+                                      palette[index % len(palette)]),
+                          "{:s} key {:d}".format(name, index + 1), size=0.22, extrude=0.0,
+                          loc=(width / 2 + 0.3, -0.05, height - 0.35 * index), align="LEFT"))
+    holder.location = loc
+    return holder
+
+
+def _node_problems(tree):
+    """What Blender marks red in a node tree, and what leaves it without effect: a line each."""
+    found = []
+    for link in tree.links:
+        if not link.is_valid:
+            found.append("{:s}.{:s} -> {:s}.{:s} does not fit ({:s} into {:s})".format(
+                link.from_node.name, link.from_socket.name, link.to_node.name,
+                link.to_socket.name, link.from_socket.type.lower(),
+                link.to_socket.type.lower()))
+    for node in tree.nodes:
+        if node.mute:
+            continue
+        if node.bl_idname.endswith("NodeGroup") and node.node_tree is None:
+            found.append("{:s}: a group node without a group".format(node.name))
+        if node.bl_idname in ("ShaderNodeTexImage", "ShaderNodeTexEnvironment",
+                              "CompositorNodeImage"):
+            image = node.image
+            if image is None:
+                found.append("{:s}: no image (renders pink)".format(node.name))
+    # A Material Output without input: check says it as E material-output.
+    outputs = [n for n in tree.nodes if n.bl_idname in ("ShaderNodeOutputWorld",
+                                                        "NodeGroupOutput")]
+    if tree.bl_idname == "GeometryNodeTree" and not outputs:
+        found.append("no Group Output: the modifier gives nothing")
+    for node in outputs:
+        if not getattr(node, "is_active_output", True):
+            continue
+        if node.bl_idname == "NodeGroupOutput" and tree.bl_idname == "ShaderNodeTree":
+            continue
+        if node.inputs and not any(s.is_linked for s in node.inputs if s.enabled):
+            found.append("{:s}: nothing goes into it".format(node.name))
+    return found
+
+
+def aif_node_problems(objects):
+    """[(owner, problem)] of the materials and Geometry Nodes of the objects and the world."""
+    seen, found = set(), []
+    trees = []
+    world = bpy.context.scene.world
+    if world is not None and world.node_tree is not None:
+        trees.append(("world " + world.name, world.node_tree))
+    for ob in objects:
+        for slot in getattr(ob, "material_slots", ()):
+            mat = slot.material
+            # use_nodes: always on from Blender 5.0, and deprecated.
+            if mat is not None and mat.node_tree is not None and \
+                    (bpy.app.version >= (5, 0) or mat.use_nodes):
+                trees.append(("material " + mat.name, mat.node_tree))
+        for mod in getattr(ob, "modifiers", ()):
+            if mod.type == 'NODES' and mod.node_group is not None and mod.show_render:
+                trees.append(("{:s} modifier {:s}".format(ob.name, mod.name), mod.node_group))
+    for owner, tree in trees:
+        # The trees of materials and worlds all have the same name: told apart by where they are.
+        if tree.as_pointer() in seen:
+            continue
+        seen.add(tree.as_pointer())
+        found += [(owner, problem) for problem in _node_problems(tree)]
+    return found
+
+
+# video FILE.gif: Blender writes no GIF. Written here: a palette by k-means over pixels of all
+# frames, each pixel its nearest color, LZW codes kept at 9 bits (a clear code every 254), so
+# no dictionary is needed: larger than a packed GIF, but plain numpy and quick.
+_GIF_CLEAR_EVERY = 254
+
+
+def _gif_palette(frames, colors=256, rounds=8):
+    """(colors, 3) uint8: k-means of pixels sampled from all frames (uint8 RGB arrays)."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    each = max(1, 12000 // len(frames))
+    pick = np.concatenate([f.reshape(-1, 3)[rng.integers(0, f.shape[0] * f.shape[1], each)]
+                           for f in frames]).astype(np.float32)
+    order = np.argsort(pick @ np.array([0.3, 0.59, 0.11], dtype=np.float32))
+    centers = pick[order[np.linspace(0, len(pick) - 1, colors).astype(int)]].copy()
+    for _ in range(rounds):
+        near = np.empty(len(pick), dtype=np.int64)
+        for at in range(0, len(pick), 2000):
+            part = pick[at:at + 2000]
+            near[at:at + 2000] = ((part[:, None, :] - centers[None]) ** 2).sum(axis=2).argmin(1)
+        sums = np.zeros((colors, 3), dtype=np.float64)
+        np.add.at(sums, near, pick)
+        counts = np.bincount(near, minlength=colors)
+        used = counts > 0
+        centers[used] = (sums[used] / counts[used, None]).astype(np.float32)
+    return np.clip(np.round(centers), 0, 255).astype(np.uint8)
+
+
+def _gif_lookup(palette):
+    """The nearest palette index of every color of 5 bits a channel: (32768,) uint8."""
+    import numpy as np
+    steps = np.arange(32, dtype=np.float32) * 8 + 4
+    cells = np.stack(np.meshgrid(steps, steps, steps, indexing="ij"), axis=-1).reshape(-1, 3)
+    table = palette.astype(np.float32)
+    found = np.empty(len(cells), dtype=np.uint8)
+    for at in range(0, len(cells), 4096):
+        part = cells[at:at + 4096]
+        found[at:at + 4096] = ((part[:, None, :] - table[None]) ** 2).sum(axis=2).argmin(1)
+    return found
+
+
+def _gif_data(indices):
+    """The LZW image data of palette indices (uint8), code size 8, as GIF sub-blocks."""
+    import numpy as np
+    flat = indices.ravel().astype(np.uint16)
+    clear, end = 256, 257
+    blocks = np.array_split(flat, max(1, math.ceil(len(flat) / _GIF_CLEAR_EVERY)))
+    codes = np.concatenate([np.concatenate(([clear], block)) for block in blocks] +
+                           [np.array([end], dtype=np.uint16)]).astype(np.uint16)
+    bits = ((codes[:, None] >> np.arange(9, dtype=np.uint16)) & 1).astype(np.uint8).ravel()
+    bits = np.concatenate((bits, np.zeros((-len(bits)) % 8, dtype=np.uint8)))
+    data = np.packbits(bits.reshape(-1, 8), axis=1, bitorder="little").ravel().tobytes()
+    out = bytearray([8])
+    for at in range(0, len(data), 255):
+        chunk = data[at:at + 255]
+        out.append(len(chunk))
+        out += chunk
+    out.append(0)
+    return bytes(out)
+
+
+def _gif_write(path, frames, fps):
+    """frames: uint8 (height, width, 3) arrays, top row first; a GIF that loops."""
+    import struct
+    palette = _gif_palette(frames)
+    lookup = _gif_lookup(palette)
+    height, width = frames[0].shape[:2]
+    delay = max(2, round(100.0 / fps))
+    with open(path, "wb") as fh:
+        fh.write(b"GIF89a" + struct.pack("<HHBBB", width, height, 0xF7, 0, 0))
+        fh.write(palette.tobytes())
+        fh.write(b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00")
+        for frame in frames:
+            small = (frame >> 3).astype(int)
+            indices = lookup[(small[..., 0] << 10) | (small[..., 1] << 5) | small[..., 2]]
+            fh.write(b"\x21\xf9\x04\x00" + struct.pack("<H", delay) + b"\x00\x00")
+            fh.write(b"\x2c" + struct.pack("<HHHHB", 0, 0, width, height, 0))
+            fh.write(_gif_data(indices))
+        fh.write(b"\x3b")
+
+
+# Widths of a GIF by the quality of `video`: a GIF holds every pixel of every frame.
+_GIF_WIDTH = {"lossless": 960, "high": 640, "medium": 480, "low": 320}
+
+
+def _ffmpeg_codecs(scene):
+    """The video codecs of this Blender's FFmpeg."""
+    return scene.render.ffmpeg.bl_rna.properties["codec"].enum_items
+
+
+def _video_format(scene, path, rate, alpha, prores=False):
+    """The output of the edit scene by the ending of path: .webm VP9 (alpha kept when the frames
+    have it), .mov .mkv .mp4 H.264; prores: .mov ProRes 422 HQ, 4444 when there is alpha."""
+    image = scene.render.image_settings
+    if hasattr(image, "media_type"):
+        image.media_type = 'VIDEO'
+    image.file_format = 'FFMPEG'
+    ffmpeg = scene.render.ffmpeg
+    ending = os.path.splitext(path)[1].lower()
+    if ending == ".webm":
+        ffmpeg.format = 'WEBM'
+        ffmpeg.codec = 'WEBM'
+        ffmpeg.constant_rate_factor = rate
+        image.color_mode = 'RGBA' if alpha else 'RGB'
+        return
+    if prores:
+        ffmpeg.format = 'QUICKTIME'
+        ffmpeg.codec = 'PRORES'
+        ffmpeg.ffmpeg_prores_profile = '4444' if alpha else '422_HQ'
+        image.color_mode = 'RGBA' if alpha else 'RGB'
+        return
+    ffmpeg.format = {".mov": 'QUICKTIME', ".mkv": 'MKV'}.get(ending, 'MPEG4')
+    ffmpeg.codec = 'H264'
+    ffmpeg.constant_rate_factor = rate
+
+
+def _frames_alpha(path):
+    """True when the picture has see-through pixels."""
+    return bool(aif_pixels(path)[:, :, 3].min() < 0.999)
+
+
+def _video_stills(video, frames, folder):
+    """Frames of a video file (1: its first) as folder/0001.png ..., by the sequencer. Returns
+    the paths, and the frames the video has."""
+    clip = bpy.data.movieclips.load(os.path.abspath(video))
+    try:
+        width, height = clip.size
+        length = clip.frame_duration
+    finally:
+        bpy.data.movieclips.remove(clip)
+    if not length or not width:
+        raise ValueError("{:s}: no frames to read".format(video))
+    scene = bpy.data.scenes.new("Look")
+    paths = []
+    try:
+        scene.render.resolution_x, scene.render.resolution_y = width, height
+        scene.render.resolution_percentage = 100
+        scene.view_settings.view_transform = 'Standard'
+        editor = scene.sequence_editor_create()
+        _strips(editor).new_movie("Film", os.path.abspath(video), 1, 1)
+        image = scene.render.image_settings
+        if hasattr(image, "media_type"):
+            image.media_type = 'IMAGE'
+        image.file_format = 'PNG'
+        for frame in frames:
+            # An animation of one frame: a still renders the frame of another scene.
+            frame = max(1, min(length, int(frame)))
+            scene.frame_start = scene.frame_end = frame
+            scene.render.filepath = os.path.join(folder, "####")
+            bpy.ops.render.render(animation=True, scene=scene.name)
+            paths.append(os.path.join(folder, "{:04d}.png".format(frame)))
+    finally:
+        bpy.data.scenes.remove(scene)
+    return paths, length
+
+
+def aif_sheet_video(video, path, count=8, columns=4, width=320):
+    """Frames of a video file from its first to its last in one small picture, as sheet makes
+    of rendered frames: what the film looks like with its titles. Returns [width, height]."""
+    import numpy as np
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        _paths, length = _video_stills(video, [1], folder)
+        count = max(1, min(count, length))
+        picks = sorted({round(1 + i * (length - 1) / max(1, count - 1)) for i in range(count)})
+        paths, _length = _video_stills(video, picks, folder)
+        columns = max(1, min(columns, len(paths)))
+        width = min([width] + [_picture_size(p)[0] for p in paths])
+        cells = [_shrink(aif_pixels(p)[:, :, :3], width) for p in paths]
+    tall = max(cell.shape[0] for cell in cells)
+    rows = math.ceil(len(cells) / columns)
+    sheet = np.zeros((rows * tall, columns * width, 3), dtype=np.float32)
+    for i, cell in enumerate(cells):
+        y, x = (i // columns) * tall, (i % columns) * width
+        sheet[y:y + cell.shape[0], x:x + width] = cell
+    return aif_save_image(sheet, path)
+
+
+def _api_node_text(node):
+    """The node as a line of nodes() and geonodes(), its inputs as a new node has them."""
+    tree = node.id_data
+    owner = "material" if tree.bl_idname == "ShaderNodeTree" else "group"
+    parts = []
+    for socket in node.inputs:
+        if not socket.enabled or not hasattr(socket, "default_value"):
+            continue
+        key = socket.name.replace(" ", "_")
+        value = socket.default_value
+        if not key.isidentifier() or value is None or isinstance(value, bpy.types.ID):
+            continue
+        shown = _node_literal(socket.type, value)
+        if shown is not None:
+            parts.append("{:s}={:s}".format(key, shown))
+    return "x = {:s}({:s})".format(_node_words(node, tree, owner), ", ".join(parts))
+
+
+# api examples: Geometry Nodes trees as geonodes() takes them, each tested (tests/test_titles.py).
+API_EXAMPLES = {
+    "scatter": ("rocks at random on the faces of the object", '''\
+i = Input()
+p = DistributePointsOnFaces(i, Density=2, Seed=3)
+rock = ObjectInfo(Object="Rock")
+turn = RandomValue(data_type="FLOAT_VECTOR", Max=(0, 0, 6.28))
+c = InstanceOnPoints(p, Instance=rock.Geometry, Rotation=turn)
+Output(JoinGeometry(Geometry=[i, c]))'''),
+    "terrain": ("a grid of 10 m, raised and lowered by noise (the object's own mesh goes)", '''\
+g = MeshGrid(Size_X=10, Size_Y=10, Vertices_X=100, Vertices_Y=100)
+n = Noise(Vector=InputPosition(), Scale=0.3)
+up = Math(n.Fac, 2, operation="multiply")
+Output(SetPosition(g, Offset=CombineXYZ(Z=up)))'''),
+    "ring": ("12 copies of Post on a circle of 3 m, turned with it", '''\
+c = CurvePrimitiveCircle(Resolution=64, Radius=3)
+p = CurveToPoints(c, Count=12)
+post = ObjectInfo(Object="Post")
+Output(InstanceOnPoints(p, Instance=post.Geometry, Rotation=p.Rotation))'''),
+}
+
+
+def _api_examples(name):
+    """(found, lines, tail) of api examples [NAME]."""
+    if not name:
+        return True, ["Geometry Nodes trees for geonodes(ob, text), tested: api examples NAME"] + [
+            "  {:<8s} {:s}".format(key, what) for key, (what, _text) in API_EXAMPLES.items()], []
+    if name not in API_EXAMPLES:
+        return False, ["no example {:s}, there are: {:s}".format(name, " ".join(API_EXAMPLES))], []
+    what, text = API_EXAMPLES[name]
+    return True, ["# {:s}: {:s}".format(name, what), "geonodes(ob, '''"] + text.split("\n") + [
+        "''')"], []
+
+
+# -----------------------------------------------------------------------------
+# Wave 38, delivery: sizes for where the film goes, 360 and stereo, passes, a watermark,
+# a product sheet, the tone of the picture, LUTs, thumbnails, frames in between.
+
+# Sizes of the picture by where it goes: (width, height).
+SOCIAL = {"youtube": (1920, 1080), "short": (1080, 1920), "reel": (1080, 1920),
+          "story": (1080, 1920), "tiktok": (1080, 1920), "square": (1080, 1080),
+          "portrait": (1080, 1350), "x": (1600, 900), "cinema": (2048, 858)}
+
+
+def social(kind, fit=True):
+    """The size of the picture for where it goes: youtube 1920x1080, short reel story tiktok
+    1080x1920, square 1080x1080, portrait 1080x1350 (a feed), x 1600x900, cinema 2048x858; or
+    a ratio "4:5", the width kept. fit: frame() the subjects again (a wide picture turned tall
+    cuts them). Returns [width, height]."""
+    scene = bpy.context.scene
+    render = scene.render
+    ratio = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*", str(kind))
+    if ratio and float(ratio.group(1)) > 0 and float(ratio.group(2)) > 0:
+        width = render.resolution_x
+        height = max(2, round(width * float(ratio.group(2)) / float(ratio.group(1)) / 2) * 2)
+    elif kind in SOCIAL:
+        width, height = SOCIAL[kind]
+    else:
+        raise ValueError("social: {:s} or a ratio like \"4:5\", not {!r}".format(
+            " ".join(SOCIAL), kind))
+    render.resolution_x, render.resolution_y = width, height
+    render.pixel_aspect_x = render.pixel_aspect_y = 1.0
+    cam = scene.camera
+    if cam is not None and cam.type == 'CAMERA':
+        cam.data.sensor_fit = 'AUTO'
+        if fit and cam.data.type != 'PANO':
+            with contextlib.suppress(ValueError):
+                frame()
+    return [width, height]
+
+
+_PANORAMAS = {"equirect": 'EQUIRECTANGULAR', "dome": 'FISHEYE_EQUISOLID',
+              "mirrorball": 'MIRRORBALL'}
+
+
+def camera_360(kind="equirect", loc=None, cam=None):
+    """The camera sees all around: kind equirect (a 2:1 picture for 360 players and VR
+    headsets, level with the horizon), dome (a fisheye of 180 degrees looking up, for a
+    planetarium), mirrorball; loc: where it stands (None: where it is). Cycles renders it: the
+    engine becomes Cycles. kind None: a lens again. Returns the camera."""
+    scene = bpy.context.scene
+    cam = _object_of(cam) if cam is not None else scene.camera
+    if cam is None:
+        cam = camera(loc or (0, 0, 1.6), (0, 1, loc[2] if loc else 1.6))
+    if cam.type != 'CAMERA':
+        raise ValueError("camera_360: {:s} is no camera".format(cam.name))
+    if kind is None:
+        cam.data.type = 'PERSP'
+        for con in cam.constraints:
+            con.mute = False
+        return cam
+    if kind not in _PANORAMAS:
+        raise ValueError("camera_360: kind is {:s} or None, not {!r}".format(
+            " ".join(_PANORAMAS), kind))
+    if loc is not None:
+        cam.location = loc
+    bpy.context.view_layer.update()
+    # Where it looked stays the middle of the picture, the horizon level: its aim is let go.
+    aim = _aim(cam)
+    place = cam.matrix_world.translation
+    look = (aim - place) if aim is not None else cam.matrix_world.to_3x3() @ Vector((0, 0, -1))
+    for con in cam.constraints:
+        con.mute = True
+    yaw = math.atan2(look.y, look.x) - math.pi / 2 if look.xy.length > 1e-6 else 0.0
+    cam.rotation_mode = 'XYZ'
+    cam.rotation_euler = (0.0, 0.0, 0.0) if kind == "dome" else (math.pi / 2, 0.0, yaw)
+    data = cam.data
+    data.type = 'PANO'
+    data.panorama_type = _PANORAMAS[kind]
+    if kind == "dome":
+        data.fisheye_fov = math.pi
+    scene.render.engine = 'CYCLES'
+    render = scene.render
+    if kind == "equirect":
+        render.resolution_y = max(2, round(render.resolution_x / 4) * 2)
+    else:
+        render.resolution_y = render.resolution_x
+    return cam
+
+
+_STEREO = {"side": 'SIDEBYSIDE', "over": 'TOPBOTTOM', "anaglyph": 'ANAGLYPH'}
+
+
+def stereo(mode="side", eyes=0.065, focus=None):
+    """A picture for each eye in one file: mode side (left and right side by side, twice as
+    wide), over (left over right, twice as high), anaglyph (red and cyan glasses); eyes: their
+    distance in meters; focus: the distance they meet at, what stands there is on the screen
+    (None: the subjects). With camera_360() a stereo panorama. mode None: one picture again.
+    Returns the size of the file [width, height]."""
+    scene = bpy.context.scene
+    render = scene.render
+    image = render.image_settings
+    if mode is None:
+        render.use_multiview = False
+        return _file_size(scene)
+    if mode not in _STEREO:
+        raise ValueError("stereo: mode is {:s} or None, not {!r}".format(" ".join(_STEREO),
+                                                                          mode))
+    cam = scene.camera
+    if cam is None or cam.type != 'CAMERA':
+        raise RuntimeError("stereo: no camera: camera(loc, target) first")
+    render.use_multiview = True
+    render.views_format = 'STEREO_3D'
+    image.views_format = 'STEREO_3D'
+    shape = image.stereo_3d_format
+    shape.display_mode = _STEREO[mode]
+    if mode != "anaglyph":
+        shape.use_squeezed_frame = False
+    if mode == "side":
+        shape.use_sidebyside_crosseyed = False
+    data = cam.data
+    data.stereo.interocular_distance = float(eyes)
+    data.stereo.convergence_mode = 'OFFAXIS'
+    if focus is None:
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        subjects = _subjects(scene, depsgraph)
+        if subjects:
+            boxes = [_bounds(ob, depsgraph) for ob in subjects]
+            middle = sum(((low + high) / 2 for low, high in boxes), Vector()) / len(boxes)
+            focus = (middle - cam.matrix_world.translation).length
+    if focus is not None:
+        data.stereo.convergence_distance = max(0.01, float(focus))
+    return _file_size(scene)
+
+
+def _file_size(scene):
+    """[width, height] of the file a render writes: twice as wide or high in stereo."""
+    render = scene.render
+    size = render.resolution_percentage / 100
+    width, height = int(render.resolution_x * size), int(render.resolution_y * size)
+    if render.use_multiview and render.views_format == 'STEREO_3D' and \
+            render.image_settings.views_format == 'STEREO_3D':
+        shape = render.image_settings.stereo_3d_format
+        if shape.display_mode == 'SIDEBYSIDE' and not shape.use_squeezed_frame:
+            width *= 2
+        elif shape.display_mode == 'TOPBOTTOM' and not shape.use_squeezed_frame:
+            height *= 2
+    return [width, height]
+
+
+# The passes by name, the settings of the view layer that make them.
+_PASSES = {"depth": ("use_pass_z",), "mist": ("use_pass_mist",),
+           "normal": ("use_pass_normal",), "position": ("use_pass_position",),
+           "vector": ("use_pass_vector",), "ao": ("use_pass_ambient_occlusion",),
+           "diffuse": ("use_pass_diffuse_color",), "glossy": ("use_pass_glossy_color",),
+           "emission": ("use_pass_emit",), "shadow": ("use_pass_shadow",),
+           "index": ("use_pass_object_index",), "material": ("use_pass_material_index",),
+           "uv": ("use_pass_uv",),
+           "cryptomatte": ("use_pass_cryptomatte_object", "use_pass_cryptomatte_material")}
+
+
+def passes(*names, clear=False):
+    """Render passes beside the picture, for compositing elsewhere: still FILE.exr writes them
+    all into one multilayer EXR. depth mist normal position vector ao diffuse glossy emission
+    shadow index material uv cryptomatte (objects and materials); EEVEE has no index, material
+    and uv. clear: none but the picture first. Returns those that are on."""
+    layer = bpy.context.view_layer
+    unknown = [name for name in names if name not in _PASSES]
+    if unknown:
+        raise ValueError("passes: {:s}, not {!r}".format(" ".join(_PASSES), unknown[0]))
+    if clear:
+        for settings in _PASSES.values():
+            for setting in settings:
+                if hasattr(layer, setting):
+                    setattr(layer, setting, False)
+    for name in names:
+        for setting in _PASSES[name]:
+            if hasattr(layer, setting):
+                setattr(layer, setting, True)
+    return _passes_on(layer)
+
+
+def _passes_on(layer):
+    """The names of the passes that are on."""
+    return [name for name, settings in _PASSES.items()
+            if any(getattr(layer, setting, False) for setting in settings)]
+
+
+def exr_channels(path):
+    """The channels of an EXR file as compositing programs list them, read from its header:
+    ["ViewLayer.Combined.A", ..., "ViewLayer.Depth.Z"]."""
+    import struct
+    with open(path, "rb") as fh:
+        data = fh.read(1 << 20)
+    if data[:4] != b"\x76\x2f\x31\x01":
+        raise ValueError("{:s} is no EXR file".format(path))
+    multipart = bool(struct.unpack("<I", data[4:8])[0] & 0x1000)
+    at, found = 8, []
+    while at < len(data):
+        if data[at] == 0:
+            # The end of a header: of the file, or of a part, more after it.
+            at += 1
+            if not multipart or at >= len(data) or data[at] == 0:
+                break
+            continue
+        end = data.index(b"\0", at)
+        kind_end = data.index(b"\0", end + 1)
+        kind = data[end + 1:kind_end]
+        size = struct.unpack("<i", data[kind_end + 1:kind_end + 5])[0]
+        value = data[kind_end + 5:kind_end + 5 + size]
+        at = kind_end + 5 + size
+        if kind == b"chlist":
+            spot = 0
+            while spot < len(value) and value[spot] != 0:
+                stop = value.index(b"\0", spot)
+                found.append(value[spot:stop].decode("utf-8", "replace"))
+                spot = stop + 1 + 16
+    return found
+
+
+_CORNERS = {"top left": ("LEFT", "TOP"), "top right": ("RIGHT", "TOP"),
+            "bottom left": ("LEFT", "BOTTOM"), "bottom right": ("RIGHT", "BOTTOM")}
+
+
+def watermark(text=None, image=None, corner="bottom right", size=0.04, opacity=0.6):
+    """A mark on every frame of the video: text, or an image file (a logo, its alpha kept), in
+    a corner (top left, top right, bottom left, bottom right); size: of the letters or the
+    image's height, a share of the picture's; opacity 0 to 1. video puts it over the frames,
+    as the titles; neither text nor image: none. Returns the titles."""
+    scene = bpy.context.scene
+    if corner not in _CORNERS:
+        raise ValueError("watermark: corner is {:s}, not {!r}".format(
+            ", ".join(_CORNERS), corner))
+    if not 0 < float(opacity) <= 1 or not 0 < float(size) < 1:
+        raise ValueError("watermark: opacity over 0 to 1, size a share of the picture 0 to 1")
+    if image is not None and not os.path.isfile(image):
+        raise ValueError("watermark: no file {:s}".format(os.path.abspath(image)))
+    if text is not None and image is not None:
+        raise ValueError("watermark: text or image, not both")
+    have = [item for item in _title_list(scene) if item["kind"] != "watermark"]
+    if text is not None or image is not None:
+        have.append({"kind": "watermark", "start": scene.frame_start, "frames": 0,
+                     "text": "" if text is None else str(text),
+                     "image": "" if image is None else os.path.abspath(image),
+                     "corner": corner, "size": float(size), "opacity": float(opacity)})
+    scene["aif_titles"] = have
+    return have
+
+
+def tone(look="none", transform="AgX", exposure=None):
+    """How the light of the render becomes the colors of the picture: transform AgX (soft
+    highlights), Filmic, Standard (the colors as they are, flat), Khronos PBR Neutral
+    (products, colors kept), ACES (Blender 5); look of AgX or Filmic: punchy, greyscale, base,
+    high, low, very high, very low, medium high, medium low contrast; exposure in stops.
+    Returns [transform, look]."""
+    settings = bpy.context.scene.view_settings
+    transforms = _enum_choices(settings, "view_transform")
+    chosen = next((name for name in transforms if name.lower() == str(transform).lower()),
+                  None) or next((name for name in transforms
+                                 if name.lower().startswith(str(transform).lower())), None)
+    if chosen is None:
+        raise ValueError("tone: transform is {:s}, not {!r}".format(", ".join(transforms),
+                                                                     transform))
+    settings.view_transform = chosen
+    looks = _enum_choices(settings, "look")
+    want = str(look).lower().replace(" contrast", "").strip()
+    name = None
+    for item in looks:
+        short = item.split(" - ", 1)[-1].lower().replace(" contrast", "").strip()
+        if short == want or item.lower() == str(look).lower():
+            name = item
+            break
+    if name is None:
+        shown = sorted({item.split(" - ", 1)[-1].lower().replace(" contrast", "")
+                        for item in looks})
+        raise ValueError("tone: look of {:s} is {:s}, not {!r}".format(
+            chosen, ", ".join(shown), look))
+    settings.look = name
+    if exposure is not None:
+        settings.exposure = float(exposure)
+    return [settings.view_transform, settings.look]
+
+
+def _enum_choices(owner, prop):
+    """The values an enum takes now, also one whose values come from a file (color
+    management): Blender names them when it refuses one that is none."""
+    try:
+        setattr(owner, prop, "\x7f")
+    except TypeError as error:
+        return re.findall(r"'([^']*)'", str(error).split("not found in", 1)[-1])
+    return []
+
+
+# Product sheet: the views by name, the direction the camera looks from (the front faces -Y).
+_VIEWS = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (-1, 0, 0), "right": (1, 0, 0),
+          "top": (0, 0, 1), "three-quarter": (1, -1, 0.7)}
+
+
+def product_sheet(ob, path, views=("front", "right", "back", "three-quarter", "left", "top"),
+                  size=480, title=None, background="#ffffff", columns=3):
+    """One picture of ob from several sides at the same scale, each named, a title over them:
+    for a shop page, or to see a model all round at once. views: front back left right top
+    three-quarter; size: pixels a view; the scene's lights and engine, ob alone. .png or .jpg.
+    Returns [width, height]."""
+    import numpy as np
+    import tempfile
+    ob = _object_of(ob)
+    unknown = [view for view in views if view not in _VIEWS]
+    if unknown or not views:
+        raise ValueError("product_sheet: views are {:s}, not {!r}".format(" ".join(_VIEWS),
+                                                                           unknown or views))
+    if os.path.splitext(path)[1].lower() not in (".png", ".jpg", ".jpeg"):
+        raise ValueError("product_sheet: a .png or .jpg file, not {:s}".format(path))
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    low, high = _bounds(ob, depsgraph)
+    middle, radius = (low + high) / 2, max(1e-3, (high - low).length / 2)
+    keep = {ob.name} | {child.name for child in _descendants(ob)}
+    hidden = [(other, "hide_render", True) for other in scene.objects
+              if other.name not in keep and other.type not in ('LIGHT', 'CAMERA') and
+              not other.hide_render]
+    data = bpy.data.cameras.new("Sheet")
+    holder = bpy.data.objects.new("Sheet", data)
+    scene.collection.objects.link(holder)
+    data.type = 'ORTHO'
+    data.ortho_scale = radius * 2.15
+    data.clip_end = radius * 20
+    render = scene.render
+    cells = []
+    try:
+        with tempfile.TemporaryDirectory() as folder, _png(render.image_settings), _changed(
+                hidden + [(scene, "camera", holder), (render, "resolution_x", size),
+                          (render, "resolution_y", size), (render, "resolution_percentage", 100),
+                          (render, "film_transparent", True), (render, "use_multiview", False),
+                          (render.image_settings, "color_mode", 'RGBA')]):
+            for view in views:
+                way = Vector(_VIEWS[view]).normalized()
+                holder.location = middle + way * radius * 6
+                if view == "top":
+                    holder.rotation_euler = (0.0, 0.0, 0.0)
+                else:
+                    holder.rotation_euler = (-way).to_track_quat('-Z', 'Y').to_euler()
+                render.filepath = os.path.join(folder, view + ".png")
+                _render_still()
+                cells.append(aif_pixels(render.filepath))
+    finally:
+        bpy.data.objects.remove(holder, do_unlink=True)
+        bpy.data.cameras.remove(data)
+    paper = np.array(_srgb_tuple(col(background)), dtype=np.float32)
+    columns = max(1, min(columns, len(cells)))
+    rows = math.ceil(len(cells) / columns)
+    gap, band, label = size // 16, (size // 5 if title else size // 16), size // 10
+    width = columns * size + (columns + 1) * gap
+    height = band + rows * (size + label) + rows * gap
+    sheet = np.empty((height, width, 3), dtype=np.float32)
+    sheet[:] = paper
+    texts = []
+    if title:
+        texts.append((str(title), size * 0.09, (0.5, 1 - band * 0.55 / height),
+                      ("CENTER", "CENTER")))
+    ink = "#202020" if sum(paper) > 1.5 else "#f0f0f0"
+    for index, (cell, view) in enumerate(zip(cells, views)):
+        x = gap + (index % columns) * (size + gap)
+        y = band + (index // columns) * (size + label + gap)
+        alpha = cell[:, :, 3:4]
+        sheet[y:y + size, x:x + size] = cell[:, :, :3] * alpha + paper * (1 - alpha)
+        texts.append((view, size * 0.05, ((x + size / 2) / width,
+                                          1 - (y + size + label * 0.45) / height),
+                      ("CENTER", "CENTER")))
+    return _picture_with_text(sheet, path, texts, ink)
+
+
+def _picture_with_text(pixels, path, texts, color="#ffffff", shadow=False, box=None):
+    """pixels (top row first) into path, .png or .jpg, with texts [(text, size in pixels,
+    (x, y) 0-1 from the bottom left, (anchor x, anchor y))] by the sequencer. Returns
+    [width, height]."""
+    import tempfile
+    height, width = pixels.shape[:2]
+    if not texts:
+        aif_save_image(pixels, path, quality=92)
+        return [width, height]
+    scene = bpy.data.scenes.new("Text")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "picture.png")
+            aif_save_image(pixels, source)
+            render = scene.render
+            render.resolution_x, render.resolution_y = width, height
+            render.resolution_percentage = 100
+            scene.view_settings.view_transform = 'Standard'
+            scene.frame_start = scene.frame_end = 1
+            strips = _strips(scene.sequence_editor_create())
+            strips.new_image("Picture", source, 1, 1)
+            for number, (text, size, where, anchor) in enumerate(texts):
+                words = _strip_new(strips, "Text {:d}".format(number + 1), 'TEXT', number + 2,
+                                   1, 1)
+                _strip_text(words, text, size, color, where, anchor, box=box)
+                words.use_shadow = bool(shadow)
+            image = render.image_settings
+            if hasattr(image, "media_type"):
+                image.media_type = 'IMAGE'
+            image.file_format = 'PNG'
+            image.color_mode = 'RGB'
+            render.filepath = os.path.join(folder, "####")
+            # An animation of one frame: a still renders the frame of another scene.
+            bpy.ops.render.render(animation=True, scene=scene.name)
+            done = aif_pixels(os.path.join(folder, "0001.png"))[:, :, :3]
+    finally:
+        bpy.data.scenes.remove(scene)
+    aif_save_image(done, path, quality=92)
+    return [width, height]
+
+
+def _cube_read(path):
+    """(table, low, high) of a 3D .cube LUT file: table[b][g][r] -> (r, g, b) as numpy."""
+    import numpy as np
+    size, rows = None, []
+    low, high = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+    with open(path, encoding="utf-8-sig") as fh:
+        for line in fh:
+            words = line.split()
+            if not words or words[0].startswith("#"):
+                continue
+            key = words[0].upper()
+            if key == "LUT_3D_SIZE":
+                size = int(words[1])
+            elif key == "LUT_1D_SIZE":
+                raise ValueError("{:s}: a 1D LUT; grade takes 3D .cube files".format(path))
+            elif key == "DOMAIN_MIN":
+                low = [float(v) for v in words[1:4]]
+            elif key == "DOMAIN_MAX":
+                high = [float(v) for v in words[1:4]]
+            elif key[0].isdigit() or key[0] in "-.":
+                rows.append([float(v) for v in words[:3]])
+    if size is None or size < 2 or len(rows) != size ** 3:
+        raise ValueError("{:s}: no 3D LUT (LUT_3D_SIZE N and N*N*N lines of r g b), found {:d} "
+                         "lines for size {!r}".format(path, len(rows), size))
+    table = np.array(rows, dtype=np.float32).reshape(size, size, size, 3)
+    return table, np.array(low, dtype=np.float32), np.array(high, dtype=np.float32)
+
+
+def _cube_apply(rgb, table, low, high):
+    """rgb (..., 3) through the LUT, trilinear between its points."""
+    import numpy as np
+    n = table.shape[0]
+    spot = np.clip((rgb - low) / np.maximum(high - low, 1e-6), 0.0, 1.0) * (n - 1)
+    first = np.minimum(np.floor(spot).astype(np.int64), n - 2)
+    part = spot - first
+    r, g, b = first[..., 0], first[..., 1], first[..., 2]
+    fr, fg, fb = part[..., 0:1], part[..., 1:2], part[..., 2:3]
+
+    def at(db, dg, dr):
+        return table[b + db, g + dg, r + dr]
+    near = (at(0, 0, 0) * (1 - fr) + at(0, 0, 1) * fr) * (1 - fg) + \
+        (at(0, 1, 0) * (1 - fr) + at(0, 1, 1) * fr) * fg
+    far = (at(1, 0, 0) * (1 - fr) + at(1, 0, 1) * fr) * (1 - fg) + \
+        (at(1, 1, 0) * (1 - fr) + at(1, 1, 1) * fr) * fg
+    return near * (1 - fb) + far * fb
+
+
+def _pictures_of(source):
+    """[(name, path)] of a picture file or of the frames in a folder."""
+    if os.path.isdir(source):
+        return [(name, os.path.join(source, name)) for name in _frames_of_scene(source)]
+    if not os.path.isfile(source):
+        raise FileNotFoundError("no picture or folder {:s}".format(source))
+    return [(os.path.basename(source), source)]
+
+
+def aif_grade(source, out, lut, strength=1.0):
+    """The colors of rendered pictures through a 3D LUT (.cube, as color graders and cameras
+    make them), strength 0 to 1 mixes it in; source a folder of frames (out: a folder, the same
+    names) or a picture (out: a file). Alpha kept. Returns how many pictures."""
+    import numpy as np
+    if not 0 <= float(strength) <= 1:
+        raise ValueError("grade: strength is 0 to 1, not {!r}".format(strength))
+    table, low, high = _cube_read(lut)
+    pictures = _pictures_of(source)
+    many = os.path.isdir(source)
+    if many:
+        os.makedirs(out, exist_ok=True)
+    for name, path in pictures:
+        pixels = aif_pixels(path)
+        rgb = pixels[:, :, :3]
+        graded = _cube_apply(rgb, table, low, high)
+        pixels = pixels.copy()
+        pixels[:, :, :3] = rgb + (graded - rgb) * float(strength)
+        target = os.path.join(out, os.path.splitext(name)[0] + ".png") if many else out
+        aif_save_image(np.clip(pixels, 0, 1) if target.lower().endswith(".png") else
+                       np.clip(pixels[:, :, :3], 0, 1), target)
+    return len(pictures)
+
+
+def _resize(pixels, width, height):
+    """Bilinear resize of (h, w, c) pixels, smaller or larger."""
+    import numpy as np
+    tall, wide = pixels.shape[:2]
+    ys = np.clip((np.arange(height) + 0.5) * tall / height - 0.5, 0, tall - 1)
+    xs = np.clip((np.arange(width) + 0.5) * wide / width - 0.5, 0, wide - 1)
+    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    y1, x1 = np.minimum(y0 + 1, tall - 1), np.minimum(x0 + 1, wide - 1)
+    fy, fx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+    top = pixels[y0][:, x0] * (1 - fx) + pixels[y0][:, x1] * fx
+    bottom = pixels[y1][:, x0] * (1 - fx) + pixels[y1][:, x1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def _picture_score(pixels):
+    """How much a picture has to see: contrast, color and sharp edges; 0 when it is about
+    one color (a title card, a fade) or dark or blown out."""
+    import numpy as np
+    rgb = _shrink(pixels[:, :, :3], 160)
+    light = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    mean = float(light.mean())
+    if mean < 0.08 or mean > 0.92 or float(light.std()) < 0.03:
+        return 0.0
+    color = float((rgb.max(axis=2) - rgb.min(axis=2)).mean())
+    edges = float(np.abs(np.diff(light, axis=0)).mean() + np.abs(np.diff(light, axis=1)).mean())
+    return float(light.std()) + 0.5 * color + 2.0 * edges
+
+
+def aif_thumbnail(source, path, frame=None, title=None, size=(1280, 720)):
+    """A picture that stands for the film: the frame of source (a folder of frames or a video
+    file) with the most to see (contrast, color, sharp edges; no title card, nothing dark or
+    blown out), or frame N; cut from its middle to size, title in large letters at the bottom
+    left. Returns [frame, width, height]."""
+    import tempfile
+    width, height = (int(v) for v in size)
+    with tempfile.TemporaryDirectory() as folder:
+        if os.path.isfile(source):
+            _paths, length = _video_stills(source, [1], folder)
+            picks = [frame] if frame else sorted({1 + round(i * (length - 1) / 23)
+                                                  for i in range(24)})
+            paths, _length = _video_stills(source, picks, folder)
+            found = list(zip(picks, paths))
+        else:
+            names = _frames_of_scene(source)
+            numbers = [int(_FRAME_FILE.fullmatch(name).group(1)) for name in names]
+            if frame is not None:
+                if frame not in numbers:
+                    raise ValueError("thumbnail: no frame {:d} in {:s}".format(frame, source))
+                chosen = [numbers.index(frame)]
+            else:
+                chosen = sorted({round(i * (len(names) - 1) / 23) for i in range(24)})
+            found = [(numbers[i], os.path.join(source, names[i])) for i in chosen]
+        scored = [(_picture_score(aif_pixels(p)), number, p) for number, p in found]
+        best = max(scored, key=lambda item: (item[0], -item[1]))
+        pixels = aif_pixels(best[2])[:, :, :3]
+    tall, wide = pixels.shape[:2]
+    # Cut from the middle to the shape of size, then to size.
+    if wide / tall > width / height:
+        keep = round(tall * width / height)
+        pixels = pixels[:, (wide - keep) // 2:(wide - keep) // 2 + keep]
+    else:
+        keep = round(wide * height / width)
+        pixels = pixels[(tall - keep) // 2:(tall - keep) // 2 + keep]
+    pixels = _resize(pixels, width, height)
+    texts = [(str(title), height * 0.11, (0.05, 0.08), ("LEFT", "BOTTOM"))] if title else []
+    _picture_with_text(pixels, path, texts, "#ffffff", box=(0.0, 0.0, 0.0, 0.55))
+    return [best[1], width, height]
+
+
+def _flow(one, two, block=4, reach=8):
+    """Motion from picture one to picture two (gray, small): (dy, dx) a block of one, the
+    offset within reach pixels where it matches two best; ties go to the smaller motion."""
+    import numpy as np
+    rows, cols = one.shape[0] // block, one.shape[1] // block
+    one = one[:rows * block, :cols * block]
+    padded = np.pad(two, reach, mode="edge")
+    best = np.full((rows, cols), np.inf, dtype=np.float32)
+    moves = np.zeros((rows, cols, 2), dtype=np.float32)
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
+            moved = padded[reach + dy:reach + dy + rows * block,
+                           reach + dx:reach + dx + cols * block]
+            cost = np.abs(moved - one).reshape(rows, block, cols, block).sum(axis=(1, 3))
+            cost += 0.002 * block * block * (abs(dy) + abs(dx))
+            better = cost < best
+            best[better] = cost[better]
+            moves[better] = (dy, dx)
+    return moves
+
+
+def _refine(one, two, moves, block):
+    """The motion of each pixel of one (gray, small): of the motions of its block and the
+    blocks around it, the one that brings two to it best over 3 by 3 pixels. Where a block
+    holds the edge of something moving, its pixels part into the thing and what is behind."""
+    import numpy as np
+    tall, wide = one.shape
+    rows, cols = moves.shape[:2]
+    by = np.minimum(np.arange(tall) // block, rows - 1)
+    bx = np.minimum(np.arange(wide) // block, cols - 1)
+    best = np.full((tall, wide), np.inf, dtype=np.float32)
+    field = np.zeros((tall, wide, 2), dtype=np.float32)
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            choice = moves[np.clip(by + oy, 0, rows - 1)][:, np.clip(bx + ox, 0, cols - 1)]
+            moved = _warp(two[..., None], choice[..., 0], choice[..., 1])[..., 0]
+            pad = np.pad(np.abs(moved - one), 1, mode="edge")
+            cost = sum(pad[dy:dy + tall, dx:dx + wide] for dy in range(3) for dx in range(3))
+            cost = cost + 0.001 * np.abs(choice).sum(axis=2)
+            better = cost < best
+            best[better] = cost[better]
+            field[better] = choice[better]
+    # A lone pixel that chose otherwise than those around it goes with them (median of 5 by 5).
+    pad = np.pad(field, ((2, 2), (2, 2), (0, 0)), mode="edge")
+    return np.median(np.stack([pad[dy:dy + tall, dx:dx + wide] for dy in range(5)
+                               for dx in range(5)]), axis=0)
+
+
+def _blocks_full(field, block, tall, wide):
+    """A field of blocks (rows, cols, 2) at the full size, each block's value over its pixels."""
+    import numpy as np
+    rows, cols = field.shape[:2]
+    ys = np.minimum(np.arange(tall) // block, rows - 1)
+    xs = np.minimum(np.arange(wide) // block, cols - 1)
+    return field[ys][:, xs]
+
+
+def _warp(pixels, dy, dx):
+    """pixels sampled at (y + dy, x + dx), bilinear; dy and dx full size fields."""
+    import numpy as np
+    tall, wide = pixels.shape[:2]
+    ys = np.clip(np.arange(tall)[:, None] + dy, 0, tall - 1)
+    xs = np.clip(np.arange(wide)[None, :] + dx, 0, wide - 1)
+    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    y1, x1 = np.minimum(y0 + 1, tall - 1), np.minimum(x0 + 1, wide - 1)
+    fy, fx = (ys - y0)[..., None], (xs - x0)[..., None]
+    return ((pixels[y0, x0] * (1 - fx) + pixels[y0, x1] * fx) * (1 - fy) +
+            (pixels[y1, x0] * (1 - fx) + pixels[y1, x1] * fx) * fy)
+
+
+def _between(one, two, steps):
+    """steps pictures between one and two (full size, RGBA). The motion of the blocks is
+    followed both ways and moved to the time of the picture; a pixel takes one, two or both
+    where the block it comes from moves as it does: what one covered and two shows (and the
+    other way round) comes from the picture that shows it."""
+    import numpy as np
+    tall, wide = one.shape[:2]
+    scale = max(1, wide // 160)
+    block = 4
+    gray = np.array([0.2126, 0.7152, 0.0722, 0.0], dtype=np.float32)
+    small_one = (one @ gray)[::scale, ::scale]
+    small_two = (two @ gray)[::scale, ::scale]
+    ahead = _refine(small_one, small_two, _flow(small_one, small_two, block), block)
+    back = _refine(small_two, small_one, _flow(small_two, small_one, block), block)
+    size = block * scale
+    ahead_full = _blocks_full(ahead * scale, scale, tall, wide)
+    back_full = _blocks_full(back * scale, scale, tall, wide)
+    # The pixels of one in the order of their motion: the larger last, in front.
+    order = np.argsort((ahead_full ** 2).sum(axis=2), axis=None, kind="stable")
+    ys, xs = np.divmod(order, wide)
+    moving = ahead_full.reshape(-1, 2)[order]
+    found = []
+    for step in range(1, steps + 1):
+        t = step / (steps + 1)
+        # Each pixel of one where it is at time t, with its motion; where none lands, none.
+        motion = np.zeros((tall, wide, 2), dtype=np.float32)
+        to_y = np.rint(ys + t * moving[:, 0]).astype(int)
+        to_x = np.rint(xs + t * moving[:, 1]).astype(int)
+        inside = (to_y >= 0) & (to_y < tall) & (to_x >= 0) & (to_x < wide)
+        motion[to_y[inside], to_x[inside]] = moving[inside]
+        early = _warp(one, -t * motion[..., 0], -t * motion[..., 1])
+        late = _warp(two, (1 - t) * motion[..., 0], (1 - t) * motion[..., 1])
+        # Does the pixel a sample comes from move as this one does?
+        near = size * 0.75
+        came = _warp(ahead_full, -t * motion[..., 0], -t * motion[..., 1])
+        goes = _warp(back_full, (1 - t) * motion[..., 0], (1 - t) * motion[..., 1])
+        good_early = (np.abs(came - motion).max(axis=2) < near).astype(np.float32)
+        good_late = (np.abs(goes + motion).max(axis=2) < near).astype(np.float32)
+        weight_early = (1 - t) * good_early
+        weight_late = t * good_late
+        neither = (weight_early + weight_late) == 0
+        weight_early[neither], weight_late[neither] = 1 - t, t
+        total = (weight_early + weight_late)[..., None]
+        found.append((early * weight_early[..., None] + late * weight_late[..., None]) / total)
+    return found
+
+
+def aif_inbetween(source, out, factor=2):
+    """Frames between the rendered frames, by the motion between them (blocks of 8 pixels
+    followed), not rendered: factor times as many in out, numbered from 1, for video --fps
+    (twice the frames a second). Cheaper than rendering them; edges of what moves may smear:
+    retime() and render are exact. Returns [frames written, frames a second to play them]."""
+    import numpy as np
+    factor = int(factor)
+    if not 2 <= factor <= 8:
+        raise ValueError("inbetween: factor is 2 to 8, not {!r}".format(factor))
+    names = _frames_of_scene(source)
+    if len(names) < 2:
+        raise ValueError("inbetween: {:s} has {:d} frame, two or more are needed".format(
+            source, len(names)))
+    os.makedirs(out, exist_ok=True)
+    number = 0
+    before = aif_pixels(os.path.join(source, names[0]))
+    for name in names[1:]:
+        after = aif_pixels(os.path.join(source, name))
+        for picture in [before] + _between(before, after, factor - 1):
+            number += 1
+            aif_save_image(np.clip(picture, 0, 1), os.path.join(out, "{:04d}.png".format(number)))
+        before = after
+    number += 1
+    aif_save_image(before, os.path.join(out, "{:04d}.png".format(number)))
+    render = bpy.context.scene.render
+    import json
+    made = _frames_made(source) or {"fps": render.fps / render.fps_base, "factor": 1}
+    rate = round(made["fps"] * factor, 3)
+    with open(os.path.join(out, "frames.json"), "w") as fh:
+        json.dump({"first": 1, "last": number, "fps": rate,
+                   "factor": made["factor"] * factor}, fh)
+    return [number, rate]
+
+
+# -----------------------------------------------------------------------------
+# Wave 39, exchange: can it be 3D printed, a library of your own files.
+
+# printable(): PLA, grams a cubic centimeter, for the weight of a print.
+_PRINT_DENSITY = 1.24
+
+
+def printable(ob=None, height=None, wall=0.8, bed=(220, 220, 250), fix=False):
+    """Can ob (an object or its name; None: the active one) be 3D printed? Its mesh as it
+    renders, 1 unit = 1 m, or scaled so it is height mm tall: E holes (open edges), E
+    non-manifold (an edge of 3+ faces), E inside-out (faces turned in), E too-big (over the
+    bed, mm), W intersect (faces through each other), W thin (walls under wall mm), W overhang
+    (faces over 45 degrees to support), W parts (pieces apart). fix: points merged, faces
+    turned out, holes filled in its mesh first. Returns lines: its size, volume and weight in
+    PLA, then the problems."""
+    import bmesh
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    if ob is None:
+        ob = bpy.context.view_layer.objects.active
+    if isinstance(ob, str):
+        ob = bpy.data.objects[ob]
+    if ob is None or ob.type != 'MESH':
+        raise ValueError("printable() takes a mesh object, not {!r}".format(
+            getattr(ob, "name", ob)))
+    fixed = []
+    if fix:
+        fixed = _print_fix(ob)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    shown = ob.evaluated_get(depsgraph)
+    bm = bmesh.new()
+    bm.from_object(shown, depsgraph)
+    bm.transform(shown.matrix_world)
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)]) if bm.verts else Vector()
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)]) if bm.verts else Vector()
+    # Millimeters a unit: 1 m = 1000 mm, or what makes it height mm tall.
+    tall = high.z - low.z
+    mm = (float(height) / tall) if height and tall > 0 else 1000.0
+    bm.transform(Matrix.Scale(mm, 4))
+    low, high = low * mm, high * mm
+    found = []
+    size = high - low
+    open_edges = [e for e in bm.edges if e.is_boundary]
+    many = [e for e in bm.edges if len(e.link_faces) > 2]
+    flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
+    if open_edges:
+        found.append("E holes: {:d} open edges: the slicer guesses the inside; fix=True or "
+                     "close them".format(len(open_edges)))
+    if many:
+        found.append("E non-manifold: {:d} edges of 3 or more faces: no inside and outside "
+                     "there".format(len(many)))
+    if flipped:
+        found.append("E inside-out: faces turned the other way meet at {:d} edges; fix=True "
+                     "turns them out".format(len(flipped)))
+    # A volume only of a closed mesh, its faces one way.
+    volume = abs(bm.calc_volume(signed=False)) if not (open_edges or many or flipped) else 0.0
+    if not open_edges and not many and bm.calc_volume(signed=True) < 0:
+        found.append("E inside-out: all its faces point in; fix=True turns them out")
+    over = [i for i in range(3) if size[i] > bed[i] + 1e-6]
+    if over:
+        found.append("E too-big: {:s} mm over a bed of {:s} mm: height= smaller, or cut it"
+                     .format(" x ".join(_num(v) for v in size),
+                             " x ".join(_num(v) for v in bed)))
+    # Faces through each other: pairs of faces that share no point and still meet.
+    tree = BVHTree.FromBMesh(bm)
+    bm.faces.ensure_lookup_table()
+    crossing = [(a, b) for a, b in tree.overlap(tree) if a < b and not (
+        set(bm.faces[a].verts) & set(bm.faces[b].verts))]
+    if crossing:
+        found.append("W intersect: {:d} pairs of faces pass through each other: parts not "
+                     "joined; boolean_union() or remesh".format(len(crossing)))
+    # Thin walls: from faces inward, the next surface nearer than wall mm.
+    faces = list(bm.faces)
+    step = max(1, len(faces) // 1500)
+    area = sum(f.calc_area() for f in faces) or 1.0
+    thin = 0.0
+    for face in faces[::step]:
+        start = face.calc_center_median() - face.normal * 1e-3
+        hit = tree.ray_cast(start, -face.normal, wall)
+        if hit[0] is not None and hit[3] is not None and hit[3] < wall:
+            thin += face.calc_area() * step
+    if thin / area > 0.01:
+        found.append("W thin: {:.0f} % of the surface is wall under {:s} mm: it breaks or "
+                     "does not print; thicken(ob) or a larger height=".format(
+                         100 * min(1.0, thin / area), _num(wall)))
+    # Overhangs: faces that look down more than 45 degrees, above the bed.
+    hanging = sum(f.calc_area() for f in faces if f.normal.z < -0.7072 and
+                  f.calc_center_median().z > low.z + 0.5)
+    if hanging / area > 0.02:
+        found.append("W overhang: {:.0f} % of the surface hangs over 45 degrees: supports, "
+                     "or turn it".format(100 * hanging / area))
+    parts = len(_print_parts(bm))
+    if parts > 1:
+        found.append("W parts: {:d} pieces apart: they print apart, each must stand".format(
+            parts))
+    bm.free()
+    head = "{:s}: {:s} mm".format(ob.name, " x ".join(_num(v) for v in size))
+    if volume:
+        head += ", {:.1f} cm3, {:.0f} g of PLA solid".format(
+            volume / 1000.0, volume / 1000.0 * _PRINT_DENSITY)
+    if fixed:
+        head += "; fixed: " + ", ".join(fixed)
+    return "\n".join([head] + (found or ["prints: closed, outside out, fits the bed"]))
+
+
+def _print_parts(bm):
+    """The pieces of a mesh: sets of faces joined by edges."""
+    seen, parts = set(), []
+    for face in bm.faces:
+        if face.index in seen:
+            continue
+        stack, part = [face], set()
+        while stack:
+            here = stack.pop()
+            if here.index in part:
+                continue
+            part.add(here.index)
+            for edge in here.edges:
+                stack.extend(f for f in edge.link_faces if f.index not in part)
+        seen |= part
+        parts.append(part)
+    return parts
+
+
+def _print_fix(ob):
+    """Points at one place merged, faces turned outward, holes filled, in the mesh of ob (not
+    its modifiers). Returns what it did."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    count = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    done = []
+    if len(bm.verts) < count:
+        done.append("{:d} points merged".format(count - len(bm.verts)))
+    holes = [e for e in bm.edges if e.is_boundary]
+    if holes:
+        made = bmesh.ops.holes_fill(bm, edges=holes, sides=0)["faces"]
+        if made:
+            done.append("{:d} holes filled".format(len(made)))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    return done + ["faces turned out"]
+
+
+# -----------------------------------------------------------------------------
+# A library of your own files: .blend files (their objects, materials, node groups, worlds,
+# collections, actions), model files, texture sets, HDRIs, and the node groups Blender ships,
+# searched by the words of their names and folders. Each hit is the call that brings it in.
+
+_LIBRARY_MODELS = (".glb", ".gltf", ".fbx", ".obj", ".stl", ".ply", ".usd", ".usda", ".usdc",
+                   ".usdz", ".abc")
+_LIBRARY_BLEND = ("objects", "materials", "node_groups", "worlds", "collections", "actions")
+_LIBRARY_KINDS = ("object", "material", "node_group", "world", "collection", "action", "model",
+                  "texture", "hdri")
+# How many files a folder is looked through for at most.
+_LIBRARY_LIMIT = 20000
+_LIBRARY_SEEN = {}
+
+
+def _library_home():
+    return os.environ.get("BLENDER_AI_FIRST_DIR") or os.path.join(
+        os.path.expanduser("~"), ".blender-ai-first")
+
+
+def _library_folders():
+    """The folders of the library: those added (kept in library.json), of
+    BLENDER_AI_FIRST_LIBRARY, Blender's asset libraries."""
+    import json
+    folders = []
+    try:
+        with open(os.path.join(_library_home(), "library.json")) as f:
+            folders += json.load(f).get("folders", [])
+    except (OSError, ValueError):
+        pass
+    folders += [p for p in os.environ.get("BLENDER_AI_FIRST_LIBRARY", "").split(os.pathsep) if p]
+    filepaths = bpy.context.preferences.filepaths
+    folders += [lib.path for lib in getattr(filepaths, "asset_libraries", ()) if lib.path]
+    out = []
+    for folder in folders:
+        full = os.path.abspath(os.path.expanduser(folder))
+        if os.path.isdir(full) and full not in out:
+            out.append(full)
+    return out
+
+
+def _library_blend(path):
+    """[(kind, name)] of what a .blend file holds, without loading it."""
+    found = []
+    try:
+        with bpy.data.libraries.load(path, link=False) as (source, _into):
+            for kind in _LIBRARY_BLEND:
+                found += [(kind[:-1], name) for name in getattr(source, kind)
+                          if not name.startswith(".")]
+    except (OSError, RuntimeError):
+        return []
+    return found
+
+
+def _library_scan(folder):
+    """[(kind, name, path)] of a folder and those below it; a file is read again only when it
+    changed."""
+    entries, count = [], 0
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        sets = {}
+        for name in sorted(files):
+            count += 1
+            if count > _LIBRARY_LIMIT:
+                return entries
+            path = os.path.join(root, name)
+            stem, ending = os.path.splitext(name)
+            ending = ending.lower()
+            if ending == ".blend":
+                stamp = os.path.getmtime(path)
+                if _LIBRARY_SEEN.get(path, (None,))[0] != stamp:
+                    _LIBRARY_SEEN[path] = (stamp, _library_blend(path))
+                entries += [(kind, item, path) for kind, item in _LIBRARY_SEEN[path][1]]
+            elif ending in _LIBRARY_MODELS:
+                entries.append(("model", stem, path))
+            elif ending in _TEXSET_FILES:
+                kind, _size = _texset_kind(name)
+                if kind is None or kind.startswith("skip"):
+                    if ending in (".hdr", ".exr"):
+                        entries.append(("hdri", stem, path))
+                    continue
+                words, _pairs = _texset_words(name)
+                # The start of the names of a set: the words before the map's own.
+                start = stem[:max(1, len(stem) - len(words[-1]))].rstrip("_-. ") if words \
+                    else stem
+                sets.setdefault(start, set()).add(kind)
+        for start, kinds in sets.items():
+            if "color" in kinds and kinds & {"normal", "roughness", "bump"}:
+                entries.append(("texture", start or os.path.basename(root),
+                                os.path.join(root, start)))
+    return entries
+
+
+def _library_call(kind, name, path):
+    """The call that brings an entry of the library in."""
+    if kind == "model":
+        return "load({!r})".format(path)
+    if kind == "texture":
+        return "texture_set(mat, {!r})".format(path)
+    if kind == "hdri":
+        return "hdri({!r})".format(path)
+    if kind == "essential":
+        return "essentials({!r}, target)".format(name)
+    return "append({!r}, {!r}, {!r})".format(path, kind + "s", name)
+
+
+def _library_words(text):
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", str(text))
+    return [w.lower().rstrip("s") if len(w) > 3 else w.lower() for w in words]
+
+
+def _library_score(query, kind, name, path, folder):
+    """How well an entry fits the words: 0 when one word fits nothing."""
+    import difflib
+    named = _library_words(name)
+    placed = _library_words(os.path.relpath(path, folder)) if folder else []
+    total = 0.0
+    for word in query:
+        best = 0.0
+        for weight, tokens in ((3.0, named), (1.0, placed), (2.0, _library_words(kind))):
+            for token in tokens:
+                if token == word:
+                    best = max(best, 3 * weight)
+                elif len(word) >= 3 and (token.startswith(word) or word.startswith(token) and
+                                         len(token) >= 3):
+                    best = max(best, 2 * weight)
+                elif len(word) >= 4 and word[0] == token[0] and difflib.SequenceMatcher(
+                        None, word, token).ratio() > 0.8:
+                    # A slip of the keys, not another word: chair is no hair.
+                    best = max(best, weight)
+        if not best:
+            return 0.0
+        total += best
+    return total
+
+
+def library(text=None, add=None, kind=None, limit=10):
+    """Search your files for words: text "oak chair"; kind object material node_group world
+    collection action model texture hdri. Looked through: folders added (add=, kept),
+    BLENDER_AI_FIRST_LIBRARY (several: os.pathsep between), Blender's asset libraries, the
+    node groups Blender ships. No text: the folders and what they hold. Returns lines, each the
+    call that brings a hit in: append(...), load(...), texture_set(...), hdri(...)."""
+    import json
+    if add is not None:
+        full = os.path.abspath(os.path.expanduser(str(add)))
+        if not os.path.isdir(full):
+            raise FileNotFoundError("no folder {:s}".format(add))
+        store = os.path.join(_library_home(), "library.json")
+        try:
+            with open(store) as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = {}
+        folders = [p for p in kept.get("folders", []) if p != full] + [full]
+        os.makedirs(_library_home(), exist_ok=True)
+        with open(store, "w") as f:
+            json.dump({"folders": folders}, f, indent=1)
+    if kind is not None and kind not in _LIBRARY_KINDS:
+        raise ValueError("kind is one of {:s}, not {!r}".format(" ".join(_LIBRARY_KINDS), kind))
+    folders = _library_folders()
+    entries = [(k, n, p, folder) for folder in folders for k, n, p in _library_scan(folder)]
+    entries += [("essential", name, path, None) for path, names in _shape_assets().items()
+                for name in names]
+    if text is None:
+        lines = []
+        for folder in folders:
+            counts = {}
+            for k, _n, _p, f in entries:
+                if f == folder:
+                    counts[k] = counts.get(k, 0) + 1
+            lines.append("{:s}: {:s}".format(folder, ", ".join(
+                "{:d} {:s}".format(n, k + "s") for k, n in sorted(counts.items())) or "empty"))
+        shipped = sum(1 for e in entries if e[0] == "essential")
+        lines.append("Blender's essentials: {:d} node groups".format(shipped))
+        if not folders:
+            lines.append("no folders yet: library(add=\"~/assets\") or "
+                         "BLENDER_AI_FIRST_LIBRARY")
+        return "\n".join(lines)
+    query = _library_words(text)
+    if not query:
+        raise ValueError("search for words, not {!r}".format(text))
+    hits = []
+    for k, n, p, folder in entries:
+        if kind is not None and k != kind and not (kind == "node_group" and k == "essential"):
+            continue
+        score = _library_score(query, "node group" if k == "essential" else k, n, p, folder)
+        if score:
+            hits.append((-score, len(n), k, n, p))
+    hits.sort()
+    lines = ["{:s}  # {:s} {:s}".format(_library_call(k, n, p), k.replace("_", " "), n)
+             for _s, _l, k, n, p in hits[:limit]]
+    if len(hits) > limit:
+        lines.append("{:d} more: library({!r}, limit={:d})".format(len(hits) - limit, text,
+                                                                   len(hits)))
+    if not hits:
+        lines.append("nothing for {!r} in {:d} folders{:s}".format(
+            text, len(folders), "" if folders else ": library(add=\"~/assets\")"))
+    return "\n".join(lines)
+
+
+# -----------------------------------------------------------------------------
 # build_scene(): a scene from a description, as `build FILE` reads it from YAML or JSON. Every part
 # is a call of a helper above, in a fixed order; build returns those calls as code.
 _BUILD_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
@@ -13178,18 +15466,114 @@ def _asset_counts(obs, unit):
     return len(meshes), len(points), len(materials)
 
 
-# What a format keeps of (meshes, points, materials): STL and PLY write one mesh without
-# materials, Alembic keeps no materials.
-_KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
-          ".abc": (True, True, False)}
+# What a format keeps of (meshes, points, materials, bones, motion): STL and PLY write one mesh
+# without materials, OBJ no motion, Alembic no materials and no bones (its motion is baked).
+_KEEPS = {".stl": (False, True, False, False, False), ".ply": (False, True, False, False, False),
+          ".obj": (True, True, True, False, False), ".abc": (True, True, False, False, True)}
+_KEEP_WHAT = ("meshes", "points", "materials", "bones", "motion")
+
+# export --for: the settings a game engine or a printer takes and the endings it reads.
+_ENGINES = {
+    "unity": ((".fbx",), {"apply_scale_options": 'FBX_SCALE_ALL', "bake_space_transform": True,
+                          "use_armature_deform_only": True, "add_leaf_bones": False}),
+    "unreal": ((".fbx",), {"mesh_smooth_type": 'FACE', "use_tspace": True,
+                           "use_armature_deform_only": True, "add_leaf_bones": False}),
+    "godot": ((".glb", ".gltf"), {"export_yup": True}),
+    "print": ((".stl", ".obj", ".ply"), {}),
+}
 
 
-def aif_export(path, pattern=None, modifiers=True, look=None):
+def _asset_moves(obs):
+    """True when something of the objects moves: an action on one of them, on what they hang
+    from or on the armature that bends them."""
+    seen = set(obs)
+    for ob in obs:
+        parent = ob.parent
+        while parent is not None:
+            seen.add(parent)
+            parent = parent.parent
+        seen.update(mod.object for mod in getattr(ob, "modifiers", ())
+                    if mod.type == 'ARMATURE' and mod.object is not None)
+    for ob in seen:
+        for data in (ob, getattr(ob, "data", None),
+                     getattr(getattr(ob, "data", None), "shape_keys", None)):
+            anim = getattr(data, "animation_data", None)
+            if anim is not None and (anim.action is not None or anim.drivers or
+                                     len(anim.nla_tracks)):
+                return True
+    return False
+
+
+def _asset_shape(obs, limit=4000):
+    """The world places of the points of the meshes as they render now, at most limit of them
+    (every nth): a numpy array."""
+    import numpy as np
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    rows = []
+    for ob in obs:
+        if ob.type != 'MESH' or ob.hide_render:
+            continue
+        shown = ob.evaluated_get(depsgraph)
+        mesh = shown.to_mesh()
+        points = np.empty(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("co", points)
+        matrix = np.array(shown.matrix_world)
+        points = points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+        rows.append(points)
+        shown.to_mesh_clear()
+    if not rows:
+        return np.zeros((0, 3))
+    points = np.concatenate(rows)
+    return points[::max(1, len(points) // limit)]
+
+
+def _asset_gap(one, two):
+    """The largest distance from a point of either cloud to the nearest of the other."""
+    from mathutils import kdtree
+    if not len(one) or not len(two):
+        return float("inf") if len(one) or len(two) else 0.0
+    worst = 0.0
+    for here, there in ((one, two), (two, one)):
+        tree = kdtree.KDTree(len(there))
+        for index, point in enumerate(there):
+            tree.insert(point, index)
+        tree.balance()
+        worst = max(worst, max(tree.find(point)[2] for point in here))
+    return worst
+
+
+def _asset_bones(obs):
+    """Bones of the armatures among the objects; the end bones FBX adds left out."""
+    return sum(len([b for b in ob.data.bones if not b.name.endswith("_end")])
+               for ob in obs if ob.type == 'ARMATURE')
+
+
+def _asset_takes(came, actions, played):
+    """FBX writes every action that fits an armature as a take, its reader gives each object
+    the first one: the one it played when written instead, by its name (Object|Action)."""
+    ends = {"|{:s}|{:s}".format(name, action) for name, action in played.items()}
+    for ob in came:
+        anim = ob.animation_data
+        if anim is None or anim.action is None or anim.action.name[len(ob.name):] in ends:
+            continue
+        for action in actions:
+            if action.name.startswith(ob.name + "|") and action.name[len(ob.name):] in ends:
+                anim.action = action
+                if getattr(anim, "action_slot", True) is None and len(action.slots):
+                    anim.action_slot = action.slots[0]
+                break
+
+
+def aif_export(path, pattern=None, modifiers=True, look=None, engine=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
-    file by its ending, then read back into the file and compared, and what was read removed
-    again; look: a picture of what was read back, alone. Returns one line."""
+    file by its ending, then read back into the file and compared: meshes, points, materials,
+    bones, and the shape where every point is, at the first, middle and last frame when
+    something moves; what was read removed again. look: a picture of what was read back,
+    alone. engine: unity unreal godot print, the settings they take and what to fix first.
+    Returns one line, or more with engine."""
     import fnmatch
     _export_ending(path)
+    _engine_ok(engine, path)
     scene = bpy.context.scene
     obs = [ob for ob in scene.objects if ob.type in _EXPORTED
            and (pattern is None or fnmatch.fnmatchcase(ob.name, pattern))]
@@ -13199,7 +15583,7 @@ def aif_export(path, pattern=None, modifiers=True, look=None):
     if not any(ob.type == 'MESH' for ob in obs):
         raise ValueError("nothing to export{:s}: no mesh".format(
             "" if pattern is None else " matches " + pattern))
-    return _export_checked(path, obs, modifiers, look)
+    return _export_checked(path, obs, modifiers, look, engine)
 
 
 # The kinds of objects an export takes along.
@@ -13262,58 +15646,198 @@ def _read_in(path):
     return [ob for ob in bpy.data.objects if ob not in before]
 
 
-def _export_checked(path, obs, modifiers=True, look=None):
+def _engine_ok(engine, path):
+    """Raises when a game engine or printer (--for) is unknown or does not read the file."""
+    if engine is None:
+        return
+    ending = os.path.splitext(path)[1].lower()
+    if engine not in _ENGINES:
+        raise ValueError("--for is one of {:s}, not {!r}".format(" ".join(_ENGINES), engine))
+    if ending not in _ENGINES[engine][0]:
+        raise ValueError("{:s} reads {:s}, not {:s}".format(
+            engine, " ".join(_ENGINES[engine][0]), ending))
+
+
+def _export_checked(path, obs, modifiers=True, look=None, engine=None):
     """obs into a file by its ending, read back and compared, what was read removed again;
-    look: a picture of what was read back. Returns one line."""
+    look: a picture of what was read back; engine: as aif_export. Returns one line, or more
+    with engine."""
     ending = _export_ending(path)
+    scene = bpy.context.scene
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
+    moves = _asset_moves(obs)
+    if operator == "wm.usd_export" and moves:
+        settings["export_animation"] = True
+    if engine is not None:
+        settings.update(_ENGINES[engine][1])
     if not modifiers:
         for key in ("apply_modifiers", "use_mesh_modifiers", "export_apply"):
             if key in settings:
                 settings[key] = False
+    advice = _engine_advice(engine, obs) if engine is not None else []
     low, high = _asset_box(obs)
-    unit = max(1e-6, (high - low).length * 1e-4)
-    sent = _asset_counts(obs, unit)
+    size = (high - low).length
+    unit = max(1e-6, size * 1e-4)
+    now = scene.frame_current
+    frames = sorted({scene.frame_start, (scene.frame_start + scene.frame_end) // 2,
+                     scene.frame_end}) if moves else [now]
+    if moves and operator == "wm.alembic_export":
+        # Its motion is baked frame by frame: over the scene's range.
+        settings.update(start=scene.frame_start, end=scene.frame_end)
+    sent = _asset_counts(obs, unit) + (_asset_bones(obs),)
+    played = {ob.name: ob.animation_data.action.name for ob in obs
+              if ob.animation_data and ob.animation_data.action}
+    shapes = {}
+    for frame in sorted(set(frames) | {now}):
+        scene.frame_set(frame)
+        shapes[frame] = _asset_shape(obs)
     # Absolute: the USD and Alembic readers of Windows take a relative path from the drive's
     # root (C:\out\table.usdc), not from the working directory.
     full = os.path.abspath(path)
-    with ctx(obs):
-        _asset_op(operator)(filepath=full, **settings)
-    # Read back: what came in is compared and removed, with its data.
-    before = _data_now()
-    _object_mode()
-    with _frames_kept():
-        _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before[0]]
-    back = _asset_counts(came, unit)
     try:
+        scene.frame_set(now)
+        with ctx(obs):
+            _asset_op(operator)(filepath=full, **settings)
+        # Read back: what came in is compared and removed, with its data. Readers set the
+        # scene's frames and rate to the file's: they are put back.
+        keep = (scene.frame_start, scene.frame_end, scene.render.fps, scene.render.fps_base)
+        before = set(bpy.data.objects)
+        datas = {kind: set(getattr(bpy.data, kind)) for kind in (
+            "meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+            "node_groups", "collections")}
+        _object_mode()
+        _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
+        (scene.frame_start, scene.frame_end, scene.render.fps, scene.render.fps_base) = keep
+        came = [ob for ob in bpy.data.objects if ob not in before]
+        actions = [a for a in bpy.data.actions if a not in datas["actions"]]
+        _asset_takes(came, actions, played)
+        # Actions that went along and play nowhere: old ones a step run again left.
+        takes = len(actions) - len(played) if ending == ".fbx" and played else 0
+        back = _asset_counts(came, unit) + (_asset_bones(came),)
+        gaps = {}
+        for frame in shapes:
+            scene.frame_set(frame)
+            gaps[frame] = _asset_gap(shapes[frame], _asset_shape(came))
         if look:
             _alone_picture(came, look)
+        bpy.data.batch_remove(came)
+        for kind, known in datas.items():
+            # Readers give actions a fake user: that one does not keep them.
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and
+                     d.users == int(getattr(d, "use_fake_user", False))]
+            if extra:
+                bpy.data.batch_remove(extra)
     finally:
-        _data_back(before)
-    facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
-    keeps = _KEEPS.get(ending, (True, True, True))
-    if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
-        lost = [what for what, kept in zip(("meshes", "points", "materials"), keeps) if not kept]
-        return facts + "; read back the same" + (" ({:s} keeps no {:s})".format(
-            ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
+        scene.frame_set(now)
+    keeps = _KEEPS.get(ending, (True, True, True, True, True))
+    facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent[:3])
+    if sent[3]:
+        facts += ", {:d} bones".format(sent[3])
+    if moves:
+        facts += ", moves"
+    lost = [what for what, kept in zip(_KEEP_WHAT, keeps) if not kept and (
+        what not in ("bones", "motion") or (what == "bones" and sent[3]) or
+        (what == "motion" and moves))]
+    counted = all(a == b for a, b, kept in zip(sent, back, keeps) if kept)
+    # The shape: off by a thousandth of the size is the same. A format without the motion is
+    # compared at the frame it was written at.
+    checked = frames if keeps[4] else [now]
+    off, worst = max((gaps[frame], frame) for frame in checked)
+    same = off <= max(1e-5, 1e-3 * size)
+    if counted and same:
+        line = facts + "; read back the same" + (
+            ", the shape too at frames " + ", ".join(str(f) for f in checked)
+            if moves and keeps[4] else "") + (
+            " ({:s} keeps no {:s})".format(ending[1:], " or ".join(
+                "objects apart" if what == "meshes" else what for what in lost))
             if lost else "")
-    return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+    else:
+        parts = []
+        if not counted:
+            parts.append("read back {:d} meshes, {:d} points, {:d} materials, {:d} "
+                         "bones".format(*back))
+        if not same:
+            parts.append("the shape is off by {:s} at frame {:d} ({:.0f} % of its size){:s}"
+                         .format(_num(off), worst, 100 * off / max(size, 1e-9),
+                                 ": the motion did not come back as it was"
+                                 if moves and keeps[4] else ""))
+        line = facts + "; " + "; ".join(parts) + ": check it"
+    if takes > 0:
+        line += "; {:d} more actions went along as takes (unused ones: " \
+            "bpy.data.orphans_purge())".format(takes)
+    if engine is None:
+        return line
+    return "\n".join([line] + (advice or ["for {:s}: nothing to fix".format(engine)]))
 
 
-def aif_convert(source, path, modifiers=True, look=None):
+def _engine_advice(engine, obs):
+    """What to fix before the objects go to a game engine or a printer: one line each."""
+    lines = []
+    meshes = [ob for ob in obs if ob.type == 'MESH']
+    if engine == "print":
+        for ob in meshes[:6]:
+            lines += ["{:s}: {:s}".format(ob.name, line) for line in printable(ob).splitlines()
+                      if line.startswith(("E ", "W "))]
+        return lines
+    scaled = [ob.name for ob in obs if ob.type in ('MESH', 'ARMATURE') and
+              any(abs(s - 1.0) > 1e-4 for s in ob.scale)]
+    if scaled:
+        lines.append("W scale: {:s} not at scale 1: the engine's physics and colliders see "
+                     "another size; apply it: op(\"object.transform_apply\", ob, scale=True)"
+                     .format(_names_short(scaled)))
+    textured = [ob.name for ob in meshes if not ob.data.uv_layers and any(
+        slot.material and slot.material.node_tree and any(
+            node.type == 'TEX_IMAGE' for node in slot.material.node_tree.nodes)
+        for slot in ob.material_slots)]
+    if textured:
+        lines.append("E no-uv: {:s} have an image texture and no UV map: uv(ob)".format(
+            _names_short(textured)))
+    odd = sorted({image.name for ob in meshes for slot in ob.material_slots if slot.material
+                  and slot.material.node_tree for node in slot.material.node_tree.nodes
+                  if node.type == 'TEX_IMAGE' and node.image is not None
+                  for image in [node.image] if image.size[0] and any(
+                      side & (side - 1) for side in image.size)})
+    if odd and engine in ("unity", "unreal"):
+        lines.append("W texture-size: {:s} not a power of 2 a side (512, 1024, 2048): no mip "
+                     "maps, blurry or shimmering far away".format(_names_short(odd)))
+    heavy = [(ob.name, len(ob.data.loop_triangles) if ob.data.loop_triangles else sum(
+        len(p.vertices) - 2 for p in ob.data.polygons)) for ob in meshes]
+    heavy = [(name, count) for name, count in heavy if count > 100000]
+    if heavy:
+        lines.append("W triangles: {:s}: heavy for a game, a LOD or decimate".format(
+            ", ".join("{:s} {:.0f}k".format(name, count / 1000) for name, count in heavy[:4])))
+    most = 0
+    for ob in meshes:
+        if any(mod.type == 'ARMATURE' for mod in ob.modifiers):
+            most = max([most] + [sum(1 for g in v.groups if g.weight > 1e-4)
+                                 for v in ob.data.vertices])
+    if most > 4 and engine in ("unity", "godot"):
+        lines.append("W bone-weights: a point follows up to {:d} bones; {:s} takes 4 by "
+                     "default, the rest is dropped".format(most, engine.title()))
+    return lines
+
+
+def _names_short(names):
+    """Names for a line: four, then how many more."""
+    names = list(names)
+    return ", ".join(names[:4]) + (" +{:d} more".format(len(names) - 4) if len(names) > 4 else "")
+
+
+def aif_convert(source, path, modifiers=True, look=None, engine=None):
     """export --from: a model file into another format, the scene as it was before. The file
-    is read in, written as path, read back and compared, and all of it removed. One line."""
+    is read in, written as path, read back and compared, and all of it removed. One line, or
+    more with engine (as aif_export)."""
     if os.path.abspath(source) == os.path.abspath(path):
         raise ValueError("--from and the file are the same: {:s}".format(path))
     _export_ending(path)
+    _engine_ok(engine, path)
     before = _data_now()
     try:
         obs = [ob for ob in _read_in(source) if ob.type in _EXPORTED]
         if not any(ob.type == 'MESH' for ob in obs):
             raise ValueError("{:s} has no mesh to export".format(source))
-        line = _export_checked(path, obs, modifiers, look)
+        line = _export_checked(path, obs, modifiers, look, engine)
     finally:
         _data_back(before)
     return line.replace(path + ":", "{:s} from {:s}:".format(path, source), 1)
@@ -13963,6 +16487,9 @@ def aif_pixels(path):
     import numpy as np
     image = bpy.data.images.load(path, check_existing=False)
     try:
+        if image.is_float:
+            # As stored: a float picture is made linear by its color space.
+            image.colorspace_settings.name = 'Non-Color'
         width, height = image.size
         if not width or not height:
             # Blender loads any file and gives it no pixels: diff said "the same picture".
@@ -14195,12 +16722,25 @@ def _look_cached(scene, frame, width):
 _FRAME_FILE = re.compile(r"(-?\d+)\.png", re.IGNORECASE)
 
 
+def _frames_made(directory):
+    """{first, last, fps, factor} of frames inbetween wrote, or None."""
+    import json
+    path = os.path.join(directory, "frames.json")
+    if not os.path.isfile(path):
+        return None
+    with open(path) as fh:
+        return json.load(fh)
+
+
 def _frames_of_scene(directory):
     """The files of the frames of the scene in the directory, as `render` names them (0001.png),
     in the order of their numbers. Other pictures, and frames past the end that an earlier,
     longer render left, are not part of the animation."""
     scene = bpy.context.scene
     first, last = scene.frame_start, scene.frame_end
+    made = _frames_made(directory)
+    if made:
+        first, last = made["first"], made["last"]
     numbered = {}
     for name in os.listdir(directory):
         match = _FRAME_FILE.fullmatch(name)
@@ -14268,14 +16808,22 @@ def aif_still(path, frame=None, transparent=False):
     changes = []
     if hasattr(image, "media_type"):
         changes.append((image, "media_type", 'IMAGE'))
-    changes += [(image, "file_format", _STILL_FORMATS[ending]), (render, "filepath", path),
+    kind = _STILL_FORMATS[ending]
+    if kind == 'OPEN_EXR' and _passes_on(bpy.context.view_layer):
+        # The passes with the picture, in layers of one file: a media type from Blender 5.
+        if hasattr(image, "media_type"):
+            changes = [(image, "media_type", 'MULTI_LAYER_IMAGE')]
+        kind = 'OPEN_EXR_MULTILAYER'
+    changes += [(image, "file_format", kind), (render, "filepath", path),
                 (render, "film_transparent", bool(transparent or render.film_transparent))]
     if render.engine == 'BLENDER_WORKBENCH':
         changes += _hulls_hidden(scene)
+    # Put back last, after the file format.
+    changes.insert(0, (image, "color_depth", image.color_depth))
     now = scene.frame_current
     with _changed(changes):
         # Alpha where the format has it: a transparent PNG with RGB only would be black there.
-        if _STILL_FORMATS[ending] in ('PNG', 'OPEN_EXR', 'WEBP', 'TIFF'):
+        if kind in ('PNG', 'OPEN_EXR', 'OPEN_EXR_MULTILAYER', 'WEBP', 'TIFF'):
             image.color_mode = 'RGBA' if render.film_transparent else 'RGB'
         else:
             image.color_mode = 'RGB'
@@ -14284,8 +16832,7 @@ def aif_still(path, frame=None, transparent=False):
             _render_still()
         finally:
             scene.frame_set(now)
-    size = render.resolution_percentage / 100
-    return [int(render.resolution_x * size), int(render.resolution_y * size)]
+    return _file_size(scene)
 
 
 def aif_estimate(start=None, end=None, every=1, draft=False):
@@ -14406,14 +16953,31 @@ def _encode_ffmpeg(directory, names, video, fps, quality):
     return True
 
 
-def aif_encode(directory, video, fps=None, quality="high", audio=None):
-    """Cut the frames into an H.264 video inside Blender, in the size of the frames. Needs a
-    Blender with FFmpeg. quality lossless high medium low; audio: a sound file underneath."""
-    if not bpy.app.build_options.codec_ffmpeg:
-        raise RuntimeError("This Blender was built without FFmpeg")
+def aif_encode(directory, video, fps=None, quality="high", audio=None, prores=False):
+    """Cut the frames into a video inside Blender, in the size of the frames, with the titles of
+    the scene over them (title_card, subtitles, lower_third, credits): .mp4 .mov .mkv H.264,
+    .webm VP9 (see-through where the frames are), .gif (no sound, at most 640 wide by
+    quality). Needs a Blender with FFmpeg, but for GIF. quality lossless high medium low;
+    audio: a sound file underneath; prores: a .mov in ProRes (4444 with alpha), from 4.5."""
+    import tempfile
     rates = {"lossless": 'LOSSLESS', "high": 'HIGH', "medium": 'MEDIUM', "low": 'LOW'}
     if quality not in rates:
         raise ValueError("quality is {:s}, not {!r}".format(" ".join(rates), quality))
+    ending = os.path.splitext(video)[1].lower()
+    gif = ending == ".gif"
+    if ending not in (".mp4", ".mov", ".mkv", ".webm", ".gif"):
+        raise ValueError("a video is .mp4 .mov .mkv .webm or .gif, not {:s}".format(
+            ending or "without an ending"))
+    if not gif and not bpy.app.build_options.codec_ffmpeg:
+        raise RuntimeError("This Blender was built without FFmpeg: video FILE.gif works without")
+    if audio is not None and gif:
+        raise ValueError("a GIF has no sound: .mp4 or .webm with --audio")
+    if prores and ending != ".mov":
+        raise ValueError("--prores makes a .mov, not {:s}".format(ending))
+    if prores and 'PRORES' not in [item.identifier for item in
+                                   _ffmpeg_codecs(bpy.context.scene)]:
+        raise RuntimeError("this Blender has no ProRes (it came with Blender 4.5): a .mov in "
+                           "H.264 without --prores, a .webm keeps alpha")
     if audio is not None and not os.path.isfile(audio):
         raise FileNotFoundError("no sound file {:s}".format(audio))
     if audio is not None and not bpy.app.build_options.audaspace:
@@ -14423,12 +16987,15 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
     source = bpy.context.scene
     names = _frames_of_scene(directory)
     width, height = _picture_size(os.path.join(directory, names[0]))
-    if width % 2 or height % 2:
+    if (width % 2 or height % 2) and not gif:
         # H.264 takes no odd size. Said here with the way out, before a scene is made for it.
         raise RuntimeError("frames are {:d}x{:d}, a video needs an even width and height: "
                            "render_setup() rounds them".format(width, height))
-    rate = fps or source.render.fps / source.render.fps_base
-    if audio is None and _encode_ffmpeg(directory, names, video, rate, quality):
+    made = _frames_made(directory)
+    rate = fps or (made["fps"] if made else source.render.fps / source.render.fps_base)
+    # Frames alone into an .mp4: an ffmpeg program, faster; titles, sound, ProRes: Blender's.
+    if (audio is None and not prores and not _title_list(source)
+            and _encode_ffmpeg(directory, names, video, rate, quality)):
         return len(names)
     scene = bpy.data.scenes.new("Edit")
     try:
@@ -14443,16 +17010,29 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
         strip = _strips(editor).new_image("Frames", os.path.join(directory, names[0]), 1, 1)
         for name in names[1:]:
             strip.elements.append(name)
+        _titles_into(scene, source, height, made["factor"] if made else 1)
         image = scene.render.image_settings
-        if hasattr(image, "media_type"):
-            image.media_type = 'VIDEO'
-        image.file_format = 'FFMPEG'
-        scene.render.ffmpeg.format = 'MPEG4'
-        scene.render.ffmpeg.codec = 'H264'
-        scene.render.ffmpeg.constant_rate_factor = rates[quality]
+        if gif:
+            with tempfile.TemporaryDirectory() as folder:
+                if hasattr(image, "media_type"):
+                    image.media_type = 'IMAGE'
+                image.file_format = 'PNG'
+                image.color_mode = 'RGB'
+                scene.render.filepath = os.path.join(folder, "####")
+                bpy.ops.render.render(animation=True, scene=scene.name)
+                import numpy as np
+                wide = min(width, _GIF_WIDTH[quality])
+                frames = [np.clip(_shrink(aif_pixels(os.path.join(folder, name))[:, :, :3],
+                                          wide) * 255 + 0.5, 0, 255).astype(np.uint8)
+                          for name in sorted(os.listdir(folder)) if name.endswith(".png")]
+            _gif_write(video, frames, rate)
+            return len(names)
+        _video_format(scene, video, rates[quality],
+                      ending in (".webm", ".mov") and _frames_alpha(
+                          os.path.join(directory, names[0])), prores)
         if audio is not None:
             _strips(editor).new_sound("Sound", audio, 2, 1)
-            scene.render.ffmpeg.audio_codec = 'AAC'
+            scene.render.ffmpeg.audio_codec = 'AAC' if ending != ".webm" else 'OPUS'
         scene.render.filepath = video
         bpy.ops.render.render(animation=True, scene=scene.name)
     finally:
@@ -15631,6 +18211,8 @@ def _api_node_lines(rna, node, grep):
     lines, tail = _api_struct(rna, lambda: node, grep, title, fresh=node)
     inputs, outputs = _api_sockets(node.inputs, grep), _api_sockets(node.outputs, grep)
     lines += (["inputs:"] + inputs if inputs else []) + (["outputs:"] + outputs if outputs else [])
+    if not grep:
+        lines.append("in nodes() and geonodes(): " + _api_node_text(node))
     return lines, tail
 
 
@@ -15873,6 +18455,9 @@ def aif_api(words, grep=None, full=False):
             limit, hint = 30, "a longer TEXT, or --full"
         elif words[0] == "op":
             found, lines, tail = _api_op(" ".join(words[1:]), grep)
+        elif words[0] == "examples":
+            found, lines, tail = _api_examples(" ".join(words[1:]))
+            limit = 40
         elif words[0].startswith("bpy.ops.") or _api_operator(words[0]) is not None:
             found, lines, tail = _api_op(words[0], grep)
         else:
