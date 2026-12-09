@@ -16,8 +16,8 @@ agent.
   to enlarge.
 - **Animation**: a bar in Blender's frames (frame range and fps of the scene): play, pause
   (Space), drag to any frame.
-- *agent working…* while a step runs; *Follow* frames the scene after each change, *Camera*
-  looks through the scene camera, *Wire* shows the wireframe.
+- *agent working…* while a step runs; *Follow* frames the scene after each change, *Camera* (`C`)
+  looks through the scene camera, framed like the render (its size, bars around it), *Wire* shows the wireframe.
 
 Start: double-click `gui/start.command` (macOS) or `gui/start.cmd` (Windows), or
 

@@ -49,6 +49,7 @@
            text-align: center; pointer-events: none; padding: 20px; }
   #empty code { color: var(--fg); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; }
   #error { color: var(--bad); }
+  #camlabel { position: absolute; left: 50%; transform: translateX(-50%); top: 44px; color: var(--dim); pointer-events: none; }
   #pic { position: absolute; right: 8px; top: 72px; width: 32%; max-width: 280px; min-width: 120px; cursor: zoom-in;
          background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   #pic img { display: block; width: 100%; } #pic div { padding: 2px 6px; color: var(--dim); font-size: 11px;
@@ -75,7 +76,7 @@
   <span id="info" class="pill" hidden></span>
   <span id="error" class="pill" hidden></span>
   <span class="spacer"></span>
-  <button id="cam" hidden title="Look through the scene camera">Camera</button>
+  <button id="cam" hidden title="Look through the scene camera, framed like the render (key C)">Camera</button>
   <button id="wire" title="Wireframe">Wire</button>
   <button id="follow" class="on" title="Frame the scene after each change">Follow</button>
   <button id="fit" title="Frame the whole scene">Fit</button>
@@ -83,6 +84,7 @@
 <div id="pic" hidden title="The newest picture of the agent: click to enlarge"><img alt=""><div></div></div>
 <div id="big" hidden><img alt=""></div>
 <div id="card" hidden></div>
+<div id="camlabel" class="pill" hidden></div>
 <div id="bottom">
   <div id="anim" class="pill" hidden title="The animation, in the frames of Blender's scene">
     <button id="play" title="Play or pause the animation (Space)">▶</button>
@@ -126,6 +128,9 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 // The animation: Blender's frame range and rate (from live.py), the frame shown, playing or not.
 let frames = null, frame = 1, playing = false, clipEnd = 0, actions = [];
+// The scene camera from live.py: its name and picture size; the view through it is framed like
+// the render (bars around it), the grid hidden.
+let camInfo = null;
 let model = null, mixer = null, sceneCamera = null, useSceneCam = false, wire = false, follow = true;
 let shownRev = -1, newestRev = 0, firstModel = true, pinned = false, loadToken = 0, timeline = [];
 let selected = null, selBox = null;
@@ -137,7 +142,6 @@ function resize() {
   renderer.setSize(w, h, false);
   renderer.domElement.style.width = w + "px"; renderer.domElement.style.height = h + "px";
   camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
-  if (sceneCamera) { sceneCamera.aspect = camera.aspect; sceneCamera.updateProjectionMatrix(); }
 }
 new ResizeObserver(resize).observe(view);
 
@@ -235,8 +239,7 @@ async function loadRev(rev) {
       for (const clip of gltf.animations) clipEnd = Math.max(clipEnd, clip.duration);
     }
     showAnim();
-    sceneCamera = gltf.cameras[0] ?? null;
-    if (sceneCamera) { sceneCamera.aspect = camera.aspect; sceneCamera.updateProjectionMatrix(); }
+    sceneCamera = pickCamera(gltf.cameras);
     $("cam").hidden = !sceneCamera;
     if (!sceneCamera) { useSceneCam = false; $("cam").classList.remove("on"); }
     if (firstModel || (follow && !pinned)) fit(model, !firstModel);
@@ -317,6 +320,11 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const rect = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   const ray = new THREE.Raycaster();
+  if (useSceneCam && sceneCamera) {
+    // Through the camera: the picture is the framed part of the view.
+    const r = camRect();
+    ndc.set(((e.clientX - rect.left - r.x) / r.w) * 2 - 1, -((e.clientY - rect.top - r.y) / r.h) * 2 + 1);
+  }
   ray.setFromCamera(ndc, useSceneCam && sceneCamera ? sceneCamera : camera);
   const hit = ray.intersectObject(model, true).find((h) => h.object.isMesh && h.object.visible);
   select(hit ? objectNode(hit.object) : null);
@@ -398,6 +406,11 @@ function show(state) {
   shownSteps = last;
   timeline = state.timeline || [];
   if (JSON.stringify(state.frames) !== JSON.stringify(frames)) { frames = state.frames; showAnim(); }
+  if (JSON.stringify(state.camera) !== JSON.stringify(camInfo)) {
+    camInfo = state.camera;
+    // The camera itself comes with the next scene; its name and size already now.
+    showCam();
+  }
   if (state.picture && state.picture.mtime !== pictureMtime) {
     pictureMtime = state.picture.mtime;
     const pic = $("pic");
@@ -427,7 +440,35 @@ connect();
 $("fit").onclick = () => model && fit(model, true);
 $("follow").onclick = (e) => { follow = !follow; e.target.classList.toggle("on", follow); };
 $("wire").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire); applyWire(); };
-$("cam").onclick = (e) => { useSceneCam = !useSceneCam; e.target.classList.toggle("on", useSceneCam); };
+$("cam").onclick = (e) => { useSceneCam = !useSceneCam; e.target.classList.toggle("on", useSceneCam); showCam(); };
+addEventListener("keydown", (e) => {
+  if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && sceneCamera && e.target.tagName !== "INPUT") $("cam").click();
+});
+
+// The camera Blender renders with: by name from live.py, else the first one in the file.
+function pickCamera(cameras) {
+  let found = null;
+  if (camInfo?.name) {
+    for (const c of cameras) {
+      for (let o = c; o && !found; o = o.parent) if ((o.userData?.name ?? o.name) === camInfo.name) found = c;
+    }
+  }
+  found ??= cameras[0] ?? null;
+  // glTF keeps the render's aspect (aspectRatio): the view through it is framed to that.
+  if (found) { found.userData.aspect ??= found.aspect; found.aspect = camInfo?.aspect || found.userData.aspect || 1; found.updateProjectionMatrix(); }
+  return found;
+}
+function camRect() {
+  const W = view.clientWidth, H = view.clientHeight, a = sceneCamera?.aspect || 1;
+  let w = W, h = W / a;
+  if (h > H) { h = H; w = H * a; }
+  return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+}
+function showCam() {
+  const on = useSceneCam && sceneCamera;
+  $("camlabel").hidden = !on;
+  if (on) $("camlabel").textContent = (camInfo?.name ?? "Camera") + (camInfo ? " · " + camInfo.width + "×" + camInfo.height : "");
+}
 $("play").onclick = () => setPlaying(!playing);
 $("fslider").oninput = (e) => { setPlaying(false); setFrame(+e.target.value); };
 addEventListener("keydown", (e) => {
@@ -453,7 +494,20 @@ renderer.setAnimationLoop(() => {
   }
   if (selBox) selBox.update();
   controls.update();
-  renderer.render(scene, useSceneCam && sceneCamera ? sceneCamera : camera);
+  if (useSceneCam && sceneCamera) {
+    // The picture of the render, letterboxed: what is outside it stays dark.
+    const W = view.clientWidth, H = view.clientHeight, r = camRect();
+    renderer.setScissorTest(true);
+    renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(0x0b0c0f); renderer.clear();
+    renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h); renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
+    grid.visible = false;
+    renderer.render(scene, sceneCamera);
+    grid.visible = true;
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  } else {
+    renderer.render(scene, camera);
+  }
 });
 </script>
 </body>
