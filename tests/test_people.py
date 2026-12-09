@@ -166,6 +166,42 @@ def test_crowd():
     check("too many for the area: says what fits", passed, text)
 
 
+def test_crowd_on_ground():
+    new_scene()
+    # On hills: before on= they all stood at z 0, buried to the head, and check said nothing.
+    found = get('clear(48)\n'
+                'hill = terrain(size=40, height=3, seed=2)\n'
+                'crowd(8, area=(10, 10), on=hill)\n'
+                'crowd(3, area=(8, 8), at=(0, 6, 0), motion="walk", on=hill, name="Walkers", '
+                'seed=3)\n'
+                'def gaps(f):\n'
+                '    bpy.context.scene.frame_set(f)\n'
+                '    out = []\n'
+                '    for arm in [o for o in bpy.data.objects if o.type == "ARMATURE"]:\n'
+                '        w = arm.matrix_world\n'
+                '        for side in "LR":\n'
+                '            foot = w @ arm.pose.bones["foot." + side].tail\n'
+                '            hit, at, _n, _i = hill.ray_cast((foot.x, foot.y, 50), (0, 0, -1))\n'
+                '            out.append(foot.z - at.z)\n'
+                '    return out\n'
+                'heights = [o.matrix_world.translation.z for o in bpy.data.objects '
+                'if o.type == "ARMATURE"]\n'
+                'all_gaps = gaps(1) + gaps(24) + gaps(48)\n'
+                'result = [round(min(heights), 2), round(min(all_gaps), 2), '
+                'round(max(all_gaps), 2)]')
+    check("crowd on a ground: on the hills, feet at most a few cm in it and 0.3 m over it",
+          isinstance(found, list) and found[0] > 0.5 and found[1] > -0.05 and found[2] < 0.3,
+          str(found))
+    get('camera((14, -14, 7), (0, 0, 2))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))\n'
+        'for o in [o for o in bpy.data.objects if o.get("aif_crowd") == "Walkers"]:\n'
+        '    bpy.data.objects.remove(o)')
+    _code, text = cli("check")
+    check("check: people standing on the hills are not in them", "intersect" not in text and
+          "floating" not in text, text.strip().replace("\n", " | ")[:300])
+    passed, text = failed('crowd(2, on=[hill, hill])', "list of 2")
+    check("on: not a list of grounds", passed, text)
+
+
 def test_chase():
     new_scene()
     found = get('clear(260)\n'
@@ -219,6 +255,7 @@ def main():
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
             for test in (test_walk_to, test_figure_check, test_idle_gesture, test_crowd,
+                         test_crowd_on_ground,
                          test_chase, test_help):
                 test()
         finally:

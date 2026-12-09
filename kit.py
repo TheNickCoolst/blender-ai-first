@@ -456,8 +456,8 @@ Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of the
   gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
       from frame on, back to how it stood; returns the frame it ends at
   crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
-      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
-      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+      variants=3, spacing=0.9, facing=None, on=None)   people of figure() spread over the
+      area, motion idle walk stand, each its own rhythm; on: a ground they stand and walk on
 Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
@@ -9292,13 +9292,14 @@ _CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21
 
 
 def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
-          variants=3, spacing=0.9, facing=None):
+          variants=3, spacing=0.9, facing=None, on=None):
     """count people of figure() on the ground in an area (x, y) around at, none closer than
     spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
     their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
     way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
-    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
-    with the name: replaced. Returns their armatures."""
+    ahead over the scene's frames, each its own pace and step), stand. on: a ground
+    (terrain()) they stand and walk on, else at's height. Without faces. Again with the name:
+    replaced. Returns their armatures."""
     import random as _random
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
         raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
@@ -9311,6 +9312,9 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
     rng = _random.Random(seed)
     scene = bpy.context.scene
+    ground = _object_of(on, "ground") if on is not None else None
+    if ground is not None and ground.get("aif_crowd") == name:
+        raise ValueError("crowd: on is the ground they stand on, not one of them")
     _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
     for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
         bpy.data.meshes.remove(mesh)
@@ -9361,6 +9365,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         anchor = _people_anchor(arm)
         arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
         rigs.append(arm)
+    depsgraph = bpy.context.evaluated_depsgraph_get() if ground is not None else None
+
+    def stand_on(arm, x, y, reach=0.15):
+        # No foot in the ground: the highest ground about the feet under (x, y) (reach m: a
+        # step for one who walks), so on a slope the lower foot is a little over it; off its
+        # edge at's height.
+        heights = [_env_ground(ground, x + dx * reach, y + dy * reach, depsgraph)
+                   for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))]
+        heights = [z for z in heights if z is not None]
+        return max(heights) if heights else at[2]
+    if ground is not None:
+        for arm, spot in zip(rigs, spots):
+            arm.location.z = stand_on(arm, *spot)
     bpy.context.view_layer.update()
     first, last = scene.frame_start, scene.frame_end
     fps = scene.render.fps / scene.render.fps_base
@@ -9377,8 +9394,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
             ahead.normalize()
             begin = arm.location.copy()
             _unkey(arm, "location", -1e9, 1e9)
-            _people_keys(arm, "location", [
-                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            way = ahead * speed * (last - first) / fps
+            if ground is None:
+                rows = [(first, begin), (last, begin + way)]
+            else:
+                # Up and down the hills: a key each half meter at most.
+                steps = max(1, int(math.ceil(way.length / 0.5)))
+                anchor_off = Vector(spots[i]) - begin.xy
+                rows = []
+                for s in range(steps + 1):
+                    p = begin + way * (s / steps)
+                    p.z = stand_on(arm, *(p.xy + anchor_off), reach=0.3)
+                    rows.append((first + (last - first) * s / steps, p))
+            _people_keys(arm, "location", rows)
             for curve in _fcurves(arm):
                 if curve.data_path == "location":
                     curve.extrapolation = 'LINEAR'
