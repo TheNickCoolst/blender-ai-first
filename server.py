@@ -2361,7 +2361,79 @@ def _hints(exc, code, error):
     # Python names one close attribute itself, at the end of its message in the trace.
     suggested = re.findall(r"Did you mean: '(\w+)'\?", error[-500:])
     hints.append(_tried(_hint_close, exc, message, code, fix, suggested))
-    return [line for line in hints if line][:HINTS_MAX]
+    hints = [line for line in hints if line][:HINTS_MAX]
+    line = _tried(_hint_line, exc, code, message, suggested, hints)
+    if not line:
+        return hints
+    # The fixed line last; with it at most HINTS_MAX lines all the same.
+    return hints[:HINTS_MAX - 1] + [line]
+
+
+def _hint_line(exc, code, message, suggested, hints):
+    """
+    ``fix: line N: ...``: the line of the agent's code that failed with the one name it got
+    wrong replaced, when there is one sure name for it: Python's "Did you mean", or a "close:"
+    hint of a single name. None when the wrong name is not once in that line.
+    """
+    import re
+
+    if any(h.startswith("hint: ") for h in hints):
+        return None  # A known fix (a name 5.x renamed) beats a name spelled alike.
+    closes = [h[len("close: "):].split(", ") for h in hints if h.startswith("close: ")]
+    if not suggested and isinstance(exc, NameError) and _state is not None:
+        # Python 3.11 (Blender 4.x) puts no "Did you mean" into the text of a NameError.
+        import builtins
+        import difflib
+
+        wrong = getattr(exc, "name", None)
+        if isinstance(wrong, str):
+            names = [n for n in list(_state.namespace) + dir(builtins) if not n.startswith("_")]
+            suggested = difflib.get_close_matches(wrong, names, 1, 0.8)
+    if suggested:
+        right = suggested[0]
+    elif closes and len(closes[0]) == 1 and not closes[0][0].endswith("..."):
+        right = closes[0][0]
+    else:
+        return None
+    if right.startswith("bpy.ops."):
+        return None
+    number, trace = None, exc.__traceback__
+    while trace is not None:
+        if trace.tb_frame.f_code.co_filename == CODE_NAME:
+            number = trace.tb_lineno
+        trace = trace.tb_next
+    lines = code.splitlines()
+    if number is None or not 0 < number <= len(lines):
+        return None
+    line = lines[number - 1]
+    key = re.search(r'bpy_prop_collection\[key\]: key "(.*)" not found', message)
+    keyword = re.search(r'keyword "(\w+)" unrecognized', message)
+    if key:
+        wrong = key.group(1)
+        pattern, by = r"""(["'])""" + re.escape(wrong) + r"\1", lambda m: m.group(1) + right + m.group(1)
+    elif keyword:
+        wrong = keyword.group(1)
+        pattern, by = r"\b" + re.escape(wrong) + r"(\s*=)", lambda m: right + m.group(1)
+    elif isinstance(exc, AttributeError):
+        # Only "has no attribute 'x'": Vector.w on a 3D vector is no typo ("Did you mean 'ww'").
+        found = re.findall(r"has no attribute '(\w+)'", message)
+        if not found:
+            return None
+        wrong = found[0]
+        pattern, by = r"\.\s*" + re.escape(wrong) + r"\b", lambda m: "." + right
+    elif isinstance(exc, NameError):
+        wrong = getattr(exc, "name", None) or (re.findall(r"name '(\w+)'", message) or [None])[0]
+        if not wrong:
+            return None
+        pattern, by = r"(?<![\w.])" + re.escape(wrong) + r"\b", lambda m: right
+    else:
+        return None
+    if wrong == right or len(re.findall(pattern, line)) != 1:
+        return None
+    fixed = re.sub(pattern, by, line).strip()
+    if len(fixed) > HINT_WIDTH:
+        return None
+    return "fix: line {:d}: {:s}".format(number, fixed)
 
 
 def _hint_shadowed(exc, kind, code):

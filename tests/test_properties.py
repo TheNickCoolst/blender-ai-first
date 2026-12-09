@@ -358,14 +358,19 @@ def test_plan():
 
 def commands(rng):
     """Commands of `do`, each a list of words; words with ; spaces and quotes in them."""
-    return [[word(rng)] + [rng.choice([word(rng), text(rng, PLAIN + " ;'\"$#", 10)])
+    return [[word(rng)] + [rng.choice([word(rng), text(rng, PLAIN + " ;|'\"$#", 10)])
                            for _ in range(rng.randint(0, 4))]
             for _ in range(rng.randint(1, 4))]
 
 
 def batch_rule(parts):
     words = [[w for w in part if w] for part in parts]
-    source = " ; ".join(" ".join(shlex.quote(w) for w in part) for part in words)
+    joints = [";" if len(part) % 2 else "||" for part in words]
+    source = ""
+    for at, part in enumerate(words):
+        if at:
+            source += " {:s} ".format(joints[at])
+        source += " ".join(shlex.quote(w) for w in part)
     found = clientlib.batch_parts(source)
     expected = [part for part in words if part]
     if found != expected:
@@ -404,7 +409,7 @@ def cap_rule(value):
 
 
 def test_text_tools():
-    prove("do: ; splits commands, a quoted ; does not", commands, batch_rule)
+    prove("do: ; and || split commands, quoted ones do not", commands, batch_rule)
     for source in ('run -c "x', "scene; run -c 'x", "look \\"):
         try:
             clientlib.batch_parts(source)

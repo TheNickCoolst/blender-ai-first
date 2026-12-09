@@ -69,6 +69,13 @@ def _renders(ob):
     # A fog or smoke box is no object anybody sees.
     if ob.hide_render or ob.type not in _GEOMETRY or _volume_only(ob):  # noqa: F821, kit.py
         return False
+    # An emitter of copies that is not drawn itself (rain, scattered stones): only the copies
+    # show, with their own materials. Hair is drawn with the emitter's material: it counts.
+    if not ob.show_instancer_for_render and (ob.instance_type in {'VERTS', 'FACES'} or (
+            ob.particle_systems and all(system.settings.render_type in {'OBJECT', 'COLLECTION',
+                                                                        'NONE'}
+                                        for system in ob.particle_systems))):
+        return False
     return ob.type != 'MESH' or len(ob.data.polygons) > 0 or any(
         m.type in _GENERATORS and m.show_render for m in ob.modifiers)
 
@@ -468,6 +475,35 @@ class _DownRays:
         return floor
 
 
+def _hung(scene, depsgraph, name, low, high):
+    """Whether the object `name` with the box low..high hangs on a wall: a side of its box is
+    on an upright surface of another object (a wall, a cabinet's side), or in it. A clock or a
+    picture on a wall is up in the air on purpose."""
+    from mathutils import Vector
+    middle = Vector(tuple((low + high) / 2.0))
+    for axis in (0, 1):
+        for sign in (1.0, -1.0):
+            way = Vector((0.0, 0.0, 0.0))
+            way[axis] = sign
+            reach = (high[axis] - low[axis]) / 2.0 + 2.0 * _TOUCH
+            origin = middle.copy()
+            for _step in range(16):
+                hit, where, normal, _index, other, _matrix = scene.ray_cast(
+                    depsgraph, origin, way, distance=1.0 + reach)
+                if not hit:
+                    break
+                if other.name == name:
+                    origin = where + way * 1e-4
+                    continue
+                # Near its side; or leaving the other object: its back is in the wall (a face
+                # of the wall on its own back face is passed with it).
+                if abs(normal.z) < 0.5 and ((where - middle).length <= reach or
+                                            normal.dot(way) > 0.0):
+                    return True
+                break
+    return False
+
+
 def _resting(scene, depsgraph, evaluated, names):
     """(floating, sunk, standing) of the objects `names`: lists of (name, how far, name of the
     surface); standing: (name, surface) of those that stand on it.
@@ -477,6 +513,7 @@ def _resting(scene, depsgraph, evaluated, names):
     Less is a detail: an outline, scattered copies of another size. Higher than one and a half
     times its height is flying on purpose: a cloud, a bird, and so is a text: a title. A box
     that meets another is a part of something: a roof, a beam on posts, a lamp on its cord.
+    A side of its box on an upright surface hangs on a wall: a clock, a picture.
     When more than three quarters of the objects with something under them are up in the air
     over the floor, the scene is made of things in the air (planets, an arrangement): no hint.
     Sunk: more than a quarter of its height is under a level surface twice as wide as itself,
@@ -532,7 +569,8 @@ def _resting(scene, depsgraph, evaluated, names):
                 foot[:, 1].argmax()}]
             if False not in hits:
                 gap, below = min((low[2] - h[0], h[2]) for h in hits if h)
-                if gap > max(_TOUCH, 0.15 * size[2]):
+                if gap > max(_TOUCH, 0.15 * size[2]) and \
+                        not _hung(scene, depsgraph, name, low, high):
                     floating.append((name, gap, below))
         if hit[1] < 0.9 or hit[0] - low[2] <= max(_TOUCH, 0.25 * size[2]) or \
                 (low[2] + high[2]) / 2.0 < hit[0] - _TOUCH:
@@ -2027,6 +2065,88 @@ def _qc36_kin(pair):
         one.get("aif_piece_of") == two.get("aif_piece_of")
 
 
+_TIPPED = 30.0
+_SEAT = re.compile(r"chair|stuhl|seat", re.I)
+_TABLE = re.compile(r"table|desk|tisch", re.I)
+_TABLE_NEAR = 0.8
+_FACING_MAX = 80
+
+
+def _qc37_box_xy(ob):
+    """(low x, low y, high x, high y) of ob's box in the world."""
+    from mathutils import Vector
+    points = [ob.matrix_world @ Vector(corner) for corner in ob.bound_box]
+    return (min(p.x for p in points), min(p.y for p in points),
+            max(p.x for p in points), max(p.y for p in points))
+
+
+def _qc37_facing(scene, depsgraph, objects):
+    """Objects with a "front" property (furniture, props, vehicles, buildings, or set by the
+    agent) turned wrong: tipped over or upside down, a chair with its back to the nearest
+    table, the front against a wall with room behind."""
+    from mathutils import Vector
+    found = []
+    fronts = [(ob, front) for ob in objects for front in [_front_of(ob)]  # noqa: F821, kit
+              if front is not None][:_FACING_MAX]
+    if not fronts:
+        return found
+    tipped = []
+    for ob, _front in fronts:
+        up = ob.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))
+        angle = math.degrees(Vector((0.0, 0.0, 1.0)).angle(up, 0.0)) if up.length else 0.0
+        if angle > _TIPPED:
+            tipped.append("{:s} ({:.0f} deg)".format(ob.name, angle))
+    if tipped:
+        found.append(["W", "tipped", "tipped over or upside down, its up is far from the "
+                      "world's: " + _names(tipped) + "; rot=(0, 0, angle)"])
+    tables = [(ob, _qc37_box_xy(ob)) for ob in objects if ob.type == 'MESH' and (
+        ob.get("aif_furniture") in ("table", "desk") or (
+            ob.get("aif_furniture") is None and _TABLE.search(ob.name) and
+            not _SEAT.search(ob.name)))]
+    away = []
+    for ob, front in fronts:
+        if not (ob.get("aif_furniture") == "chair" or (
+                ob.get("aif_furniture") is None and _SEAT.search(ob.name))):
+            continue
+        seat = ob.matrix_world.translation
+        best = None
+        for table, (x0, y0, x1, y1) in tables:
+            # The nearest point of the table's box, its middle when the chair stands under it.
+            near = Vector((min(max(seat.x, x0), x1), min(max(seat.y, y0), y1), 0.0))
+            gap = (near - Vector((seat.x, seat.y, 0.0))).length
+            if gap < 1e-3:
+                near = Vector(((x0 + x1) / 2, (y0 + y1) / 2, 0.0))
+            if gap <= _TABLE_NEAR and (best is None or gap < best[0]):
+                best = (gap, table, near)
+        flat = Vector((front.x, front.y, 0.0))
+        if best is None or flat.length < 0.5:
+            continue
+        toward = best[2] - Vector((seat.x, seat.y, 0.0))
+        if toward.length > 1e-3 and flat.normalized().dot(toward.normalized()) < -0.17:
+            away.append("{:s} from {:s}".format(ob.name, best[1].name))
+    if away:
+        found.append(["W", "faces-away", "a chair with its back to the table next to it: " +
+                      _names(away) + "; turn it 180 degrees (rot_z), front is -y"])
+    walled = []
+    for ob, front in fronts:
+        # Only what stands in a room: a front against the wall, room behind its back.
+        middle = ob.matrix_world @ (sum((Vector(c) for c in ob.bound_box), Vector()) / 8)
+        size = ob.dimensions
+        half = max(0.5 * abs(front.dot(ob.matrix_world.to_3x3().normalized() @ Vector(axis)))
+                   * extent for axis, extent in zip(((1, 0, 0), (0, 1, 0), (0, 0, 1)), size))
+        skip = _family(ob)  # noqa: F821, kit
+        ahead = _ray_past(scene, depsgraph, middle, front, half + 0.15, skip)  # noqa: F821
+        if ahead is None or ahead[0] in {table.name for table, _box in tables}:
+            continue
+        behind = _ray_past(scene, depsgraph, middle, -front, half + 0.4, skip)  # noqa: F821
+        if behind is None:
+            walled.append("{:s} into {:s}".format(ob.name, ahead[0]))
+    if walled:
+        found.append(["W", "faces-wall", "the front against something close, open room behind: " +
+                      _names(walled) + "; turn it 180 degrees (inspect NAME: front toward)"])
+    return found
+
+
 def _qc39_looks(scene):
     """E backdrop-missing: the photo of backdrop() is gone. W catcher-engine: an object catches
     shadows outside Cycles, it renders as it is. W defocus-twice: post(defocus=) on a camera
@@ -2350,6 +2470,7 @@ def qc_scene():
     if odd:
         found.append(["W", "size-outlier", "sizes far from the rest or from any scene (units?): " +
                       ", ".join(odd[:4])])
+    found += _qc37_facing(scene, depsgraph, objects)
     shown = [name for name in sorted(seen) if name in evaluated]
     pairs = _qc21_zfight(evaluated, shown, tuple(scene.camera.matrix_world.translation)
                          ) if scene.camera is not None else []
