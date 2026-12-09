@@ -80,6 +80,9 @@ def get(code):
     exit_code, text = cli("run", "--quiet", "-c", code)
     if exit_code:
         return "ERROR: " + text.strip().replace("\n", " | ")
+    # A step slower than 30 s (a busy machine: test files side by side) gets "... still running
+    # after 30 s" on stderr, which cli() adds to the answer: not part of the value.
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("... "))
     try:
         return json.loads(text) if text.strip() else None
     except ValueError:

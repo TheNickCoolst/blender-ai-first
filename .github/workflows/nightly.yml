@@ -13,8 +13,10 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  # Not on a branch push: the six jobs (macOS Intel, Windows on ARM among them) took runners from
+  # the pull requests. A change to this file runs here after merging, or by hand (workflow_dispatch).
   push:
-    branches: [main, "ccr-*", "claude/**"]
+    branches: [main]
     paths: [".github/workflows/nightly.yml", "tests/daily_build.py"]
 
 concurrency:
@@ -34,7 +36,7 @@ jobs:
           - {os: ubuntu-latest, arch: x86_64, cycle: stable}
           - {os: ubuntu-24.04-arm, arch: arm64, cycle: any}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -57,6 +59,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: the client without a Blender (none for this platform)
         if: steps.build.outputs.blender == ''
         run: |
@@ -74,7 +78,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         id: python
         with:
@@ -136,6 +140,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
 
   macos-intel:
     name: macOS Intel, bpy 4.5
@@ -144,7 +150,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         id: python
         with:
@@ -166,6 +172,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: Pictures of failed visual tests
         if: failure()
         uses: actions/upload-artifact@v5
@@ -179,7 +187,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -220,6 +228,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: Crash files of Blender
         if: failure()
         shell: pwsh

@@ -119,6 +119,10 @@ def kill(process):
 # -----------------------------------------------------------------------------
 # The time a step gets, and clients that are gone
 
+# True where a thread keeps the time limit of a step (`_Timer` of server.py).
+TIMER = [False]
+
+
 def test_timeout():
     args = client.build_parser().parse_args(["run", "-c", "x = 1"])
     check("run gives code 100 s by default, less than the 120 s an agent's tool waits",
@@ -129,6 +133,11 @@ def test_timeout():
 
 
 def test_killed_client(work):
+    if TIMER[0]:
+        print("skip  {:s}: without SIGALRM before Blender 5 (Windows) a thread keeps the time "
+              "limit, a step is not stopped when its client left (server.py, _Timer)".format(
+                  'killed client'))
+        return
     mark = os.path.join(work, "long-step")
     step = background("run", "--timeout", "0", "-c", (
         "import time\nprogress = 0\nopen({!r}, 'w').close()\nfor number in range(250):\n"
@@ -174,6 +183,10 @@ def test_cancel_hook(work):
     check("_cancelled() of the kit is False while a step may go on",
           result[:2] == (0, "false\n"), show(result))
 
+    if TIMER[0]:
+        print("skip  kit helper whose client was killed: no stop for a client that left with "
+              "the timer thread (server.py, _Timer)")
+        return
     mark = os.path.join(work, "helper-step")
     step = background("run", "--timeout", "0", "-c",
                       "_aif['wait_stop']({!r}, 15)".format(mark))
@@ -199,6 +212,11 @@ def test_cancel_hook(work):
 
 
 def test_killed_render(work):
+    if TIMER[0]:
+        print("skip  {:s}: without SIGALRM before Blender 5 (Windows) a thread keeps the time "
+              "limit, a step is not stopped when its client left (server.py, _Timer)".format(
+                  'killed render'))
+        return
     value(SCENE)
     frames = os.path.join(work, "frames")
     step = background("render", frames)
@@ -382,6 +400,9 @@ def main():
         os.chdir(work)
         os.environ.update(BLENDER_AI_FIRST_DIR=parts["main"], BLENDER_AI_FIRST_PORT="0")
         process, session = harness.start(blender, parts["main"])
+        TIMER[0] = os.environ.get("BLENDER_AI_FIRST_TIMER", "").strip().lower() == "thread" or \
+            value("import signal\nresult = bpy.app.version < (5, 0, 0) and "
+                  "not hasattr(signal, 'setitimer')") is True
         try:
             for test, *args in ((test_timeout,), (test_killed_client, work),
                                 (test_queued_client, session, work), (test_cancel_hook, work),

@@ -71,6 +71,28 @@ def test_rigid():
     check("rigid() again changes the settings, no second body", found == [2, 5.0], str(found))
 
 
+def test_mesh_source():
+    """A collider's shape comes from its base mesh: Blender 5.3 crashed now and then (1 bake in
+    a few hundred) reading the deformed mesh that the Collision modifier rebuilds every frame on
+    another thread. A modifier that changes the mesh brings DEFORM back; the user's BASE stays."""
+    new_scene(30)
+    get(DROP)
+    found = get('ground = collider(bpy.data.objects["Ground"])\n'
+                'ball = rigid(bpy.data.objects["Ball"], shape="CONVEX_HULL")\n'
+                'result = [ground.rigid_body.mesh_source, ball.rigid_body.mesh_source]')
+    check("collider and rigid without modifiers that change the mesh: the shape from BASE",
+          found == ["BASE", "BASE"], str(found))
+    found = get('ground = bpy.data.objects["Ground"]\n'
+                'ground.modifiers.new("Bumps", "SUBSURF")\nbake()\n'
+                'result = ground.rigid_body.mesh_source')
+    check("a Subdivision added after collider(): bake() takes the shape from DEFORM again",
+          found == "DEFORM", str(found))
+    found = get('ball = bpy.data.objects["Ball"]\nball.modifiers.new("Bumps", "SUBSURF")\n'
+                'ball.rigid_body.mesh_source = "BASE"\nball.pop("aif_rb_base", None)\nbake()\n'
+                'result = ball.rigid_body.mesh_source')
+    check("a BASE the user set stays", found == "BASE", str(found))
+
+
 def test_range():
     found = get('bpy.context.scene.frame_end = 80\nresult = 0')
     found = gate()
@@ -133,7 +155,7 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_rigid, test_range, test_cloth, test_nothing, test_help):
+            for test in (test_rigid, test_mesh_source, test_range, test_cloth, test_nothing, test_help):
                 test()
         finally:
             os.chdir(HERE)
