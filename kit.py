@@ -368,10 +368,10 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   dolly(distance=2.0, frames=None, cam=None, ease=True)   the camera moves that far toward
       what it looks at (negative: away) over frames (start, end), the scene's by default
   orbit(degrees=90, frames=None, cam=None, target=None, ease=True)   around target (None:
-      what it looks at) on a level circle, counterclockwise seen from above
+      what it looks at) on a level circle, counterclockwise from above
   crane(height=3.0, frames=None, cam=None, ease=True)   up (negative: down), still aimed
   handheld(strength=1.0, cam=None, seed=0)   the camera in the hand: a slow sway on top of
-      its motion; 3 walking, 0 takes it away
+      its motion; 3 walking, 0 none
   compose(rule="thirds", target=None, at=None, cam=None)   turn the camera, horizon level,
       so the middle of target (None: the subjects) is on a point of thirds, golden, center;
       at: left right top bottom; returns (x, y) on the picture
