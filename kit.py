@@ -47,7 +47,8 @@ assign is yours (back: key = _aif["key"]).
   stats [--reset] [--by-command]   what this session cost you so far; --reset: then count from
       zero; --by-command: which commands cost what
   do "CMD; CMD ..."   several commands in one call: one process and connection, and you write
-      python3 client.py once; stops at the first that fails
+      python3 client.py once; stops at the first that fails; A || B: B only if A failed;
+      try CMD: go on if CMD fails
   save FILE   save the scene as a .blend file
   api NAME [--grep TEXT] [--full] | api op ID | api find TEXT   the bpy API of this Blender,
       not as remembered: TYPE[.PROP] (Scene.eevee), a node type's inputs, an op's parameters;
