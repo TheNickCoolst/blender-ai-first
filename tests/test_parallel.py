@@ -75,9 +75,10 @@ def test_speed():
             os.cpu_count() or 1))
         return
     new_scene(24)
-    # Frames of some weight: with tiny ones the start of 4 Blenders (slow on Windows) is all
-    # that is measured, not how they share the cores.
-    get(SCENE + 'render_setup(192, 108, samples=48, engine="CYCLES")')
+    # Big enough that the frames, not the three more starts of Blender, take the time: since
+    # a job keeps Cycles' scene data from frame to frame, one part of 96x54 took 1.0 s and the
+    # starts alone 0.5 s.
+    get(SCENE + 'render_setup(320, 180, samples=64, engine="CYCLES")')
     timings = {}
     # Twice, the better time of each: other programs on the machine (other tests at once)
     # take cores from one of them now and then.
