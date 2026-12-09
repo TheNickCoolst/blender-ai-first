@@ -2826,6 +2826,8 @@ def build_parser():
                       help="the camera's picture and the front, side and top in one")
     look.add_argument("--shading", metavar="MODE",
                       help="Workbench: random xray matcap flat texture cavity")
+    look.add_argument("--gray", action="store_true",
+                      help="the values alone: gray, and how much is dark, middle, light")
 
     pick = commands.add_parser("pick", help="what the camera sees at a pixel of the picture")
     pick.add_argument("x", type=float)
@@ -3343,10 +3345,16 @@ def command(args, blender, out, stdin):
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
     elif name == "look":
-        out.picture(args.file, blender.run(
-            "result = _aif['aif_look']({!r}, {:d}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
+        if args.gray and args.views:
+            out("look: --gray or --views, not both", sys.stderr)
+            return 2, 0
+        found = blender.run(
+            "result = _aif['aif_look']({!r}, {:d}, {!r}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
                 target(args.file), args.width, args.frame, args.fast, args.crop, args.views,
-                args.shading), kit=True))
+                args.shading, args.gray), kit=True)
+        out.picture(args.file, found[:2])
+        if len(found) > 2:
+            out(found[2])
     elif name == "pick":
         out(blender.run("result = _aif['aif_pick']({!r}, {!r}, {:d}, {!r})".format(
             args.x, args.y, args.width, args.frame), kit=True))

@@ -546,10 +546,11 @@ Rain, snow, clouds: help outdoors.
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
   measure A B   two objects: gap or overlap per axis, which is above, middles apart
-  look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading MODE]   one
-      frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
+  look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading M] [--gray]
+      one frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
       of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
-      side | top, the camera a red cone; --shading: random xray matcap flat texture cavity
+      side | top, the camera a red cone; --shading: random xray matcap flat texture cavity;
+      --gray: values only, and how much is dark, middle, light
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
@@ -16545,11 +16546,13 @@ def _crop_settings(scene, name, width):
             (render, "resolution_percentage", percentage)]
 
 
-def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, shading=None):
+def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, shading=None,
+             gray=False):
     """Render one frame small, `fast` with Workbench; crop: only the part an object fills, in
     more detail; views: the camera's picture and three sides in one; shading: Workbench shaded
-    for a question (_SHADINGS). Returns [width, height] of the picture, which is never wider
-    than the render."""
+    for a question (_SHADINGS); gray: the picture in gray, for the values alone. Returns
+    [width, height] of the picture, which is never wider than the render; with gray a third
+    item, the shares of dark, middle and light."""
     import tempfile
     if views:
         return aif_look_views(path, width, frame)
@@ -16576,7 +16579,23 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
                 _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(pixels, path)
+        if not gray:
+            return aif_save_image(pixels, path)
+        return _gray_look(pixels, path)
+
+
+def _gray_look(pixels, path):
+    """The look in gray (Rec. 709 luma of the shown values) and one line of how much of it is
+    dark, middle and light: a picture that reads in gray reads in color."""
+    import numpy as np
+    luma = pixels[:, :, 0] * 0.2126 + pixels[:, :, 1] * 0.7152 + pixels[:, :, 2] * 0.0722
+    size = aif_save_image(np.repeat(luma[:, :, None], 3, axis=2), path)
+    dark, light = float((luma < 1 / 3).mean()), float((luma > 2 / 3).mean())
+    line = "values: dark {:.0f}%, middle {:.0f}%, light {:.0f}% (thirds of gray)".format(
+        100 * dark, 100 * (1 - dark - light), 100 * light)
+    if max(dark, light, 1 - dark - light) > 0.9:
+        line += "; nearly one value: shapes read by color alone"
+    return list(size) + [line]
 
 
 # The last pictures look rendered, by what the frame showed (_frame_print) and how it was
