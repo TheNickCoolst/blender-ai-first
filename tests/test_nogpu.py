@@ -39,8 +39,10 @@ key(ball, 1, location=(-1, 0, 1))
 key(ball, 4, location=(1, 0, 1))
 camera((0, -10, 3), (0, 0, 1))
 light("SUN", "Sun", 3, rot=(40, 0, 30))
-render_setup(96, 54, engine="EEVEE")
+render_setup(96, 54, engine="EEVEE", samples=1)
 '''
+# One sample: the job of render --detach below draws EEVEE, on the runners on the CPU
+# (llvmpipe): 14 s a frame at 32 samples.
 
 GPU = 'os.environ.{:s}'
 OFF = GPU.format('__setitem__("BLENDER_AI_FIRST_GPU", "off")')

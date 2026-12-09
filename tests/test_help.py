@@ -11,6 +11,7 @@ command of client.py has one entry, in one topic; a helper's entry has the signa
 a command's entry names all its options. So `help NAME` never lies and nothing goes missing.
 """
 import ast
+import concurrent.futures
 import os
 import re
 import subprocess
@@ -304,8 +305,11 @@ def test_lookup(documented, topics):
           code == 0 and not err and entry and out == entry + "\n" and out.startswith("add("),
           "{:d} characters: {:s}".format(len(out), short(out, 80)))
     wrong, sizes = [], {}
+    # A process each, as the agent runs them: several at once, each mostly starts Python.
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        answers = dict(zip(documented, pool.map(helped, documented)))
     for name, lines in documented.items():
-        code, out, err = helped(name)
+        code, out, err = answers[name]
         sizes[name] = len(out)
         expected = "\n".join(line[2:] for line in lines) + "\n"
         # A name that is also a topic prints the topic, which holds the entry.
