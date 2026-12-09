@@ -174,10 +174,10 @@ Run again: replaced.
 ## props: small things of a room (mugs, books, a laptop, plants) and a street, furnished rooms
   prop(kind=None, mat=None, name=None, loc=(0,0,0), rot_z=0, height=None, on=None, seed=0)
       mug cup glass wine_glass bottle plate bowl vase book books laptop phone monitor tv
-      plant candle clock frame rug crate barrel box pillow; outside: bench lamp_post mailbox
-      trash_can hydrant planter bollard fence; usual sizes, front toward -y, on loc; on: an
-      object it stands on at loc's x, y; height: scaled to it; mat: the main material, the
-      rest kept; prop(): the sizes
+      plant candle clock frame rug crate barrel box pillow bench lamp_post mailbox trash_can
+      hydrant planter bollard fence toaster kettle microwave fridge pot pan apple bread cake
+      pizza; usual sizes, front -y, on loc; on: an object it stands on; height: scaled to
+      it; mat: the main material; prop(): the sizes
   interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
       seed=0, cam=True, lamp=True, name="Interior", loc=(0,0,0))   a furnished room: living
       bedroom office kitchen dining; room() with windows and a door, furniture() and props
@@ -3944,7 +3944,8 @@ def plant(height=4.0, kind="leafy", seed=0, bark=None, leaves=None, name="Tree",
 # check and inspect say nothing about where they face.
 _ROUND_ALL_AROUND = {"table", "stool", "lamp", "mug", "cup", "glass", "wine_glass", "bottle",
                      "plate", "bowl", "vase", "plant", "candle", "rug", "crate", "barrel", "box",
-                     "pillow"}
+                     "pillow", "lamp_post", "trash_can", "planter", "bollard", "kettle", "pot",
+                     "pan", "apple", "bread", "cake", "pizza"}
 
 
 # The kinds of furniture(): width (x), depth (y), height (z) in meters, as they are sold.
@@ -10153,7 +10154,12 @@ PROPS = {
     # Outside: a park, a street, a garden.
     "bench": (1.6, 0.6, 0.8), "lamp_post": (0.4, 0.35, 3.5), "mailbox": (0.4, 0.3, 1.3),
     "trash_can": (0.5, 0.5, 0.9), "hydrant": (0.4, 0.3, 0.8), "planter": (0.8, 0.8, 1.0),
-    "bollard": (0.2, 0.2, 0.9), "fence": (2.0, 0.06, 1.0)}
+    "bollard": (0.2, 0.2, 0.9), "fence": (2.0, 0.06, 1.0),
+    # A kitchen: appliances, pots and food.
+    "toaster": (0.28, 0.17, 0.19), "kettle": (0.24, 0.17, 0.25), "microwave": (0.5, 0.38, 0.3),
+    "fridge": (0.6, 0.65, 1.8), "pot": (0.3, 0.22, 0.17), "pan": (0.47, 0.28, 0.06),
+    "apple": (0.08, 0.08, 0.09), "bread": (0.3, 0.13, 0.11), "cake": (0.24, 0.24, 0.13),
+    "pizza": (0.32, 0.32, 0.025)}
 
 # The default materials: (name, maker); made once, kept when there (a change of yours stays).
 _PROP_LOOKS = {
@@ -10193,6 +10199,17 @@ _PROP_LOOKS = {
     "concrete": ("Concrete", lambda: pbr("Concrete", "#9a9894", 0.85)),
     "dark_metal": ("Dark metal", lambda: plastic("Dark metal", "#3a3d40", 0.45)),
     "reflector": ("Reflector", lambda: pbr("Reflector", "#e9e7df", 0.3)),
+    "steel": ("Steel", lambda: metal("Steel", "steel", 0.3)),
+    "appliance": ("Appliance white", lambda: plastic("Appliance white", "#eeedea", 0.3)),
+    "door_glass": ("Door glass", lambda: pbr("Door glass", "#24282c", 0.1)),
+    "apple": ("Apple", lambda: plastic("Apple", "#a8201a", 0.4, coat=0.3)),
+    "crust": ("Crust", lambda: pbr("Crust", "#b06a2e", 0.7)),
+    "sponge": ("Sponge cake", lambda: pbr("Sponge cake", "#e2bd84", 0.85)),
+    "icing": ("Icing", lambda: plastic("Icing", "#f3ede4", 0.35)),
+    "cherry": ("Cherry", lambda: plastic("Cherry", "#9e1020", 0.2, coat=0.5)),
+    "tomato": ("Tomato sauce", lambda: pbr("Tomato sauce", "#b3301f", 0.5)),
+    "cheese": ("Cheese", lambda: pbr("Cheese", "#eec45a", 0.5)),
+    "salami": ("Salami", lambda: pbr("Salami", "#9a2f2a", 0.5)),
 }
 _PROP_MATS = {
     "mug": ("ceramic", "coffee"), "cup": ("ceramic", "coffee"), "glass": ("glass",),
@@ -10206,7 +10223,12 @@ _PROP_MATS = {
     "pillow": ("cushion",), "bench": ("wood", "iron"), "lamp_post": ("dark_metal", "lamp_glass"),
     "mailbox": ("yellow", "dark_metal", "black"), "trash_can": ("green", "dark_metal", "black"),
     "hydrant": ("red", "dark_metal"), "planter": ("concrete", "soil", "leaves"),
-    "bollard": ("dark_metal", "reflector"), "fence": ("white",)}
+    "bollard": ("dark_metal", "reflector"), "fence": ("white",),
+    "toaster": ("steel", "black"), "kettle": ("steel", "black"),
+    "microwave": ("appliance", "door_glass", "black"), "fridge": ("appliance", "steel", "black"),
+    "pot": ("steel", "black"), "pan": ("black", "black"), "apple": ("apple", "wood"),
+    "bread": ("crust",), "cake": ("sponge", "icing", "cherry"),
+    "pizza": ("crust", "tomato", "cheese", "salami")}
 
 
 def _spin(bm, profile, index=0, segments=32, smooth=True):
@@ -10582,6 +10604,173 @@ def _prop_parts(bm, kind, w, d, h, rng):
             for k in range(5):
                 k1 = (k + 1) % 5
                 bm.faces.new((front[k], front[k1], back[k1], back[k]))
+    elif kind == "toaster":
+        # A toaster: a steel body with soft corners, two slots on top, a lever at the side.
+        import bmesh
+        start = len(bm.verts)
+        _block(bm, (-w / 2, -d / 2, 0.0), (w / 2 - 0.012, d / 2, h))
+        bm.verts.ensure_lookup_table()
+        edges = list({e for v in bm.verts[start:] for e in v.link_edges if abs(
+            e.verts[0].co.z - e.verts[1].co.z) > 1e-6})
+        bmesh.ops.bevel(bm, geom=edges, offset=0.03, segments=4, affect='EDGES')
+        for y in (-d * 0.2, d * 0.2):
+            start = len(bm.verts)
+            _block(bm, (-w * 0.32, y - 0.015, h - 0.004), (w * 0.32, y + 0.015, h + 0.0005))
+            _faces_from(bm, start, 1)
+        start = len(bm.verts)
+        _block(bm, (w / 2 - 0.012, -0.02, h * 0.6), (w / 2, 0.02, h * 0.7))
+        _faces_from(bm, start, 1)
+    elif kind == "kettle":
+        # An electric kettle: a body narrowing up, a lid with a knob, a spout to -x, a
+        # handle to +x, on a black base.
+        r = d / 2
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r, 0.02), (0.0, 0.02)], 1, 32)
+        _spin(bm, [(0.0, 0.02), (r * 0.98, 0.02), (r, h * 0.3), (r * 0.82, h * 0.85),
+                   (r * 0.7, h * 0.88), (0.0, h * 0.88)], 0, 32)
+        _spin(bm, [(0.0, h * 0.87), (r * 0.18, h * 0.87), (r * 0.18, h * 0.95),
+                   (r * 0.12, h), (0.0, h)], 1, 16)
+        _taper(bm, [Vector((-r * 0.75, 0.0, h * 0.55)), Vector((-r * 1.05, 0.0, h * 0.75)),
+                    Vector((-w / 2 + 0.008, 0.0, h * 0.88))], 0.022, 0.008, 12)
+        path = [Vector((r * 0.85 + (w / 2 - r * 0.85 - 0.012) * math.sin(math.pi * t / 12),
+                        0.0, h * 0.2 + h * 0.6 * (1 - math.cos(math.pi * t / 12)) / 2))
+                for t in range(13)]
+        start = len(bm.verts)
+        _taper(bm, path, 0.012, 0.012, 10)
+        _faces_from(bm, start, 1)
+    elif kind == "microwave":
+        # A microwave: a white box, a dark glass door, a panel of buttons to the right.
+        _block(bm, (-w / 2, -d / 2 + 0.003, 0.0), (w / 2, d / 2, h))
+        start = len(bm.verts)
+        _block(bm, (-w / 2 + 0.02, -d / 2, 0.03), (w * 0.22, -d / 2 + 0.004, h - 0.03))
+        _faces_from(bm, start, 1)
+        for row in range(3):
+            for col in range(2):
+                start = len(bm.verts)
+                x = w * 0.3 + col * 0.04
+                z = h * 0.65 - row * 0.045
+                _block(bm, (x, -d / 2, z), (x + 0.03, -d / 2 + 0.004, z + 0.025))
+                _faces_from(bm, start, 2)
+    elif kind == "fridge":
+        # A fridge: a white cabinet, a freezer door below a fridge door, steel handles.
+        _block(bm, (-w / 2, -d / 2 + 0.04, 0.0), (w / 2, d / 2, h))
+        split = h * 0.62
+        for low, high in ((0.02, split - 0.006), (split + 0.006, h - 0.01)):
+            _block(bm, (-w / 2 + 0.005, -d / 2 + 0.015, low), (w / 2 - 0.005, -d / 2 + 0.041,
+                                                                high))
+        for low, high in ((split - 0.35, split - 0.05), (split + 0.06, split + 0.46)):
+            _vrod(bm, (w / 2 - 0.06, -d / 2 + 0.012, low), (w / 2 - 0.06, -d / 2 + 0.012, high),
+                  0.012, 1)
+            for z in (low + 0.02, high - 0.02):
+                _vrod(bm, (w / 2 - 0.06, -d / 2 + 0.012, z), (w / 2 - 0.06, -d / 2 + 0.02, z),
+                      0.008, 1)
+        start = len(bm.verts)
+        _block(bm, (-w / 2, -d / 2 + 0.035, 0.0), (w / 2, -d / 2 + 0.042, 0.02))
+        _faces_from(bm, start, 2)
+    elif kind == "pot":
+        # A cooking pot: steel, a lid with a knob, two black side handles.
+        r = d / 2 - 0.004
+        _spin(bm, _cup_profile(r, h * 0.82, 0.004, 0.006), 0, 32)
+        _spin(bm, [(0.0, h * 0.8), (r + 0.004, h * 0.8), (r + 0.004, h * 0.82),
+                   (r * 0.6, h * 0.88), (0.0, h * 0.9)], 0, 32)
+        _spin(bm, [(0.0, h * 0.89), (0.018, h * 0.89), (0.022, h * 0.96), (0.014, h),
+                   (0.0, h)], 1, 16)
+        for side in (-1, 1):
+            start = len(bm.verts)
+            _block(bm, (side * (r - 0.005), -0.03, h * 0.6), (side * w / 2, 0.03, h * 0.66))
+            if side < 0:
+                bm.verts.ensure_lookup_table()
+                for vert in bm.verts[start:]:
+                    vert.co.x = min(vert.co.x, -r + 0.005) if vert.co.x > -r else vert.co.x
+            _faces_from(bm, start, 1)
+    elif kind == "pan":
+        # A frying pan: a shallow black dish and a long handle to +x.
+        r = d / 2
+        _spin(bm, _cup_profile(r * 0.85, h, 0.004, 0.005, flare=1 / 0.85), 0, 32)
+        start = len(bm.verts)
+        _taper(bm, [Vector((r - 0.01, 0.0, h * 0.6)), Vector((r + 0.05, 0.0, h * 0.72)),
+                    Vector((w / 2 - d / 2 - 0.012, 0.0, h - 0.012))], 0.011, 0.012, 10)
+        _faces_from(bm, start, 1)
+        bm.verts.ensure_lookup_table()
+        for vert in bm.verts[start:]:
+            vert.co.x += d / 2 - 0.004
+        bm.verts.ensure_lookup_table()
+        for vert in bm.verts:
+            vert.co.x -= (w / 2 - d / 2)
+    elif kind == "apple":
+        # An apple: a round body with dimples at top and bottom, a short stem.
+        r = w / 2
+        profile = [(0.0, h * 0.06)]
+        for i in range(1, 12):
+            a = math.pi * i / 12
+            profile.append((r * math.sin(a) * (1.0 - 0.08 * math.cos(a)),
+                            (h * 0.88) * (1 - math.cos(a)) / 2 + h * 0.02))
+        profile += [(0.0, h * 0.82)]
+        _spin(bm, profile, 0, 24)
+        start = len(bm.verts)
+        _taper(bm, [Vector((0.0, 0.0, h * 0.8)), Vector((0.003, 0.0, h * 0.92)),
+                    Vector((0.007, 0.0, h))], 0.003, 0.0025, 6)
+        _faces_from(bm, start, 1)
+        low = min(vert.co.z for vert in bm.verts)
+        top = max(vert.co.z for vert in bm.verts)
+        for vert in bm.verts:
+            vert.co.z = (vert.co.z - low) * h / (top - low)
+    elif kind == "bread":
+        # A loaf: a long rounded crust with three cuts across the top.
+        import bmesh
+        made = bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=1.0)
+        for vert in made["verts"]:
+            x, y, z = vert.co
+            z = max(z, -0.55)
+            vert.co = Vector((x * w / 2, y * d / 2, (z + 0.55) / 1.55 * h))
+            for cut in (-0.35, 0.0, 0.35):
+                if abs(x - cut) < 0.06 and z > 0.6:
+                    vert.co.z -= 0.012 * (1 - abs(x - cut) / 0.06)
+        for face in bm.faces:
+            face.smooth = True
+    elif kind == "cake":
+        # A cake: a sponge, white icing on top running a little over the edge, cherries.
+        r = w / 2 - 0.004
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r, h * 0.78), (0.0, h * 0.78)], 0, 48)
+        _spin(bm, [(0.0, h * 0.76), (r + 0.004, h * 0.76), (r + 0.004, h * 0.8),
+                   (r * 0.98, h * 0.83), (0.0, h * 0.83)], 1, 48)
+        for i in range(8):
+            a = 2 * math.pi * i / 8
+            start = len(bm.verts)
+            _spin(bm, [(0.0, h * 0.83 - 0.004), (0.012, h * 0.83 + 0.004),
+                       (0.016, h * 0.83 + 0.016), (0.011, h * 0.83 + 0.027),
+                       (0.0, h * 0.83 + 0.028)], 2, 12)
+            bm.verts.ensure_lookup_table()
+            for vert in bm.verts[start:]:
+                vert.co.x += math.cos(a) * r * 0.75
+                vert.co.y += math.sin(a) * r * 0.75
+        bm.verts.ensure_lookup_table()
+        top = max(vert.co.z for vert in bm.verts)
+        for vert in bm.verts:
+            vert.co.z *= h / top
+    elif kind == "pizza":
+        # A pizza: a crust with a raised rim, tomato, cheese, slices of salami.
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r - 0.012, 0.0), (r, h * 0.35), (r - 0.01, h * 0.7),
+                   (r - 0.024, h * 0.45), (0.0, h * 0.4)], 0, 48)
+        _spin(bm, [(0.0, h * 0.38), (r - 0.026, h * 0.38), (r - 0.026, h * 0.5),
+                   (0.0, h * 0.5)], 1, 48)
+        _spin(bm, [(0.0, h * 0.48), (r - 0.034, h * 0.48), (r - 0.036, h * 0.58),
+                   (0.0, h * 0.6)], 2, 48)
+        rng_ = random.Random(7)
+        for i in range(9):
+            a = 2 * math.pi * i / 9 + rng_.uniform(-0.2, 0.2)
+            dist = (r - 0.07) * (0.35 + 0.6 * (i % 3) / 2)
+            start = len(bm.verts)
+            _spin(bm, [(0.0, h * 0.56), (0.02, h * 0.56), (0.02, h * 0.66), (0.0, h * 0.68)],
+                  3, 16)
+            bm.verts.ensure_lookup_table()
+            for vert in bm.verts[start:]:
+                vert.co.x += math.cos(a) * dist
+                vert.co.y += math.sin(a) * dist
+        bm.verts.ensure_lookup_table()
+        top = max(vert.co.z for vert in bm.verts)
+        for vert in bm.verts:
+            vert.co.z *= h / top
 
 
 def _leaf(bm, base, angle, length, width, rise, reach, index):
@@ -10653,8 +10842,10 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
     """A small thing of its usual size (PROPS: width x, depth y, height z), standing on loc,
     turned by rot_z degrees, its front toward -y. kind: mug cup glass wine_glass bottle plate
     bowl vase book books laptop phone monitor tv plant candle clock frame rug crate barrel box
-    pillow, outside bench lamp_post mailbox trash_can hydrant planter bollard fence; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
-    a shelf board) it stands on at loc's x and y. mat: its main material (None: one that fits;
+    pillow; outside bench lamp_post mailbox trash_can hydrant planter bollard fence; in a
+    kitchen toaster kettle microwave fridge pot pan apple bread cake pizza; prop() alone:
+    {kind: size}. height: scaled to that height. on: an object (a table, a shelf board) it
+    stands on at loc's x and y. mat: its main material (None: one that fits;
     the others, like the coffee or the screen, stay). seed: books and plants differ. One
     object; returns it."""
     if kind is None:
