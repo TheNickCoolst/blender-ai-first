@@ -11863,6 +11863,12 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
     body = ob.rigid_body
     body.type = kind
     body.collision_shape = shape
+    if shape in ("MESH", "CONVEX_HULL") and not body.use_margin:
+        # Bullet's own margin of these is 4 cm outside the mesh: what rests on a collider at
+        # the start is pushed out, jumps 10 to 20 cm and then floats 4 cm over it. 1 mm: none
+        # to see, and steady. A margin the user turned on stays.
+        body.use_margin = True
+        body.collision_margin = 0.001
     body.mass = mass
     body.friction = friction
     body.restitution = bounce
