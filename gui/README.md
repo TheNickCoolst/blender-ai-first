@@ -10,7 +10,9 @@ agent.
 
 - Orbit with the mouse; what changed lights up briefly.
 - **Click an object**: which step of the agent made it and which changed it last, with the code.
-- **Click a step** in the list below: what it made or changed lights up.
+- **Objects** (key `O`): every object of the scene as a tree, with a search field; click selects,
+  double-click (or `F`) frames it, the eye hides it in this view only (Blender keeps it).
+- **Click a step** in the list below (the last 60): what it made or changed lights up.
 - **Timeline**: drag back to any earlier state of the scene (120 kept), *Back to live* returns.
 - **Picture**: the newest picture the agent made (`look`, `still`, `render`, in `out/`), click
   to enlarge.
