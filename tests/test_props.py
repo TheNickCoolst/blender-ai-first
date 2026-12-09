@@ -132,6 +132,12 @@ def test_interior():
                 'result = [m.name if m else None for m in r.data.materials]')
     check("room() with windows and doors: no empty material slot left by the cuts",
           slots == ["#ffffff"], str(slots))
+    for kind in ("living", "office"):
+        new_scene()
+        get('interior({!r}, seed=3)'.format(kind))
+        _code, text = cli("check")
+        check("check: the shelf of a {:s} room has no faces of no area".format(kind),
+              "mesh-health" not in text, text.strip().replace("\n", " | ")[:300])
     passed, text = failed('interior("garage")', "kinds: living bedroom")
     check("a kind that is none: one line with all kinds", passed, text)
     passed, text = failed('interior("office", width=1)', "width")
