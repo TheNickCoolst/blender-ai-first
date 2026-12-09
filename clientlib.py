@@ -2522,7 +2522,11 @@ def report_text(path, summary, steps, found, usage, state, args):
     errors = [item for item in found if item[0] == "E"]
     times = [step.get("time", "") for step in steps if step.get("time")]
     changed = sum(bool(step.get("changed")) for step in steps)
-    lines = ["# Report: {:s}".format(os.path.splitext(os.path.basename(path))[0]), "",
+    # Named after the saved .blend, else after the file unless that is just "report".
+    title = os.path.splitext(os.path.basename(state.get("file") or path))[0]
+    if title.lower() == "report":
+        title = ""
+    lines = ["# Report" + (": " + title if title else ""), "",
              "{:s}, Blender {:s}, up {:s}.".format(
                  time.strftime("%Y-%m-%d %H:%M"), str(state.get("blender", "?")),
                  duration(float(state.get("up_s", 0) or 0))), ""]
