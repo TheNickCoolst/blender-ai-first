@@ -10758,7 +10758,7 @@ _ANIMAL_BUILD = {
                   head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
                   legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
                   tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
-                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+                  colors=("#7b4a2a", "#2a201b", "#2e2420")),
     "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
                 rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
                 head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
@@ -11118,7 +11118,7 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     for face in mesh.polygons:
         face.use_smooth = True
     looks = [_animal_coat(kind, name, color if color is not None else fur),
-             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#2b1d14", 0.05, coat=1.0),
              fabric(name + " mane", mane or dark, 0.9)]
     for look in looks:
         mesh.materials.append(look)
