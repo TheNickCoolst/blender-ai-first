@@ -558,17 +558,17 @@ Rain, snow, clouds: help outdoors.
 ## check: see the scene and find problems
   scene [--diff NAME]   the scene in short; --diff: what changed since checkpoint NAME
   inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
-  visible [--frame N]   how much of the picture each object covers (%), what is hidden
-      behind others
+  visible [--frame N]   each object's share of the picture (%), what is hidden behind others
   imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
-  measure A B   two objects: gap or overlap per axis, which is above, middles apart
+  measure A B [C]   gap or overlap per axis, which is above, middles apart; camera or light
+      A: how far it aims off B; C: angle at B
   look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading M] [--gray]
-      one frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
-      of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
-      side | top, the camera a red cone; --shading: random xray matcap flat texture cavity;
-      --gray: values only, and how much is dark, middle, light
+      one frame as a small picture; --fast: Workbench in solid colors, the layout, fast;
+      --crop: NAME up close; --views: camera | front, side | top, the camera a red cone;
+      --shading: random xray matcap flat texture cavity; --gray: values only, and how much is
+      dark, middle, light
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
@@ -18228,11 +18228,12 @@ def aif_diff(first, second, out=None):
                 int(cols.min()), int(cols.max()), int(rows.min()), int(rows.max()), width, height))
 
 
-def aif_measure(first, second):
+def aif_measure(first, second, third=None):
     """How two objects stand to each other, by their boxes in the world: per axis the gap or the
-    overlap, and the distance of their middles. Returns one line."""
+    overlap, and the distance of their middles. A camera or light first: how far it aims off
+    the second. A third: the angle at the second between the first and the third."""
     obs = []
-    for name in (first, second):
+    for name in (first, second) + ((third,) if third else ()):
         ob = bpy.data.objects.get(name)
         if ob is None:
             import difflib
@@ -18240,10 +18241,12 @@ def aif_measure(first, second):
             raise ValueError("no object {:s}{:s}".format(
                 name, ", close: " + ", ".join(close) if close else ""))
         obs.append(ob)
-    boxes = [_asset_box([ob]) for ob in obs]
+    # A camera, light or empty has no box: its place is a point.
+    boxes = [_asset_box([ob]) if _has_surface(ob) else (ob.matrix_world.translation.copy(),) * 2
+             for ob in obs]
     parts = []
     for axis, letter in enumerate("xyz"):
-        (low_a, high_a), (low_b, high_b) = [(box[0][axis], box[1][axis]) for box in boxes]
+        (low_a, high_a), (low_b, high_b) = [(box[0][axis], box[1][axis]) for box in boxes[:2]]
         gap = max(low_b - high_a, low_a - high_b)
         if gap > 1e-6:
             where = ""
@@ -18255,8 +18258,25 @@ def aif_measure(first, second):
         else:
             parts.append("{:s} overlap {:s}".format(letter, _num(-gap)))
     middles = [(box[0] + box[1]) / 2 for box in boxes]
-    return "{:s} to {:s}: {:s}; middles {:s} apart".format(
-        obs[0].name, obs[1].name, ", ".join(parts), _num((middles[1] - middles[0]).length))
+    lines = ["{:s} to {:s}: {:s}; middles {:s} apart".format(
+        obs[0].name, obs[1].name, ", ".join(parts), _num((middles[1] - middles[0]).length))]
+    if obs[0].type in ('CAMERA', 'LIGHT') and (middles[1] - middles[0]).length > 1e-6:
+        # Cameras and lights look along their -Z.
+        bpy.context.view_layer.update()
+        aim = obs[0].matrix_world.to_quaternion() @ Vector((0, 0, -1))
+        off = math.degrees(aim.angle(middles[1] - obs[0].matrix_world.translation))
+        lines.append("{:s} aims {:.0f} deg off {:s}{:s}".format(
+            obs[0].name, off, obs[1].name, ": on it" if off < 2 else
+            ": {:s} is behind it".format(obs[1].name) if off > 90 else ""))
+    if third:
+        legs = [middles[0] - middles[1], middles[2] - middles[1]]
+        if min(leg.length for leg in legs) < 1e-6:
+            lines.append("no angle at {:s}: its middle is where {:s}'s is".format(
+                obs[1].name, obs[0].name if legs[0].length < 1e-6 else obs[2].name))
+        else:
+            lines.append("angle at {:s} between {:s} and {:s}: {:.0f} deg".format(
+                obs[1].name, obs[0].name, obs[2].name, math.degrees(legs[0].angle(legs[1]))))
+    return "\n".join(lines)
 
 
 def aif_inspect(pattern, limit=8):

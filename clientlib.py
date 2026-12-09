@@ -3028,6 +3028,8 @@ def build_parser():
     measure = commands.add_parser("measure", help="how two objects stand to each other")
     measure.add_argument("first")
     measure.add_argument("second")
+    measure.add_argument("third", nargs="?",
+                         help="the angle at the second between the first and it")
 
     api = commands.add_parser("api", help="the Python API of this Blender, not as remembered")
     api.add_argument("name", nargs="+", help="TYPE[.PROP], a node type, op MODULE.NAME or "
@@ -3606,8 +3608,8 @@ def command(args, blender, out, stdin):
             os.path.abspath(args.first), os.path.abspath(args.second),
             args.out and target(args.out)), kit=True))
     elif name == "measure":
-        out(blender.run("result = _aif['aif_measure']({!r}, {!r})".format(
-            args.first, args.second), kit=True))
+        out(blender.run("result = _aif['aif_measure']({!r}, {!r}, {!r})".format(
+            args.first, args.second, args.third), kit=True))
     elif name == "api":
         # Looked up in the Blender that runs: Blender 5 renamed much that the agent remembers.
         found, text = blender.run("result = _aif['aif_api']({!r}, {!r}, {!r})".format(
