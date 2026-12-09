@@ -9486,6 +9486,10 @@ def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1
         bmesh.ops.inset_individual(bm, faces=windows, thickness=0.0, depth=-0.12)
     if doors:
         bmesh.ops.inset_region(bm, faces=doors, thickness=0.0, depth=-0.15)
+        # A step up to the door: the floor of its opening is no face on the ground under the
+        # building, which would flicker with it.
+        for vert in {vert for face in doors for vert in face.verts if vert.co.z < 1e-4}:
+            vert.co.z = 0.03
     for face in windows:
         face.material_index = 1
     for face in roofs:

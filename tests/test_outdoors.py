@@ -79,6 +79,12 @@ result = [facts["closed"], facts["low"], facts["high"], [m.name for m in b.data.
     check("floors 0: one line", passed, text)
     passed, text = failed('building(roof="dome")', "flat")
     check("a roof there is not: one line with the kinds", passed, text)
+    # On a ground plane: the floor of the door's opening is a step, not a face on the ground.
+    get('add("plane", pbr("Lawn", "#4f7a3a"), name="Lawn", scale=(40, 40, 1))\n'
+        'camera((3, -14, 2), (0, -4, 1))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: a building on a ground plane does not flicker with it (no z-fight)",
+          "z-fight" not in text, text.strip().replace("\n", " | ")[:300])
 
 
 def test_road():
