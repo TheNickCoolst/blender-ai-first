@@ -451,6 +451,61 @@ def test_mirror(blender):
               "its own)", not differ, str(differ))
 
 
+# run --dry, checkpoint --prune
+
+def test_dry():
+    new_scene()
+    cli("run", "-c", "crate = add('cube', {:s}, 'Crate')".format(RED))
+    result = cli("run", "--dry", "-c", "crate.location.x = 3\n"
+                 "add('cube', flat('Blue', '#0000ff'), 'Box')\nprint('made')\n"
+                 "result = len(bpy.data.objects)")
+    state = value("result = [sorted(ob.name for ob in bpy.data.objects), crate.location.x, "
+                  "'Blue' in bpy.data.materials]")
+    check("run --dry: its prints and result, one line with what it would change, then the "
+          "scene as before (no Box, Crate not moved, no Blue)",
+          result == (0, "made\n2\n", "dry: + Box; ~ 1 moved; + material Blue (rolled back)\n") and
+          state == [["Crate"], 0.0, False], show(result) + " " + str(state))
+    result = cli("run", "--dry", "-c", "box = add('cube', {:s}, 'Box')".format(RED))
+    check("a variable the dry step made is said to be invalid now",
+          result[0] == 0 and result[2].startswith("dry: + Box (rolled back; variables now "
+                                                  "invalid: box)"), show(result))
+    check("a dry step is not in the history and not a step undo takes back",
+          "'Box'" not in cli("history")[1] and cli("undo")[0] == 0 and objects() == [],
+          cli("history")[1][-200:])
+    cli("run", "-c", "crate = add('cube', {:s}, 'Crate')".format(RED))
+    result = cli("run", "--dry", "-c", "crate.name")
+    check("run --dry of a query: no change to the scene", result == (
+        0, '"Crate"\n', "dry: no change to the scene (rolled back)\n"), show(result))
+    result = cli("run", "--dry", "-c", "add('cube', {:s}, 'Half')\n1 / 0".format(RED))
+    check("run --dry of code that fails: the error, and the scene as before",
+          result[0] == 1 and "ZeroDivisionError" in result[2] and "rolled back" in result[2]
+          and objects() == ["Crate"], show(result))
+
+
+def test_prune(directory):
+    gone = os.path.join(directory, "checkpoints-0123456789abcdef")
+    os.makedirs(gone, exist_ok=True)
+    for name in ("one", "two"):
+        with open(os.path.join(gone, name + ".blend"), "wb") as fh:
+            fh.write(b"\0" * 600000)
+    cli("checkpoint", "mine")
+    listed = cli("checkpoint")[1]
+    check("checkpoints of a Blender that is gone are listed as old:NAME",
+          "old:one" in listed and "old:two" in listed and "mine" in listed, listed.strip())
+    result = cli("checkpoint", "--prune")
+    check("checkpoint --prune: those deleted, the size they freed; this Blender's kept",
+          result == (0, "2 old checkpoints deleted, 1.2 MB freed\n", "") and
+          not os.path.exists(gone) and "mine" in cli("checkpoint")[1].split() and
+          "old:" not in cli("checkpoint")[1],
+          show(result))
+    result = cli("checkpoint", "--prune")
+    check("again: nothing left to prune", result == (0, "no old checkpoints\n", ""),
+          show(result))
+    result = cli("checkpoint", "mine", "--prune")
+    check("checkpoint NAME --prune: one line, nothing done", result[0] == 1 and
+          "takes no NAME" in result[2] and "mine" in cli("checkpoint")[1], show(result))
+
+
 def main():
     blender = blender_path()
     test_mirror(blender)
@@ -465,7 +520,8 @@ def main():
         process, _session = harness.start(blender, directory)
         try:
             for test, *args in ((test_changes,), (test_undo,), (test_history_edges,),
-                                (test_atomic,), (test_killed, work), (test_cost,)):
+                                (test_atomic,), (test_dry,), (test_prune, directory),
+                                (test_killed, work), (test_cost,)):
                 try:
                     test(*args)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
