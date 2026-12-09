@@ -931,11 +931,21 @@ def _object_mode():
 
 
 def _aim_point(target):
-    """(x, y, z) of a point, or where an object is in the world."""
+    """(x, y, z) of a point, or of an object in the world: the middle of its box when it has a
+    shape (a mug, a figure, a lathe() turned from its base: their origin is at the bottom, a
+    camera aimed there had the subject above the middle of the picture, and frame() could only
+    back away), else where it is (an empty, a light)."""
     if isinstance(target, str):
         target = _object_of(target, "target")
     if isinstance(target, bpy.types.Object):
         bpy.context.view_layer.update()
+        if target.type not in {'EMPTY', 'LIGHT', 'CAMERA', 'SPEAKER', 'LIGHT_PROBE',
+                               'ARMATURE', 'LATTICE'}:
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            shown = target.evaluated_get(depsgraph)
+            corners = [shown.matrix_world @ Vector(c) for c in shown.bound_box]
+            if max((c - corners[0]).length for c in corners) > 1e-6:
+                return sum(corners, Vector()) / len(corners)
         return target.matrix_world.translation.copy()
     return Vector(target)
 
