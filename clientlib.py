@@ -4079,8 +4079,22 @@ def job_states(blender):
                     state.update(json.load(fh))
             if state.get("state") in ("starting", "running"):
                 state["state"] = "failed"
-                state.setdefault("error", "the render process ended without finishing")
+                state.setdefault("error", "the render process ended without finishing" +
+                                 job_output_end(folder, state["pid"]))
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
+
+
+def job_output_end(folder, pid):
+    """The last line Blender printed before a job's process ended, as ": LINE" (a crash says
+    why there: Segmentation fault, Killed, an error), else ""."""
+    try:
+        with open(os.path.join(folder, "blender-{:d}.out".format(pid)), "rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - 4096))
+            lines = [line.strip() for line in fh.read().decode("utf-8", "replace").splitlines()]
+    except OSError:
+        return ""
+    lines = [line for line in lines if line and not line.startswith("AIF-JOB ")]
+    return ": " + lines[-1][:200] if lines else ""
 
 
 def job_line(state):
