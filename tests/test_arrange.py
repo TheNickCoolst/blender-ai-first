@@ -355,6 +355,11 @@ def test_furniture():
           found == [25.0, False, "Fabric"], str(found))
     passed, text = failed('furniture("table", lit=True)', "lit is for a lamp")
     check("lit on a table: one line", passed, text)
+    for code, said in (('prop("lamp")', 'a kind of furniture(): furniture("lamp")'),
+                       ('furniture("car")', 'a kind of vehicle(): vehicle("car")'),
+                       ('vehicle("mug")', 'a kind of prop(): prop("mug")')):
+        passed, text = failed(code, said)
+        check("{:s}: the helper that has it".format(code), passed, text)
 
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">'
