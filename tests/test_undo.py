@@ -451,6 +451,40 @@ def test_mirror(blender):
               "its own)", not differ, str(differ))
 
 
+# scene --diff
+
+def test_scene_diff(directory):
+    new_scene()
+    cli("run", "-c", "add('cube', {:s}, 'Crate')\nadd('sphere', flat('Blue', '#0000ff'), "
+        "'Ball', loc=(2, 0, 0))".format(RED))
+    cli("checkpoint", "before")
+    result = cli("scene", "--diff", "before")
+    check("scene --diff NAME right after it: the same", result == (
+        0, "the same as checkpoint before\n", ""), show(result))
+    cli("run", "-c", "bpy.data.objects['Crate'].location.x = 1.5\n"
+        "bpy.data.objects['Crate'].material_slots[0].material = bpy.data.materials['Blue']\n"
+        "bpy.data.objects.remove(bpy.data.objects['Ball'])\n"
+        "add('cone', {:s}, 'Tree', loc=(0, 3, 0))\nbpy.context.scene.frame_end = 48".format(RED))
+    result = cli("scene", "--diff", "before")
+    check("scene --diff: a head with the counts, the settings, added with kind and place, "
+          "removed, changed with old -> new", result == (0, "\n".join([
+              "since checkpoint before: 1 added, 1 removed, 1 changed",
+              "~ scene: frames 1,1 -> 1,48",
+              "+ Tree (mesh) at 0,3,0",
+              "- Ball (mesh)",
+              "~ Crate: at 0,0,0 -> 1.5,0,0; materials Red -> Blue"]) + "\n", ""), show(result))
+    result = cli("scene", "--diff", "nothing")
+    check("scene --diff of a checkpoint that is not there: those there are",
+          result[0] == 1 and result[2].startswith("No checkpoint nothing, there are: ") and
+          "before" in result[2], show(result))
+    folder = [d for d in os.listdir(directory) if d.startswith("checkpoints-")
+              and os.path.exists(os.path.join(directory, d, "before.json"))]
+    os.remove(os.path.join(directory, folder[0], "before.json"))
+    result = cli("scene", "--diff", "before")
+    check("a checkpoint without its numbers (an older version): what to do", result[0] == 1 and
+          "restore before, then checkpoint before again" in result[2], show(result))
+
+
 # run --dry, checkpoint --prune
 
 def test_dry():
@@ -547,7 +581,7 @@ def main():
         try:
             for test, *args in ((test_changes,), (test_undo,), (test_history_edges,),
                                 (test_atomic,), (test_dry,), (test_vars,), (test_prune, directory),
-                                (test_killed, work), (test_cost,)):
+                                (test_scene_diff, directory), (test_killed, work), (test_cost,)):
                 try:
                     test(*args)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:

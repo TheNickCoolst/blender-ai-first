@@ -189,6 +189,51 @@ def test_frame_all():
           "camera y {}; {}".format(found, text.strip()))
 
 
+MATCH = '''
+render_setup(320, 180, engine="WORKBENCH")
+add("cube", pbr("Red", "#c0392b"), "Box", loc=(0, 0, 1))
+add("monkey", pbr("Red", "#c0392b"), "Head", loc=(2, 1, 1))
+camera((0, -9, 2), (1, 0, 1))
+'''
+
+
+def test_match_camera():
+    new_scene()
+    get(MATCH)
+    get("film(transparent=True)")
+    cli("still", "out/ref.png")
+    get('bpy.data.objects["Camera Target"].location = (2.5, 0, 2.2)')
+    found = get('result = [match_camera("out/ref.png", ["Box", "Head"]), '
+                '[round(v, 2) for v in bpy.data.objects["Camera Target"].location]]')
+    check("match_camera: the target moved back, the outlines nearly the same, said in a line",
+          isinstance(found, list) and found[0].startswith("camera turned ") and
+          float(found[0].rsplit("-> ", 1)[1]) > 0.9 and
+          all(abs(a - b) < 0.35 for a, b in zip(found[1], (1, 0, 1))), str(found))
+    found = get('c = bpy.context.scene.camera\nbpy.context.view_layer.update()\n'
+                'm = c.matrix_world.copy()\nc.constraints.clear()\nc.matrix_world = m\n'
+                'bpy.context.view_layer.update()\nc.rotation_euler.z += math.radians(8)\n'
+                'c.rotation_euler.x -= math.radians(5)\n'
+                'result = [match_camera("out/ref.png"), list(c.location)]')
+    check("a camera without a target: turned itself, where it stands kept",
+          isinstance(found, list) and float(found[0].rsplit("-> ", 1)[1]) > 0.9 and
+          all(abs(a - b) < 1e-4 for a, b in zip(found[1], (0, -9, 2))), str(found))
+    found = get('result = match_camera("out/ref.png")')
+    check("matched already: the camera stays", isinstance(found, str) and
+          found.startswith("the camera stays: overlap of the outlines 0.9"), str(found))
+    get("film(transparent=False)")
+    get('world("#000000", 0)')
+    cli("still", "out/plain.png")
+    get('bpy.data.objects["Box"].hide_render = True\nbpy.data.objects["Head"].hide_render = True')
+    cli("still", "out/empty.png")
+    get('bpy.data.objects["Box"].hide_render = False\nbpy.data.objects["Head"].hide_render = False')
+    found = get('result = match_camera("out/plain.png")')
+    check("a reference on a plain background works too", isinstance(found, str) and
+          float(found.rsplit(" ", 1)[1]) > 0.9, str(found))
+    found = get('match_camera("out/empty.png")')
+    check("a reference without an outline: one line", "no outline in out/empty.png" in found,
+          found)
+
+
 def test_help():
     code, text = cli("help", "camera")
     check("help camera: aim, focus, turntable, follow and frame with frames",
@@ -211,7 +256,7 @@ def main():
         os.chdir(work)
         try:
             for test in (test_lights, test_aim_and_focus, test_turntable, test_follow,
-                         test_exposure, test_frame_all, test_help):
+                         test_exposure, test_frame_all, test_match_camera, test_help):
                 test()
         finally:
             os.chdir(HERE)
