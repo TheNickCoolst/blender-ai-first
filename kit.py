@@ -641,8 +641,9 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
       from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
-      visible hidden moves still; NAME fills 10%+; NAME left of NAME; length 5 s; shots 3;
-      no E, no W, no CODE; WHEN after them: in shot 2, at 24, 1-48, start, end
+      visible hidden moves still; NAME fills 10%+ (width or height; visible: area); NAME
+      left of NAME; length 5 s; shots 3; no E, no W, no CODE; WHEN after them: in shot 2,
+      at 24, 1-48, start, end
   criteria [LINE ...] [--clear]   accept() as a command; no LINE: the criteria there are
   shotlist   the shot list of the scene: frames, camera, lens, what it shows most, the move
   storyboard FILE [--width 240] [--columns 4]   the middle of each shot, fast, in a picture

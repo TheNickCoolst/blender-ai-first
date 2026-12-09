@@ -1724,7 +1724,9 @@ def _qc35_one(scene, form, parts, codes):
     span = "frames {:d}-{:d}".format(frames[0], frames[-1]) if len(frames) > 1 else \
         "frame {:d}".format(frames[0])
     if form == "fills":
-        found = "{:.0f}-{:.0f} % in {:s}".format(100 * min(values), 100 * max(values), span)
+        low, high = round(100 * min(values)), round(100 * max(values))
+        found = "{:s} % in {:s}".format(
+            str(low) if low == high else "{:d}-{:d}".format(low, high), span)
     else:
         found = span
     if bad:
@@ -1747,7 +1749,10 @@ def _qc35_accept(scene, found):
         except ValueError as exc:
             ok, what = False, str(exc)
         if ok:
-            met.append(line)
+            # What fills measured: its box's share of the picture's width or height, as
+            # lens_for() and shot() frame; visible says the share of the area, far less.
+            met.append(line + (" ({:s} of width or height)".format(what.split(" in ")[0])
+                               if form == "fills" else ""))
         else:
             out.append(["E", "accept", "{:s}: {:s}".format(line, what)])
     if met:
