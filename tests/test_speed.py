@@ -22,14 +22,16 @@ LAZY = ("ast", "subprocess", "shutil", "tempfile", "hashlib", "difflib", "textwr
 
 
 def timed(*argv, runs=7):
-    """The median milliseconds of client.py with these arguments, and the last answer."""
+    """The fastest of `runs` milliseconds of client.py with these arguments, and the last
+    answer: what the command itself costs. A median still caught a busy runner (macOS CI:
+    run -c 1 237 ms, ping 137 ms, against 55 ms for Python's start)."""
     times = []
     for _ in range(runs):
         began = time.perf_counter()
         done = subprocess.run([sys.executable, CLIENT] + list(argv), capture_output=True,
                               text=True, timeout=60)
         times.append(1000 * (time.perf_counter() - began))
-    return sorted(times)[runs // 2], done
+    return min(times), done
 
 
 def test_structure():
@@ -67,7 +69,7 @@ def test_structure():
 def test_times():
     python = sorted(1000 * t for t in [
         (lambda b: (subprocess.run([sys.executable, "-c", "pass"]), time.perf_counter() - b)[1])(
-            time.perf_counter()) for _ in range(7)])[3]
+            time.perf_counter()) for _ in range(7)])[0]
     rows = {}
     for argv in (["ping"], ["scene"], ["run", "-c", "1"], ["help"], ["recipe"]):
         ms, done = timed(*argv)
