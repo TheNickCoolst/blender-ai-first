@@ -44,8 +44,8 @@ assign is yours (back: key = _aif["key"]).
       scene goes back to how it was before; stderr says what it changed: + added, - removed,
       ~ moved, Box.001 copies (did it run twice?); --quiet: not that; --dry: what it would
       change, then the scene goes back
-  stats [--reset] [--by-command]   what this session cost you so far; --reset: then count from
-      zero; --by-command: which commands cost what
+  stats [--reset] [--by-command] [--budget TOKENS]   your cost so far; --reset: count from
+      zero; --by-command: per command; --budget: told at 50, 80, 100% of it
   do "CMD; CMD ..."   several commands in one call: one process and connection, and you write
       python3 client.py once; stops at the first that fails; A || B: B only if A failed;
       try CMD: go on if CMD fails
