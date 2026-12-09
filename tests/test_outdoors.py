@@ -188,6 +188,12 @@ result = [falling("Rain"), falling("Snow"), [round(c, 2) for c in axis or ()],
     check("run again: replaced, no copies", found == [True, ["Rain", "Rain Drop"]], str(found))
     passed, text = failed('weather("hail")', "rain")
     check("a kind there is not: one line", passed, text)
+    # The cloud plane of the rain has no material: it does not render, check says nothing.
+    get('camera((0, -20, 4), (0, 0, 4))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))\n'
+        'render_setup(320, 180, samples=4, engine="CYCLES")')
+    _code, text = cli("check")
+    check("check: the rain's emitter, which does not render, needs no material",
+          "no-material" not in text, text.strip().replace("\n", " | ")[:400])
 
 
 def test_clouds():

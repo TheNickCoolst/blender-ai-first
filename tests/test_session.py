@@ -295,9 +295,12 @@ def test_stuck(blender):
               code == 1 and one_line(text) and "stop" in text, text.strip())
         time_start = time.monotonic()
         code, text = cli("stop")
+        # Either Blender takes the quit between two lines of the stuck code (says nothing, as
+        # a stop that worked: seen on macOS) or it is ended after the wait (says so).
+        alive = client.pid_alive(pid)
         check("stop ends a stuck Blender and says so in one line",
-              code == 0 and one_line(text) and not client.pid_alive(pid),
-              "%s, %.1f s" % (text.strip(), time.monotonic() - time_start))
+              code == 0 and (one_line(text) or text.strip() == "") and not alive,
+              "%r, %.1f s, alive %s" % (text.strip(), time.monotonic() - time_start, alive))
         stuck.wait(timeout=30)
     finally:
         client.ANSWER_TIMEOUT = timeout

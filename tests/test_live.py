@@ -21,6 +21,8 @@ from harness import blender_path, check, finish  # noqa: E402
 from test_watch import Agent  # noqa: E402
 
 LIVE = os.path.join(os.path.dirname(HERE), "gui", "live.py")
+sys.path.insert(0, os.path.dirname(HERE))
+import clientlib  # noqa: E402
 # The smallest PNG: one pixel.
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
@@ -131,7 +133,9 @@ def test_live(agent, url):
           found["picture"] and found["picture"]["name"].replace("\\", "/") == "out/look.png" and
           data == PNG and headers["Content-Type"] == "image/png", str(found["picture"]))
 
-    rev = found["rev"]
+    test_jobs_and_video(agent, url)
+
+    rev = state(url)["rev"]
     agent("run", "-c", "out = 7\nh = 'mine'")
     found = wait_for(url, lambda s: s["rev"] > rev)
     code, out, err = agent("run", "-c", "result = [out, h, 'g' in dir()]")
@@ -166,6 +170,57 @@ def test_live(agent, url):
         event = json.loads(line[len(b"data: "):]) if line.startswith(b"data: ") else None
     check("/events: the state as a server-sent event", event is not None and
           event["rev"] >= 1 and "steps" in event, repr(line))
+
+
+def test_jobs_and_video(agent, url):
+    """A render in the background shows how far it is; the newest video is served, in ranges."""
+    os.environ["BLENDER_AI_FIRST_DIR"] = agent.env["BLENDER_AI_FIRST_DIR"]
+    try:
+        key = clientlib.session_key(clientlib.sessions(named=False)[0])
+    finally:
+        del os.environ["BLENDER_AI_FIRST_DIR"]
+    folder = os.path.join(agent.env["BLENDER_AI_FIRST_DIR"], "jobs-" + key)
+    os.makedirs(folder, exist_ok=True)
+
+    def job(**fields):
+        job = dict(id="render-1", state="running", done=3, total=12, seconds=6.0,
+                   directory="out/frames", pid=os.getpid())
+        job.update(fields)
+        with open(os.path.join(folder, "render-1.json"), "w", encoding="utf-8") as fh:
+            json.dump(job, fh)
+
+    job()
+    found = wait_for(url, lambda s: s.get("jobs"), 15)
+    jobs = found.get("jobs") or [{}]
+    check("a render in the background: on the page with how far it is",
+          jobs[0].get("state") == "running" and jobs[0].get("done") == 3 and
+          jobs[0].get("total") == 12 and "3/12 frames" in jobs[0].get("line", ""), str(jobs))
+    job(state="done", done=12)
+    found = wait_for(url, lambda s: s.get("jobs") and s["jobs"][0]["state"] == "done", 15)
+    jobs = found.get("jobs") or [{}]
+    check("and when it is done: says so a while", jobs[0].get("state") == "done" and
+          "done, 12 frames" in jobs[0].get("line", ""), str(jobs))
+
+    data = bytes(range(256)) * 40
+    with open(os.path.join(agent.work, "out", "film.mp4"), "wb") as fh:
+        fh.write(data)
+    found = wait_for(url, lambda s: s.get("video") is not None, 15)
+    check("the newest video in out/: named in the state",
+          (found.get("video") or {}).get("name", "").replace("\\", "/") == "out/film.mp4",
+          str(found.get("video")))
+    status, headers, whole = get(url, "video")
+    check("/video: the whole file, says it takes ranges", status == 200 and whole == data and
+          headers["Content-Type"] == "video/mp4" and headers["Accept-Ranges"] == "bytes",
+          "{} {}".format(status, dict(headers)))
+    request = urllib.request.Request(url + "video", headers={"Range": "bytes=100-199"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        part = (response.status, response.headers["Content-Range"], response.read())
+    check("/video with a range: that part (the page seeks in it)", part == (
+        206, "bytes 100-199/{:d}".format(len(data)), data[100:200]), str(part[:2]))
+    request = urllib.request.Request(url + "video", headers={"Range": "bytes=-10"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        tail = response.read()
+    check("/video with the last bytes asked for", tail == data[-10:])
 
 
 def main():
