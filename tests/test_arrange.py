@@ -326,6 +326,11 @@ def test_furniture():
           found[2] == ["Long"] and found[3] == ["Wood", "Fabric"], str(found))
     passed, text = failed('furniture("chiar")', "(chair?)")
     check("a kind that is none: one line with the one meant and all kinds", passed, text)
+    for code, said in (('prop("lamp")', 'a kind of furniture(): furniture("lamp")'),
+                       ('furniture("car")', 'a kind of vehicle(): vehicle("car")'),
+                       ('vehicle("mug")', 'a kind of prop(): prop("mug")')):
+        passed, text = failed(code, said)
+        check("{:s}: the helper that has it".format(code), passed, text)
 
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">'

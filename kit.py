@@ -4096,6 +4096,16 @@ def _furniture_parts(bm, kind, w, d, h):
         _round(bm, (0, 0, h - 0.28), min(w, d) / 2, 0.28, min(w, d) * 0.3, soft=True)
 
 
+def _kind_elsewhere(kind, here):
+    """When a kind one helper has not is one of another's (prop("lamp") for furniture("lamp")):
+    ", a kind of furniture(): furniture("lamp")" for the error, else ""."""
+    tables = (("prop", "PROPS"), ("furniture", "FURNITURE"), ("vehicle", "VEHICLES"))
+    for helper, table in tables:
+        if helper != here and isinstance(kind, str) and kind in globals().get(table, ()):
+            return ", a kind of {0:s}(): {0:s}({1!r})".format(helper, kind).replace("'", '"')
+    return ""
+
+
 def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0, width=None,
               depth=None, height=None):
     """A piece of furniture of its usual size (width x, depth y, height z: FURNITURE), its
@@ -4109,7 +4119,8 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
         import difflib
         close = difflib.get_close_matches(str(kind), FURNITURE, 1)
         raise ValueError("furniture: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(FURNITURE)))
+            kind, _kind_elsewhere(kind, "furniture") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(FURNITURE)))
     import bmesh
     w, d, h = (given if given is not None else usual for given, usual in zip(
         (width, depth, height), FURNITURE[kind]))
@@ -4312,7 +4323,8 @@ def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=Non
         import difflib
         close = difflib.get_close_matches(str(kind), VEHICLES, 1)
         raise ValueError("vehicle: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(VEHICLES)))
+            kind, _kind_elsewhere(kind, "vehicle") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(VEHICLES)))
     import bmesh
     l, w, h = (given if given is not None else usual for given, usual in zip(
         (length, width, height), VEHICLES[kind]))
@@ -11042,7 +11054,8 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
         import difflib
         close = difflib.get_close_matches(str(kind), PROPS, 1)
         raise ValueError("prop: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(PROPS)))
+            kind, _kind_elsewhere(kind, "prop") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(PROPS)))
     if height is not None and not (isinstance(height, (int, float)) and 0.001 <= height <= 100):
         raise ValueError("prop: height is meters, 0.001 to 100")
     import bmesh
