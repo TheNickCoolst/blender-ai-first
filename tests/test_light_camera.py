@@ -245,6 +245,34 @@ def test_match_camera():
           found)
 
 
+def test_reference():
+    new_scene()
+    get(MATCH)
+    get("film(transparent=True)")
+    cli("still", "out/ref.png")
+    found = get('result = reference("out/ref.png")')
+    check("reference: the same view, overlap near 1, placed and sized like it",
+          isinstance(found, str) and float(found.split()[2]) > 0.9 and
+          "+ placed and sized like the reference" in found, str(found))
+    get('bpy.data.objects["Camera"].location = (0, -14, 2)\n'
+        'bpy.data.objects["Camera Target"].location = (2.5, 0, 1)')
+    found = get('result = reference("out/ref.png", picture="out/ref_over.png")')
+    check("from further away, aimed to the right: lower overlap, the reference sits further right "
+          "and is bigger, what to do, and the picture written",
+          isinstance(found, str) and float(found.split()[2]) < 0.7 and
+          "further right: pan the camera left" in found and "x as big: come closer" in found and
+          os.path.exists("out/ref_over.png"), str(found))
+    get('bpy.data.objects["Camera"].location = (0, -9, 2)\n'
+        'bpy.data.objects["Camera Target"].location = (1, 0, 1)')
+    get('bpy.data.objects["Box"].hide_render = True\nbpy.data.objects["Head"].hide_render = True')
+    cli("still", "out/none.png")
+    get('bpy.data.objects["Box"].hide_render = False\nbpy.data.objects["Head"].hide_render = False')
+    found = get('reference("out/none.png")')
+    check("a reference without an outline: one line", "no outline in out/none.png" in str(found),
+          str(found))
+    get("film(transparent=False)")
+
+
 def test_help():
     code, text = cli("help", "camera")
     check("help camera: aim, focus, turntable, follow and frame with frames",
@@ -267,7 +295,8 @@ def main():
         os.chdir(work)
         try:
             for test in (test_lights, test_aim_and_focus, test_turntable, test_follow,
-                         test_exposure, test_frame_all, test_match_camera, test_help):
+                         test_exposure, test_frame_all, test_match_camera, test_reference,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)
