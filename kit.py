@@ -171,12 +171,13 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
       point, facing it) over frames, the wheels rolling
 Run again: replaced.
-## props: small things of a room (mugs, books, a laptop, plants), whole furnished rooms
+## props: small things of a room (mugs, books, a laptop, plants) and a street, furnished rooms
   prop(kind=None, mat=None, name=None, loc=(0,0,0), rot_z=0, height=None, on=None, seed=0)
       mug cup glass wine_glass bottle plate bowl vase book books laptop phone monitor tv
-      plant candle clock frame rug crate barrel box pillow, their usual sizes, front toward
-      -y, on loc; on: an object it stands on at loc's x, y (a table); height: scaled to it;
-      mat: the main material, the rest (coffee, screen) kept; prop(): the sizes
+      plant candle clock frame rug crate barrel box pillow; outside: bench lamp_post mailbox
+      trash_can hydrant planter bollard fence; usual sizes, front toward -y, on loc; on: an
+      object it stands on at loc's x, y; height: scaled to it; mat: the main material, the
+      rest kept; prop(): the sizes
   interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
       seed=0, cam=True, lamp=True, name="Interior", loc=(0,0,0))   a furnished room: living
       bedroom office kitchen dining; room() with windows and a door, furniture() and props
@@ -10148,7 +10149,11 @@ PROPS = {
     "monitor": (0.6, 0.2, 0.48), "tv": (1.25, 0.3, 0.8), "plant": (0.4, 0.4, 0.7),
     "candle": (0.06, 0.06, 0.16), "clock": (0.3, 0.04, 0.3), "frame": (0.5, 0.03, 0.4),
     "rug": (2.0, 1.4, 0.012), "crate": (0.5, 0.4, 0.35), "barrel": (0.6, 0.6, 0.9),
-    "box": (0.4, 0.3, 0.3), "pillow": (0.5, 0.15, 0.45)}
+    "box": (0.4, 0.3, 0.3), "pillow": (0.5, 0.15, 0.45),
+    # Outside: a park, a street, a garden.
+    "bench": (1.6, 0.6, 0.8), "lamp_post": (0.4, 0.35, 3.5), "mailbox": (0.4, 0.3, 1.3),
+    "trash_can": (0.5, 0.5, 0.9), "hydrant": (0.4, 0.3, 0.8), "planter": (0.8, 0.8, 1.0),
+    "bollard": (0.2, 0.2, 0.9), "fence": (2.0, 0.06, 1.0)}
 
 # The default materials: (name, maker); made once, kept when there (a change of yours stays).
 _PROP_LOOKS = {
@@ -10179,6 +10184,15 @@ _PROP_LOOKS = {
     "cardboard": ("Cardboard", lambda: pbr("Cardboard", "#b88c5a", 0.9)),
     "tape": ("Tape", lambda: pbr("Tape", "#d9c49a", 0.3)),
     "cushion": ("Cushion", lambda: fabric("Cushion", "#c9b28a")),
+    "lamp_glass": ("Lamp glass", lambda: pbr("Lamp glass", "#fff1d6", 0.15,
+                                             emission="#ffd8a0", strength=1.5)),
+    "yellow": ("Yellow paint", lambda: plastic("Yellow paint", "#e0a810", 0.35)),
+    "green": ("Green paint", lambda: plastic("Green paint", "#2f5a3a", 0.45)),
+    "red": ("Red paint", lambda: plastic("Red paint", "#b0221c", 0.4)),
+    "white": ("White paint", lambda: plastic("White paint", "#ecebe6", 0.5)),
+    "concrete": ("Concrete", lambda: pbr("Concrete", "#9a9894", 0.85)),
+    "dark_metal": ("Dark metal", lambda: plastic("Dark metal", "#3a3d40", 0.45)),
+    "reflector": ("Reflector", lambda: pbr("Reflector", "#e9e7df", 0.3)),
 }
 _PROP_MATS = {
     "mug": ("ceramic", "coffee"), "cup": ("ceramic", "coffee"), "glass": ("glass",),
@@ -10189,7 +10203,10 @@ _PROP_MATS = {
     "plant": ("terracotta", "soil", "leaves"), "candle": ("wax", "flame", "black"),
     "clock": ("wood", "dial", "black"), "frame": ("wood", "picture"), "rug": ("rug",),
     "crate": ("wood",), "barrel": ("wood", "iron"), "box": ("cardboard", "tape"),
-    "pillow": ("cushion",)}
+    "pillow": ("cushion",), "bench": ("wood", "iron"), "lamp_post": ("dark_metal", "lamp_glass"),
+    "mailbox": ("yellow", "dark_metal", "black"), "trash_can": ("green", "dark_metal", "black"),
+    "hydrant": ("red", "dark_metal"), "planter": ("concrete", "soil", "leaves"),
+    "bollard": ("dark_metal", "reflector"), "fence": ("white",)}
 
 
 def _spin(bm, profile, index=0, segments=32, smooth=True):
@@ -10439,6 +10456,132 @@ def _prop_parts(bm, kind, w, d, h, rng):
             vert.co = Vector((x * w, y * d * (0.15 + 0.85 * puff), (z + 0.5) * h))
         for face in bm.faces:
             face.smooth = True
+    elif kind == "bench":
+        # A park bench: wooden slats on two iron sides; the back leans back toward +y.
+        for x in (-w / 2 + 0.15, w / 2 - 0.15):
+            start = len(bm.verts)
+            _block(bm, (x - 0.025, -d / 2 + 0.03, 0.0), (x + 0.025, -d / 2 + 0.08, 0.42))
+            _block(bm, (x - 0.025, -d / 2 + 0.03, 0.39), (x + 0.025, d / 2 - 0.12, 0.43))
+            _faces_from(bm, start, 1)
+            _vrod(bm, (x, d / 2 - 0.2, 0.005), (x, d / 2 - 0.05, h - 0.005), 0.022, 1)
+        for i in range(5):
+            y0 = -d / 2 + i * 0.09
+            _block(bm, (-w / 2, y0, 0.43), (w / 2, y0 + 0.075, 0.46))
+        lean = math.atan2(0.15, h - 0.02)
+        for i in range(3):
+            start = len(bm.verts)
+            z0 = 0.5 + i * 0.1
+            _block(bm, (-w / 2, -0.012, z0), (w / 2, 0.012, z0 + 0.075))
+            bm.verts.ensure_lookup_table()
+            for vert in bm.verts[start:]:
+                rise = vert.co.z
+                vert.co.y += d / 2 - 0.2 + rise * math.tan(lean) + 0.035
+        for face in bm.faces:
+            face.smooth = False
+    elif kind == "lamp_post":
+        # A street lamp: a stepped foot, a pole getting thinner, a glass lantern, a cap.
+        _spin(bm, [(0.0, 0.0), (0.12, 0.0), (0.12, 0.08), (0.09, 0.12), (0.09, 0.3),
+                   (0.05, 0.36), (0.035, h - 0.4), (0.05, h - 0.38), (0.0, h - 0.38)], 0, 24)
+        _spin(bm, [(0.0, h - 0.379), (w / 2 * 0.6, h - 0.379), (w / 2 * 0.8, h - 0.1),
+                   (0.0, h - 0.1)], 1, 6, smooth=False)
+        _spin(bm, [(0.0, h - 0.4), (0.07, h - 0.4), (0.07, h - 0.37), (0.0, h - 0.37)], 0, 6,
+              smooth=False)
+        _spin(bm, [(0.0, h - 0.11), (w / 2, h - 0.11), (w / 2, h - 0.08), (0.03, h - 0.01),
+                   (0.03, h), (0.0, h)], 0, 6, smooth=False)
+    elif kind == "mailbox":
+        # A post box on a post: a box with a round top and a slot in front.
+        import bmesh
+        start = len(bm.verts)
+        _block(bm, (-0.04, -0.04, 0.0), (0.04, 0.04, 0.8))
+        _faces_from(bm, start, 1)
+        _block(bm, (-w / 2, -d / 2, 0.75), (w / 2, d / 2, h - d / 2))
+        # The round top: a cylinder along x, half in the box.
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=d / 2,
+                                     radius2=d / 2, depth=w)
+        for vert in made["verts"]:
+            vert.co = Vector((vert.co.z, vert.co.y, vert.co.x + h - d / 2))
+        bmesh.ops.recalc_face_normals(bm, faces=list({face for vert in made["verts"]
+                                                      for face in vert.link_faces}))
+        start = len(bm.verts)
+        _block(bm, (-0.1, -d / 2 - 0.002, h - d / 2 - 0.2), (0.1, -d / 2 + 0.01,
+                                                              h - d / 2 - 0.17))
+        _faces_from(bm, start, 2)
+        for face in bm.faces:
+            face.smooth = False
+    elif kind == "trash_can":
+        # A round bin: a painted body, iron bands, a lid with a dark opening.
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r - 0.03, 0.0), (r - 0.02, 0.02), (r - 0.01, h - 0.06),
+                   (r - 0.012, h - 0.05), (0.0, h - 0.05)], 0, 32)
+        for t in (0.1, 0.5):
+            z = h * t
+            rr = r - 0.03 + 0.02 * (z - 0.02) / (h - 0.08) + 0.006
+            _spin(bm, [(0.0, z), (rr, z), (rr, z + 0.03), (0.0, z + 0.03)], 1, 32)
+        _spin(bm, [(0.0, h - 0.06), (r, h - 0.06), (r, h - 0.025), (r * 0.6, h), (0.0, h)],
+              1, 32)
+        _spin(bm, [(0.0, h - 0.01), (r * 0.35, h - 0.01), (r * 0.35, h + 0.0005),
+                   (0.0, h + 0.0005)], 2, 32)
+    elif kind == "hydrant":
+        # A fire hydrant: a red body on a flange, a domed cap, two side outlets and a big one
+        # in front, each with an iron cap.
+        _spin(bm, [(0.0, 0.0), (d / 2, 0.0), (d / 2, 0.05), (0.11, 0.07), (0.11, h * 0.75),
+                   (0.13, h * 0.77), (0.13, h * 0.82), (0.1, h * 0.84), (0.07, h * 0.95),
+                   (0.025, h * 0.96), (0.025, h), (0.0, h)], 0, 32)
+        z = h * 0.55
+        for side in (-1, 1):
+            _vrod(bm, (side * 0.1, 0.0, z), (side * (w / 2 - 0.03), 0.0, z), 0.045, 0)
+            _vrod(bm, (side * (w / 2 - 0.035), 0.0, z), (side * w / 2, 0.0, z), 0.05, 1)
+        _vrod(bm, (0.0, -0.1, z - 0.06), (0.0, -d / 2 + 0.03, z - 0.06), 0.06, 0)
+        _vrod(bm, (0.0, -d / 2 + 0.035, z - 0.06), (0.0, -d / 2, z - 0.06), 0.065, 1)
+    elif kind == "planter":
+        # A concrete trough with soil and a round shrub in it, the shrub up to h.
+        side, tall, wall = w / 2, 0.45, 0.05
+        _block(bm, (-side, -side, 0.0), (side, side, 0.06))
+        for low, high in (((-side, -side), (side, -side + wall)), ((-side, side - wall),
+                          (side, side)), ((-side, -side + wall), (-side + wall, side - wall)),
+                          ((side - wall, -side + wall), (side, side - wall))):
+            _block(bm, (low[0], low[1], 0.0), (high[0], high[1], tall))
+        start = len(bm.verts)
+        _block(bm, (-side + wall, -side + wall, 0.06), (side - wall, side - wall, tall - 0.04))
+        _faces_from(bm, start, 1)
+        start = len(bm.verts)
+        offset = Vector([rng.uniform(0.0, 100.0) for _axis in range(3)])
+        _blob(bm, (0.0, 0.0, tall + 0.22), side * 0.75, rng, offset)
+        for _clump in range(4):
+            angle = rng.uniform(0.0, 2 * math.pi)
+            _blob(bm, (math.cos(angle) * side * 0.4, math.sin(angle) * side * 0.4,
+                       tall + 0.12), side * rng.uniform(0.35, 0.45), rng, offset)
+        verts = _faces_from(bm, start, 2)
+        low = tall - 0.06
+        top = max(vert.co.z for vert in verts)
+        for vert in verts:
+            vert.co.x = max(-side + 0.01, min(side - 0.01, vert.co.x))
+            vert.co.y = max(-side + 0.01, min(side - 0.01, vert.co.y))
+            vert.co.z = low + (vert.co.z - low) * (h - low) / (top - low)
+    elif kind == "bollard":
+        # A street bollard: a dark post with a domed top and a light band.
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r * 0.85, 0.03), (r * 0.85, h - 0.08),
+                   (r * 0.7, h - 0.03), (r * 0.35, h), (0.0, h)], 0, 32)
+        _spin(bm, [(0.0, h - 0.2), (r * 0.85 + 0.003, h - 0.2), (r * 0.85 + 0.003, h - 0.15),
+                   (0.0, h - 0.15)], 1, 32)
+    elif kind == "fence":
+        # A picket fence: two posts, two rails behind, pointed pickets in front.
+        _block(bm, (-w / 2, -d / 2, 0.0), (-w / 2 + 0.08, d / 2, h - 0.05))
+        _block(bm, (w / 2 - 0.08, -d / 2, 0.0), (w / 2, d / 2, h - 0.05))
+        for z in (0.2, 0.7):
+            _block(bm, (-w / 2 + 0.08, 0.005, z), (w / 2 - 0.08, 0.025, z + 0.07))
+        count = int((w - 0.2) / 0.12)
+        for i in range(count):
+            x = -w / 2 + 0.1 + (w - 0.2) * (i + 0.5) / count
+            front = [bm.verts.new((x + dx, -0.015, z)) for dx, z in (
+                (-0.035, 0.05), (0.035, 0.05), (0.035, h - 0.06), (0.0, h), (-0.035, h - 0.06))]
+            back = [bm.verts.new((v.co.x, 0.005, v.co.z)) for v in front]
+            bm.faces.new(front[::-1])
+            bm.faces.new(back)
+            for k in range(5):
+                k1 = (k + 1) % 5
+                bm.faces.new((front[k], front[k1], back[k1], back[k]))
 
 
 def _leaf(bm, base, angle, length, width, rise, reach, index):
@@ -10510,7 +10653,7 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
     """A small thing of its usual size (PROPS: width x, depth y, height z), standing on loc,
     turned by rot_z degrees, its front toward -y. kind: mug cup glass wine_glass bottle plate
     bowl vase book books laptop phone monitor tv plant candle clock frame rug crate barrel box
-    pillow; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
+    pillow, outside bench lamp_post mailbox trash_can hydrant planter bollard fence; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
     a shelf board) it stands on at loc's x and y. mat: its main material (None: one that fits;
     the others, like the coffee or the screen, stay). seed: books and plants differ. One
     object; returns it."""

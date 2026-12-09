@@ -25,16 +25,22 @@ LOOSE = {"books", "plant"}
 
 def test_sizes():
     new_scene()
-    found = get(BOX + CLOSED + 'out = {}\n'
-                'for i, (kind, size) in enumerate(prop().items()):\n'
-                '    ob = prop(kind, loc=(i * 3, 0, 0.5))\n'
-                '    low, high = box(ob.name)\n'
-                '    out[kind] = [size, [round(h - l, 4) for l, h in zip(low, high)], low[2], '
-                'closed(ob), len(ob.material_slots), all(s.material for s in '
-                'ob.material_slots)]\n'
-                'result = out')
-    ok = isinstance(found, dict) and len(found) >= 20
-    check("prop: 20 kinds or more", ok, str(found)[:300])
+    # In parts of 10 kinds: the answer of a step is cut at 1000 characters.
+    kinds, found = get("result = len(prop())"), {}
+    for first in range(0, kinds if isinstance(kinds, int) else 0, 10):
+        part = get(BOX + CLOSED + 'out = {}\n'
+                   'for i, (kind, size) in list(enumerate(prop().items()))[%d:%d]:\n'
+                   '    ob = prop(kind, loc=(i * 3, 0, 0.5))\n'
+                   '    low, high = box(ob.name)\n'
+                   '    out[kind] = [size, [round(h - l, 4) for l, h in zip(low, high)], low[2], '
+                   'closed(ob), len(ob.material_slots), all(s.material for s in '
+                   'ob.material_slots)]\n'
+                   'result = out' % (first, first + 10))
+        found = found.update(part) or found if isinstance(part, dict) else part
+        if not isinstance(found, dict):
+            break
+    ok = isinstance(found, dict) and len(found) >= 30
+    check("prop: 30 kinds or more", ok, str(found)[:300])
     wrong = {kind: row[:2] for kind, row in found.items() if kind not in LOOSE and not all(
         abs(got - want) <= 0.02 * want + 0.0005 for got, want in zip(row[1], row[0]))} \
         if ok else found
