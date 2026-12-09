@@ -232,18 +232,15 @@ def _memory_mb():
 
 def _memory_mb_mac(found=[]):
     """
-    The resident memory of this process on macOS: task_info(MACH_TASK_BASIC_INFO) of the
-    Mach kernel. getrusage gives only the peak there: a step that used 1 GB for a moment,
-    or one request of 16 MB, counted as grown for good, and ping's rss_mb never went down.
+    The memory of this process on macOS as Activity Monitor shows it: phys_footprint of
+    task_info(TASK_VM_INFO) of the Mach kernel. getrusage gives only the peak there, and the
+    resident size counts what malloc freed but keeps for later (a freed 300 MB array stayed
+    in it): one big step counted as grown for good, ping's rss_mb never went down.
     """
     import ctypes
+    import sys
 
     if not found:
-        class Info(ctypes.Structure):  # mach_task_basic_info
-            _fields_ = [("virtual_size", ctypes.c_uint64), ("resident_size", ctypes.c_uint64),
-                        ("resident_size_max", ctypes.c_uint64),
-                        ("user_time", ctypes.c_int32 * 2), ("system_time", ctypes.c_int32 * 2),
-                        ("policy", ctypes.c_int32), ("suspend_count", ctypes.c_int32)]
         try:
             system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
             task = ctypes.c_uint32.in_dll(system, "mach_task_self_")
@@ -254,16 +251,17 @@ def _memory_mb_mac(found=[]):
         except (OSError, AttributeError, ValueError):
             found.append(None)
             return None
-        found.append((task, task_info, Info))
+        found.append((task, task_info))
     if found[0] is None:
         return None
-    task, task_info, Info = found[0]
-    info = Info()
-    count = ctypes.c_uint32(ctypes.sizeof(Info) // 4)
-    # MACH_TASK_BASIC_INFO is 20; KERN_SUCCESS 0.
-    if task_info(task.value, 20, ctypes.byref(info), ctypes.byref(count)) != 0:
+    task, task_info = found[0]
+    # struct task_vm_info, its size grows with the macOS version: room for more.
+    info = (ctypes.c_uint32 * 128)()
+    count = ctypes.c_uint32(128)
+    # TASK_VM_INFO is 22, KERN_SUCCESS 0; phys_footprint is the 64-bit value at byte 144.
+    if task_info(task.value, 22, info, ctypes.byref(count)) != 0 or count.value < 38:
         return None
-    return round(info.resident_size / 1048576)
+    return round(int.from_bytes(bytes(info)[144:152], sys.byteorder) / 1048576)
 
 
 def _memory_mb_windows():
