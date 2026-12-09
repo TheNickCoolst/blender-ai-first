@@ -283,6 +283,20 @@ result = _aif["_qc36_sims"](bpy.context.scene)''')
     check("a body thrown at 140 m/s: E sim-explodes with its speed and frame",
           isinstance(found, list) and any(f[:2] == ["E", "sim-explodes"] and
                                           "Ball: it moves" in f[2] for f in found), str(found))
+    found = get('''
+ball.animation_data_clear()
+ball.rigid_body.kinematic = False
+ball.location = (0, 0, 2)
+bake()
+box = add("cube", pbr("Box", "#4060c0"), "Late box", loc=(2, 0, 3), size=0.5)
+rigid(box)
+result = [_aif["_qc36_sims"](bpy.context.scene), bpy.context.scene.rigidbody_world.point_cache.is_baked]''')
+    check("a rigid body made after bake(): it hangs still in the air, E sim-stale names it",
+          isinstance(found, list) and found[1] and any(
+              f[:2] == ["E", "sim-stale"] and "Late box" in f[2] and "Ball" not in f[2]
+              for f in found[0]), str(found))
+    found = get('bake()\nresult = _aif["_qc36_sims"](bpy.context.scene)')
+    check("baked again: it falls, nothing found", found == [], str(found))
 
 
 def test_simulate(work):

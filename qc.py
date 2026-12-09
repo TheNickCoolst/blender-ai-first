@@ -1794,8 +1794,10 @@ def _qc36_crosses(collider, starts, ends):
 def _qc36_sims(scene):
     """E sim-explodes: something a simulation moves flies faster than anything falling would,
     or a cloth or soft body grows to several times its size. E fell-through: it passes through
-    a collider's surface (the middle of a rigid body, a quarter of the points of a cloth)."""
+    a collider's surface (the middle of a rigid body, a quarter of the points of a cloth).
+    E sim-stale: a rigid body that hangs still in the air all through the bake, made after it."""
     import numpy as np
+    from mathutils import Vector
     bodies = _qc36_bodies(scene)
     if not bodies:
         return []
@@ -1813,6 +1815,13 @@ def _qc36_sims(scene):
             count = len(ob.data.vertices)
             picks[ob.name] = np.sort(rng.choice(count, min(count, _SIM_POINTS), replace=False))
     blown, through = {}, {}
+    # Rigid bodies that may hang still: not asleep at the start, not keyed kinematic. Those
+    # that never move over the bake while nothing holds them up came after it.
+    still = {ob.name: None for ob, kind in bodies if kind == "rigid" and not (
+        ob.rigid_body.kinematic or (ob.rigid_body.use_deactivation and
+                                    ob.rigid_body.use_start_deactivated) or
+        any("rigid_body" in curve.data_path
+            for curve in _fcurves(ob)))}  # noqa: F821, from kit.py
     now = scene.frame_current
     try:
         before, size0, frame0 = {}, {}, None
@@ -1833,6 +1842,11 @@ def _qc36_sims(scene):
                         blown.setdefault(ob.name, "it grows to {:.0f}x its size at frame "
                                                   "{:d}".format(size / size0[ob.name], frame))
                 old = before.get(ob.name)
+                if ob.name in still:
+                    if still[ob.name] is None:
+                        still[ob.name] = points
+                    elif float(np.abs(points - still[ob.name]).max()) > 1e-5:
+                        del still[ob.name]
                 if old is not None:
                     seconds = (frame - frame0) / fps
                     speed = float(np.linalg.norm(points - old, axis=1).max()) / seconds
@@ -1847,9 +1861,25 @@ def _qc36_sims(scene):
                                 break
                 before[ob.name] = points
             frame0 = frame
+        hanging = []
+        if len(frames) > 1 and still:
+            scene.frame_set(first)
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            for name in sorted(still):
+                shown = bpy.data.objects[name].evaluated_get(depsgraph)
+                corners = np.array([tuple(shown.matrix_world @ Vector(c))
+                                    for c in shown.bound_box])
+                low, high = corners.min(axis=0), corners.max(axis=0)
+                hit = _surface_under(scene, depsgraph, name, (low[0] + high[0]) / 2,
+                                     (low[1] + high[1]) / 2, low[2] - 1e-3)
+                if hit is None or low[2] - hit[0] > 0.01:
+                    hanging.append(name)
     finally:
         scene.frame_set(now)
     found = []
+    if hanging:
+        found.append(["E", "sim-stale", "rigid bodies hang still in the air: the bake is older "
+                      "than they are: " + _names(hanging) + "; bake() again"])
     if blown:
         found.append(["E", "sim-explodes", "the simulation blew up: " + "; ".join(
             "{:s}: {:s}".format(name, what) for name, what in sorted(blown.items())[:4]) +
