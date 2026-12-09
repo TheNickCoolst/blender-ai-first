@@ -23,6 +23,10 @@ Start: double-click `gui/start.command` (macOS) or `gui/start.cmd` (Windows), or
 python3 gui/t3code.py run       # sets T3 Code up on the first start, opens the browser
 ```
 
+After a `git pull` that changed the GUI (`t3code.patch`, `T3CODE_COMMIT`) `run` sets T3 Code up
+again by itself. Ctrl-C, or closing the window, ends T3 Code and the live view with everything
+they started; a live view that runs already on the port is used, not started twice.
+
 It needs git, Python 3 and Node.js 26 (https://nodejs.org); pnpm comes through `npx` when it is
 not installed. `run --desktop` starts the desktop app (Electron) in place of the web app. In T3 Code, add this
 folder as a project and talk to the agent; it works with `python3 client.py ...` as
