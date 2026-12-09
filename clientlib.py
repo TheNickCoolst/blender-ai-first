@@ -3373,10 +3373,28 @@ def command(args, blender, out, stdin):
 
 # The second Blender of render --detach: opens the copy of the scene, renders frame after frame,
 # writes how far it is after each, stops when its cancel file appears.
-JOB_SCRIPT = r'''
+# The first lines of a job script (JOB_SCRIPT, SIM_SCRIPT). Windows on ARM, now and then (about
+# 1 start in 100 on CI): the bpy module does not load, "DLL load failed while importing bpy", and
+# the job ended at 0 frames; the next process loads it (start retries the same way). The job runs
+# once more in a process of its own, which this one waits for: the process ID the client keeps
+# stays alive while the job runs, its output goes on in the same file.
+JOB_IMPORT = r'''
 import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+try:
+    import bpy
+except ImportError as ex:
+    _tries = int(os.environ.get("AIF_JOB_TRIES", "0"))
+    if "DLL load failed" not in str(ex) or _tries >= 2:
+        raise
+    import subprocess
+    print("bpy did not load, once more: " + str(ex), flush=True)
+    time.sleep(0.5)
+    sys.exit(subprocess.call([sys.executable] + sys.argv,
+                             env=dict(os.environ, AIF_JOB_TRIES=str(_tries + 1))))
+'''
+
+
+JOB_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 if JOB.get("relative"):
     # On another machine (render --detach A,B): its files are next to this script.
     for name in ("directory", "blend", "state", "here", "cache"):
@@ -3692,10 +3710,7 @@ def detach_render(args, blender, out):
 
 # simulate --detach: a second Blender bakes the simulations of a copy of the scene and saves it
 # baked; simulate --apply loads that file in place of the scene when the scene is as it was.
-SIM_SCRIPT = r'''
-import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+SIM_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 {loader}
 
 def write(**state):
