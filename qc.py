@@ -320,6 +320,35 @@ def _surface_under(scene, depsgraph, name, x, y, z, lowest=False):
     return floor
 
 
+def _hung(scene, depsgraph, name, low, high):
+    """Whether the object `name` with the box low..high hangs on a wall: a side of its box is
+    on an upright surface of another object (a wall, a cabinet's side), or in it. A clock or a
+    picture on a wall is up in the air on purpose."""
+    from mathutils import Vector
+    middle = Vector(tuple((low + high) / 2.0))
+    for axis in (0, 1):
+        for sign in (1.0, -1.0):
+            way = Vector((0.0, 0.0, 0.0))
+            way[axis] = sign
+            reach = (high[axis] - low[axis]) / 2.0 + 2.0 * _TOUCH
+            origin = middle.copy()
+            for _step in range(16):
+                hit, where, normal, _index, other, _matrix = scene.ray_cast(
+                    depsgraph, origin, way, distance=1.0 + reach)
+                if not hit:
+                    break
+                if other.name == name:
+                    origin = where + way * 1e-4
+                    continue
+                # Near its side; or leaving the other object: its back is in the wall (a face
+                # of the wall on its own back face is passed with it).
+                if abs(normal.z) < 0.5 and ((where - middle).length <= reach or
+                                            normal.dot(way) > 0.0):
+                    return True
+                break
+    return False
+
+
 def _resting(scene, depsgraph, evaluated, names):
     """(floating, sunk, standing) of the objects `names`: lists of (name, how far, name of the
     surface); standing: (name, surface) of those that stand on it.
@@ -329,6 +358,7 @@ def _resting(scene, depsgraph, evaluated, names):
     Less is a detail: an outline, scattered copies of another size. Higher than one and a half
     times its height is flying on purpose: a cloud, a bird, and so is a text: a title. A box
     that meets another is a part of something: a roof, a beam on posts, a lamp on its cord.
+    A side of its box on an upright surface hangs on a wall: a clock, a picture.
     When more than three quarters of the objects with something under them are up in the air
     over the floor, the scene is made of things in the air (planets, an arrangement): no hint.
     Sunk: more than a quarter of its height is under a level surface twice as wide as itself,
@@ -382,7 +412,8 @@ def _resting(scene, depsgraph, evaluated, names):
                 foot[:, 1].argmax()}]
             if False not in hits:
                 gap, below = min((low[2] - h[0], h[2]) for h in hits if h)
-                if gap > max(_TOUCH, 0.15 * size[2]):
+                if gap > max(_TOUCH, 0.15 * size[2]) and \
+                        not _hung(scene, depsgraph, name, low, high):
                     floating.append((name, gap, below))
         if hit[1] < 0.9 or hit[0] - low[2] <= max(_TOUCH, 0.25 * size[2]) or \
                 (low[2] + high[2]) / 2.0 < hit[0] - _TOUCH:
