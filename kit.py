@@ -10679,34 +10679,245 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
 
 # The kinds of animal(): length (x, nose to tail), width (y), height (z) in meters, as grown.
 ANIMALS = {
-    "dog": (1.09, 0.29, 0.75), "cat": (0.53, 0.14, 0.4), "horse": (2.24, 0.56, 2.0),
-    "cow": (2.4, 0.82, 1.6), "sheep": (1.2, 0.59, 0.95), "pig": (1.15, 0.58, 0.8),
+    "dog": (1.13, 0.27, 0.75), "cat": (0.5, 0.1, 0.4), "horse": (2.65, 0.62, 2.0),
+    "cow": (2.88, 0.9, 1.6), "sheep": (1.4, 0.51, 0.95), "pig": (1.37, 0.48, 0.8),
     "fish": (0.44, 0.055, 0.155)}
 
-# The build of each four-legged kind, in parts of a unit body: legs (their share of the height
-# at the shoulders), the body's thickness, neck length and lift (degrees), head, snout, tail
-# (length, lift in degrees), ears ("up", "flop", "none", "horn") and the colors (fur, nose and
-# hooves).
+# The build of each four-legged kind, in parts of its height at the withers (the top of the
+# shoulders): xf, xr where the shoulders and hips are along x; chest, belly, rump: half
+# width and half depth of the body there (rt: the rump's top); neck: length, angle up
+# (degrees), half sizes at its base and top; head: length, angle down, half sizes of the
+# skull, muzzle and nose; legs: radii of the upper and lower front leg and the foot, of
+# the thigh and lower hind leg; tail: length, angle up (negative: hanging), base and tip
+# radius; ears: their kind and size; colors: coat, dark parts (hooves, nose, horns), mane.
 _ANIMAL_BUILD = {
-    "dog": dict(legs=0.55, body=0.15, spine=0.75, neck=0.25, lift=50, neck_r=0.7, head=0.11,
-                snout=0.13, tail=(0.35, 40), ears="flop", leg_r=0.045,
-                colors=("#a8743f", "#2a1d16")),
-    "cat": dict(legs=0.42, body=0.22, spine=1.0, neck=0.15, lift=55, neck_r=0.7, head=0.2,
-                snout=0.04, tail=(0.9, 60), ears="up", leg_r=0.065,
-                colors=("#8a8a8a", "#d48a8a")),
-    "horse": dict(legs=0.56, body=0.19, spine=0.6, neck=0.42, lift=55, neck_r=0.7,
-                  head=0.11, snout=0.2, tail=(0.4, -60), ears="up", leg_r=0.045, snout_r=0.75,
-                  colors=("#7b4b2a", "#231a15")),
-    "cow": dict(legs=0.45, body=0.24, spine=0.75, neck=0.18, lift=15, neck_r=0.75, head=0.14,
-                snout=0.16, tail=(0.45, -80), ears="horn", leg_r=0.06, spots=True,
-                colors=("#efebe3", "#2a211c")),
-    "sheep": dict(legs=0.4, body=0.27, spine=0.6, neck=0.15, lift=35, neck_r=0.6, head=0.1,
-                  snout=0.1, tail=(0.1, -40), ears="flop", leg_r=0.04, face=True,
-                  colors=("#eeeae0", "#2b2623")),
-    "pig": dict(legs=0.3, body=0.3, spine=0.75, neck=0.08, lift=10, neck_r=0.85, head=0.16,
-                snout=0.1, tail=(0.1, 30), ears="up", leg_r=0.06,
-                colors=("#e8a7a0", "#c07a74")),
+    "dog": dict(xf=0.33, xr=-0.33, chest=(0.16, 0.25), belly=(0.13, 0.19),
+                rump=(0.14, 0.19), rt=0.98, neck=(0.22, 50, (0.12, 0.14), (0.09, 0.1)),
+                head=(0.36, 8, (0.11, 0.11), (0.06, 0.065), (0.035, 0.035)),
+                legs=(0.07, 0.045, 0.05, 0.12, 0.045), paws=True,
+                tail=(0.45, 28, 0.04, 0.015), ears=("flop", 0.15),
+                colors=("#b07d4a", "#2b211b", None)),
+    "cat": dict(xf=0.42, xr=-0.42, chest=(0.15, 0.24), belly=(0.17, 0.24), rump=(0.17, 0.24),
+                rt=1.04, neck=(0.18, 45, (0.13, 0.15), (0.12, 0.13)),
+                head=(0.3, 4, (0.17, 0.16), (0.09, 0.08), (0.035, 0.03)),
+                legs=(0.07, 0.05, 0.06, 0.12, 0.05), paws=True,
+                tail=(0.95, 30, 0.04, 0.028), ears=("point", 0.12),
+                colors=("#8c8a86", "#d9908f", None)),
+    "horse": dict(xf=0.44, xr=-0.42, chest=(0.16, 0.21), belly=(0.18, 0.23), rump=(0.18, 0.2),
+                  rt=1.0, neck=(0.62, 60, (0.11, 0.18), (0.065, 0.09)),
+                  head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
+                  legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
+                  tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
+                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+    "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
+                rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
+                head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
+                legs=(0.07, 0.045, 0.055, 0.13, 0.045), paws=False,
+                tail=(0.72, -86, 0.04, 0.05), ears=("side", 0.12), horns=True,
+                spots=True, colors=("#f1ede6", "#2a221d", "#2a221d")),
+    "sheep": dict(xf=0.36, xr=-0.36, chest=(0.25, 0.3), belly=(0.27, 0.32),
+                  rump=(0.26, 0.29), rt=1.0, neck=(0.2, 35, (0.17, 0.2), (0.1, 0.12)),
+                  head=(0.36, 45, (0.09, 0.11), (0.06, 0.08), (0.05, 0.06)),
+                  legs=(0.045, 0.03, 0.035, 0.075, 0.03), paws=False,
+                  tail=(0.14, -50, 0.06, 0.04), ears=("side", 0.12), face=True, wool=True,
+                  colors=("#ece7dc", "#2b2623", None)),
+    "pig": dict(xf=0.45, xr=-0.45, chest=(0.3, 0.35), belly=(0.32, 0.39), rump=(0.3, 0.35),
+                rt=1.0, neck=(0.1, 10, (0.26, 0.3), (0.22, 0.26)),
+                head=(0.42, 12, (0.18, 0.2), (0.12, 0.12), (0.1, 0.1)),
+                legs=(0.065, 0.045, 0.05, 0.1, 0.045), paws=False,
+                tail=(0.22, 40, 0.025, 0.015), ears=("forward", 0.17), snout=True,
+                colors=("#ecaea6", "#c27a73", None)),
 }
+
+
+# Metaballs reach their surface at 0.574 of their radius alone (stiffness 2, threshold 0.6).
+_MB_REACH = 0.574
+
+
+def _ball_mesh(name, elements, resolution):
+    """A smooth closed mesh of metaball elements blended like clay: ("ball", center, r),
+    ("egg", center, (x, y, z) half sizes, pitch: degrees its x points down), ("rod", a, b,
+    r), r the surface's radius where they stand alone. Made real; returns the mesh."""
+    mb = bpy.data.metaballs.new(name + " balls")
+    mb.resolution = mb.render_resolution = resolution
+    mb.threshold = 0.6
+    for element in elements:
+        if element[0] == "egg":
+            _kind, at, size, pitch = element
+            big = max(size)
+            e = mb.elements.new(type='ELLIPSOID')
+            e.co = at
+            e.radius = big / _MB_REACH
+            e.size_x, e.size_y, e.size_z = (s / big for s in size)
+            # Its x turned down by pitch (negative: up), around y.
+            e.rotation = Quaternion((0.0, 1.0, 0.0), math.radians(pitch))
+        elif element[0] == "rod":
+            _kind, a, b, r = element
+            a, b = Vector(a), Vector(b)
+            e = mb.elements.new(type='CAPSULE')
+            e.co = (a + b) / 2
+            e.radius = r / _MB_REACH
+            # A capsule lies along its x; size_x is half its straight part, in meters.
+            e.size_x = (b - a).length / 2
+            e.rotation = Vector((1.0, 0.0, 0.0)).rotation_difference((b - a).normalized()) \
+                if (b - a).length > 1e-6 else Quaternion()
+        else:
+            _kind, at, r = element
+            e = mb.elements.new(type='BALL')
+            e.co = at
+            e.radius = r / _MB_REACH
+        e.stiffness = 2.0
+    holder = bpy.data.objects.new(name + " balls", mb)
+    bpy.context.collection.objects.link(holder)
+    try:
+        bpy.context.view_layer.update()
+        evaluated = holder.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = bpy.data.meshes.new_from_object(evaluated)
+    finally:
+        bpy.data.objects.remove(holder)
+        bpy.data.metaballs.remove(mb)
+    mesh.name = name
+    return mesh
+
+
+def _quadruped(kind):
+    """The body of a four-legged animal() with its withers 1 high, facing +x, as metaball
+    elements; its bones [(name, head, tail, parent)] and marks {"dark": [(point, reach)],
+    "mane": [...], "eyes": [(point, radius)]}."""
+    b = _ANIMAL_BUILD[kind]
+    parts = []
+    marks = {"dark": [], "mane": [], "eyes": []}
+    xf, xr = b["xf"], b["xr"]
+    (cw, cd), (bw, bd), (rw, rd) = b["chest"], b["belly"], b["rump"]
+    rt = b["rt"]
+    leg = 1.0 - 2 * cd
+    span = (xf - xr) / 3
+    # The body: chest, belly, loin, rump, eggs that overlap into one trunk.
+    rump = Vector((xr, 0.0, rt - rd))
+    chest = Vector((xf, 0.0, 1.0 - cd))
+    for at, (w, d) in ((rump, (rw, rd)),
+                       (Vector(((xr * 2 + xf) / 3, 0.0, (rt + 1.0) / 2 - (rd + bd) / 2)),
+                        ((rw + bw) / 2, (rd + bd) / 2)),
+                       (Vector(((xr + xf * 2) / 3, 0.0, 1.0 - bd)), (bw, bd)),
+                       (chest, (cw, cd))):
+        parts.append(("egg", at, (span * 0.95, w, d), 0.0))
+    # Neck up and forward from the top of the chest, the head down and forward from the poll.
+    length, lift, base, top = b["neck"]
+    a = math.radians(lift)
+    along = Vector((math.cos(a), 0.0, math.sin(a)))
+    neck_base = Vector((xf + cw * 0.3, 0.0, 1.0 - cd * 0.6))
+    poll = neck_base + along * length
+    parts.append(("egg", neck_base.lerp(poll, 0.3), (length * 0.42, base[0], base[1]),
+                  -lift))
+    parts.append(("egg", neck_base.lerp(poll, 0.75), (length * 0.32, top[0], top[1]), -lift))
+    hl, down, skull, muzzle, nose_r = b["head"]
+    d = math.radians(down)
+    ahead = Vector((math.cos(d), 0.0, -math.sin(d)))
+    up = Vector((math.sin(d), 0.0, math.cos(d)))
+    skull_at = poll + ahead * hl * 0.2
+    muzzle_at = poll + ahead * hl * 0.68
+    nose_at = poll + ahead * hl * 0.93
+    parts.append(("egg", skull_at, (hl * 0.28, skull[0], skull[1]), down))
+    parts.append(("rod", skull_at + ahead * hl * 0.1, muzzle_at, muzzle[1]))
+    parts.append(("egg", muzzle_at, (hl * 0.22, muzzle[0], muzzle[1]), down))
+    parts.append(("egg", nose_at, (hl * 0.1, nose_r[0], nose_r[1]), down))
+    tip = nose_at + ahead * hl * 0.07
+    marks["dark"].append((tip, nose_r[1] * (1.4 if b.get("snout") else 0.8)))
+    if b.get("face"):
+        marks["dark"].append((skull_at.lerp(nose_at, 0.45), hl * 0.62))
+    side = Vector((0.0, 1.0, 0.0))
+    for sy in (1, -1):
+        at = skull_at + ahead * hl * 0.12 + up * skull[1] * 0.3 + side * sy * skull[0] * 0.8
+        marks["eyes"].append((at, skull[1] * 0.17))
+    # Ears: flat eggs on the top of the skull.
+    kind_ear, size = b["ears"]
+    for sy in (1, -1):
+        root = skull_at - ahead * hl * 0.08 + up * skull[1] * 0.8 + side * sy * skull[0] * 0.5
+        thin = max(size * 0.14, 0.022)
+        if kind_ear == "point":
+            parts.append(("rod", root, root + up * size * 0.7 + side * sy * size * 0.25,
+                          size * 0.22))
+            parts.append(("rod", root + up * size * 0.5, root + up * size + side * sy * size *
+                          0.3, size * 0.1))
+        elif kind_ear == "flop":
+            hang = root + side * sy * (skull[0] * 0.5) - up * size * 0.75 + ahead * size * 0.1
+            parts.append(("egg", root.lerp(hang, 0.5) + side * sy * thin * 0.3,
+                          (size * 0.32, thin, size * 0.55), down))
+        elif kind_ear == "forward":
+            parts.append(("egg", root + up * size * 0.35 + ahead * size * 0.3 + side * sy *
+                          size * 0.2, (size * 0.4, size * 0.3, thin), down - 35))
+        else:
+            parts.append(("egg", root - up * skull[1] * 0.3 + side * sy * size * 0.55,
+                          (size * 0.32, size * 0.55, thin), 0.0))
+        if b.get("horns"):
+            base_h = root + ahead * hl * 0.06 + up * skull[1] * 0.1
+            mid_h = base_h + side * sy * 0.08 + up * 0.03
+            tip_h = mid_h + side * sy * 0.05 + up * 0.08 + ahead * 0.02
+            parts += [("rod", base_h, mid_h, 0.03), ("rod", mid_h, tip_h, 0.016)]
+            marks["dark"].append((tip_h, 0.08))
+    # A horse's mane: a ridge along the top of the neck.
+    if b["colors"][2] and kind == "horse":
+        normal = Vector((-math.sin(a), 0.0, math.cos(a)))
+        for t in (0.1, 0.27, 0.44, 0.61, 0.78, 0.92):
+            at = neck_base.lerp(poll, t) + normal * (base[1] + (top[1] - base[1]) * t) * 1.0
+            parts.append(("egg", at, (length * 0.12, 0.028, 0.07), -lift))
+            marks["mane"].append((at + normal * 0.02, 0.075))
+    # The tail, from the top of the rump, thinning.
+    tl, tail_up, t0, t1 = b["tail"]
+    ta = math.radians(tail_up)
+    tail_root = Vector((xr - rw * 0.8, 0.0, rt - rd * 0.3))
+    out = Vector((-math.cos(ta), 0.0, math.sin(ta)))
+    before = tail_root
+    tail_pts = []
+    for i in range(1, 6):
+        t = i / 5
+        bend = Vector((0.0, 0.0, 0.0))
+        if kind == "cat":
+            bend = Vector((0.0, 0.0, 0.35)) * t * t
+        elif kind == "pig":
+            bend = Vector((0.0, math.sin(t * 6) * 0.05, math.cos(t * 6) * 0.05 - 0.05))
+        at = tail_root + out * tl * t + bend
+        parts.append(("rod", before, at, t0 + (t1 - t0) * t))
+        tail_pts.append(at)
+        before = at
+    if b["colors"][2]:
+        marks["mane"] += [(p, t1 * 2.2) for p in tail_pts[1:]]
+    # Legs: a muscle where each meets the body, then upper and lower leg and the foot.
+    fu, fl, foot, hu, hl2 = b["legs"]
+    paw = b["paws"]
+    bones = [("spine", tuple(rump), tuple(chest), None),
+             ("neck", tuple(neck_base), tuple(poll), "spine"),
+             ("head", tuple(poll), tuple(tip), "neck"),
+             ("tail", tuple(tail_root), tuple(tail_pts[-1]), "spine")]
+    for sy, name in ((1, "L"), (-1, "R")):
+        y = sy * cw * 0.6
+        shoulder = Vector((xf - 0.02, y, 1.0 - cd * 0.8))
+        elbow = Vector((xf - 0.07, y, leg + cd * 0.1))
+        knee = Vector((xf - 0.035, y, leg * 0.4))
+        ankle = Vector((xf - 0.02, y, foot * 1.2))
+        toe = Vector((xf + (foot * 1.0 if paw else foot * 0.15), y, foot * 0.6))
+        parts += [("egg", shoulder.lerp(elbow, 0.45), (fu * 1.9, fu * 1.2, cd * 0.55), 15.0),
+                  ("rod", elbow, knee, fu), ("rod", knee, ankle, fl),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("front_thigh." + name, tuple(shoulder), tuple(knee), "spine"),
+                  ("front_shin." + name, tuple(knee), (toe.x, y, 0.0),
+                   "front_thigh." + name)]
+        y = sy * rw * 0.62
+        hip = Vector((xr + 0.03, y, rt - rd * 0.75))
+        stifle = Vector((xr + 0.1, y, leg + rd * 0.1))
+        hock = Vector((xr - 0.08, y, leg * 0.36))
+        ankle = Vector((xr - 0.05, y, foot * 1.2))
+        toe = Vector((xr + (foot * 0.8 if paw else -0.05 + foot * 0.15), y, foot * 0.6))
+        parts += [("egg", hip.lerp(stifle, 0.5), (hu * 1.4, hu, rd * 0.75), -20.0),
+                  ("rod", stifle, hock, hu * 0.55), ("rod", hock, ankle, hl2),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("back_thigh." + name, tuple(hip), tuple(hock), "spine"),
+                  ("back_shin." + name, tuple(hock), (toe.x, y, 0.0),
+                   "back_thigh." + name)]
+        if not paw:
+            for x in (xf + foot * 0.15, xr - 0.05 + foot * 0.15):
+                marks["dark"].append((Vector((x, y, 0.0)), foot * 1.9))
+    return parts, bones, marks
 
 
 def _skin_mesh(name, points, edges, radii, root=0, levels=2):
@@ -10736,9 +10947,9 @@ def _skin_mesh(name, points, edges, radii, root=0, levels=2):
     return mesh
 
 
-def _animal_skeleton(kind, l, w, h):
-    """The points, edges, radii of a kind of animal and its bones [(name, head, tail,
-    parent)], all in meters, its feet on z 0, facing +x, its middle over x 0."""
+def _fish_skeleton(l, w, h):
+    """The points, edges, radii of a fish and its bones [(name, head, tail, parent)], in
+    meters, facing +x, its middle over x 0."""
     pts, edges, radii = [], [], []
 
     def point(p, r, after=None):
@@ -10748,74 +10959,17 @@ def _animal_skeleton(kind, l, w, h):
             edges.append((after, len(pts) - 1))
         return len(pts) - 1
 
-    if kind == "fish":
-        body = h * 0.42
-        chain = []
-        for i, (t, r) in enumerate(((-0.5, 0.05), (-0.38, 0.22), (-0.15, 0.75), (0.1, 1.0),
-                                    (0.32, 0.85), (0.45, 0.45), (0.5, 0.12))):
-            chain.append(point((t * l * 0.9 - l * 0.05, 0.0, h / 2), (body * r * 0.5, body * r),
-                               chain[-1] if chain else None))
-        bones = [("spine.1", (-l * 0.5, 0, h / 2), (-l * 0.25, 0, h / 2), None),
-                 ("spine.2", (-l * 0.25, 0, h / 2), (0.0, 0, h / 2), "spine.1"),
-                 ("spine.3", (0.0, 0, h / 2), (l * 0.2, 0, h / 2), "spine.2"),
-                 ("head", (l * 0.2, 0, h / 2), (l * 0.45, 0, h / 2), "spine.3")]
-        return pts, edges, radii, bones, []
-    build = _ANIMAL_BUILD[kind]
-    leg = h * build["legs"]
-    body = h * build["body"]
-    top = leg + body
-    half = h * build["spine"] / 2
-    hip = point((-half, 0.0, top), body * 0.95)
-    mid = point((0.0, 0.0, top + body * 0.05), body * 1.05, hip)
-    chest = point((half, 0.0, top + body * 0.08), body, mid)
-    a = math.radians(build["lift"])
-    neck_len = h * build["neck"]
-    neck_top = Vector((half + math.cos(a) * neck_len, 0.0,
-                       top + body * 0.08 + math.sin(a) * neck_len))
-    neck = point(neck_top, body * build.get("neck_r", 0.6), chest)
-    head_r = h * build["head"]
-    head_at = neck_top + Vector((head_r * 0.6, 0.0, head_r * 0.4))
-    head = point(head_at, head_r, neck)
-    snout_tip = head_at + Vector((h * build["snout"] + head_r * 0.6, 0.0, -head_r * 0.45))
-    snout = point(snout_tip, head_r * build.get("snout_r", 0.55), head)
-    tips = []
-    tail_len, tail_lift = build["tail"]
-    t = math.radians(tail_lift)
-    tail_mid = Vector((-half - body * 0.6, 0.0, top + body * 0.2))
-    tail_a = point(tail_mid, body * 0.25, hip)
-    tail_end = tail_mid + Vector((-math.cos(t) * h * tail_len, 0.0, math.sin(t) * h * tail_len))
-    point(tail_end, max(body * 0.08, 0.006), tail_a)
-    for side, sy in (("L", 1), ("R", -1)):
-        if build["ears"] == "none":
-            continue
-        base = head_at + Vector((-head_r * 0.2, sy * head_r * 0.55, head_r * 0.6))
-        if build["ears"] == "up":
-            tip = base + Vector((-head_r * 0.15, sy * head_r * 0.25, head_r * 0.9))
-        elif build["ears"] == "flop":
-            tip = base + Vector((0.0, sy * head_r * 0.55, -head_r * 0.7))
-        else:
-            tip = base + Vector((head_r * 0.2, sy * head_r * 1.1, head_r * 0.5))
-        ear = point(base, head_r * 0.3, head)
-        tips.append(point(tip, head_r * 0.12, ear))
-    leg_r = max(h * build.get("leg_r", 0.05), 0.006)
-    bones = [("spine", tuple(pts[hip]), tuple(pts[chest]), None),
-             ("neck", tuple(pts[chest]), tuple(neck_top), "spine"),
-             ("head", tuple(neck_top), tuple(snout_tip), "neck"),
-             ("tail", tuple(pts[hip]), tuple(tail_end), "spine")]
-    for end, x, parent in (("front", half * 0.95, "spine"), ("back", -half * 0.95, "spine")):
-        for side, sy in (("L", 1), ("R", -1)):
-            y = sy * max(w / 2 - leg_r * 1.2, leg_r)
-            shoulder = point((x, y, top - body * 0.3), leg_r * 1.6,
-                             chest if end == "front" else hip)
-            knee_x = x + (leg_r * 0.3 if end == "front" else -leg_r * 0.6)
-            knee = point((knee_x, y, leg * 0.5), leg_r * 0.85, shoulder)
-            foot = point((x, y, 0.02 * h), leg_r * 0.75, knee)
-            point((x + leg_r * 0.4, y, 0.0), leg_r * 0.8, foot)
-            bones += [("{:s}_thigh.{:s}".format(end, side), (x, y, top - body * 0.3),
-                       (knee_x, y, leg * 0.5), parent),
-                      ("{:s}_shin.{:s}".format(end, side), (knee_x, y, leg * 0.5),
-                       (x, y, 0.0), "{:s}_thigh.{:s}".format(end, side))]
-    return pts, edges, radii, bones, tips if build["ears"] == "horn" else []
+    body = h * 0.42
+    chain = []
+    for i, (t, r) in enumerate(((-0.5, 0.05), (-0.38, 0.22), (-0.15, 0.75), (0.1, 1.0),
+                                (0.32, 0.85), (0.45, 0.45), (0.5, 0.12))):
+        chain.append(point((t * l * 0.9 - l * 0.05, 0.0, h / 2), (body * r * 0.5, body * r),
+                           chain[-1] if chain else None))
+    bones = [("spine.1", (-l * 0.5, 0, h / 2), (-l * 0.25, 0, h / 2), None),
+             ("spine.2", (-l * 0.25, 0, h / 2), (0.0, 0, h / 2), "spine.1"),
+             ("spine.3", (0.0, 0, h / 2), (l * 0.2, 0, h / 2), "spine.2"),
+             ("head", (l * 0.2, 0, h / 2), (l * 0.45, 0, h / 2), "spine.3")]
+    return pts, edges, radii, bones
 
 
 def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
@@ -10839,24 +10993,31 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     name = name or kind.capitalize()
     if not isinstance(name, str):
         raise TypeError("animal: name is a text, not {!r}".format(name))
-    pts, edges, radii, bones, horn_tips = _animal_skeleton(kind, l, w, h)
-    mesh = _skin_mesh(name + " body", pts, edges, radii, levels=2)
+    if kind == "fish":
+        pts, edges, radii, bones = _fish_skeleton(l, w, h)
+        marks = {"dark": [], "mane": [], "eyes": []}
+        mesh = _skin_mesh(name + " body", pts, edges, radii, levels=2)
+    else:
+        parts, bones, marks = _quadruped(kind)
+        mesh = _ball_mesh(name + " body", parts, 0.022)
     bm = bmesh.new()
     bm.from_mesh(mesh)
-    # Its own sizes: the skin grows past the points by their radii.
+    # Its own sizes: the skin grows past the points by their radii. One scale for all axes,
+    # by its height (a fish: by its length).
     low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
     high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])
-    # One scale for all axes, by its height (a fish: by its length).
-    stretch = Vector((1.0, 1.0, 1.0)) * (l / (high.x - low.x) if kind == "fish" else
-                                         h / (high.z - low.z))
+    scale = l / (high.x - low.x) if kind == "fish" else h / (high.z - low.z)
     middle = (low + high) / 2
-    move = Matrix.Diagonal(stretch.to_4d()) @ Matrix.Translation((-middle.x, -middle.y, -low.z))
+    move = Matrix.Diagonal(Vector((scale, scale, scale, 1.0))) @ \
+        Matrix.Translation((-middle.x, -middle.y, -low.z))
     for vert in bm.verts:
         vert.co = move @ vert.co
     bones = [(b, tuple(move @ Vector(head)), tuple(move @ Vector(tail)), parent)
              for b, head, tail, parent in bones]
-    fur, dark = _ANIMAL_BUILD[kind]["colors"] if kind != "fish" else ("#c98a3a", "#f2e6cf")
+    marks = {part: [(move @ Vector(at), reach * scale) for at, reach in spots]
+             for part, spots in marks.items()}
     if kind == "fish":
+        fur, dark, mane = "#c98a3a", "#f2e6cf", None
         # The belly light, fins: thin closed fans at the tail and on the back.
         for face in bm.faces:
             face.material_index = 1 if face.calc_center_median().z < h * 0.38 else 0
@@ -10870,29 +11031,20 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
                 math.radians(90), 3, "X")
             for vert in _faces_from(bm, start, 0):
                 vert.co = base + turn @ (vert.co - base)
+        head_head, head_tail = Vector(bones[-1][1]), Vector(bones[-1][2])
+        marks["eyes"] = [(head_head + (head_tail - head_head) * 0.55 +
+                          Vector((0, sy * w * 0.38, h * 0.08)), h * 0.05) for sy in (1, -1)]
     else:
-        # Hooves, paws and the nose dark.
-        snout = Vector(bones[2][2])
-        neck_x = Vector(bones[2][1]).x
-        horns = [move @ pts[i] for i in horn_tips]
+        fur, dark, mane = _ANIMAL_BUILD[kind]["colors"]
+        # Hooves, nose, horns dark; a horse's mane and tail their own color.
         for face in bm.faces:
             c = face.calc_center_median()
-            if c.z < h * 0.06 or (c - snout).length < h * 0.05 or (
-                    _ANIMAL_BUILD[kind].get("face") and c.x > neck_x) or any(
-                        (c - tip).length < h * 0.06 for tip in horns):
+            if any((c - at).length < reach for at, reach in marks["dark"]):
                 face.material_index = 1
-    # Eyes: two black beads on the head, forward and up.
-    head_tail, head_head = Vector(bones[-1 if kind == "fish" else 2][2]), \
-        Vector(bones[-1 if kind == "fish" else 2][1])
-    along = (head_tail - head_head)
-    for sy in (1, -1):
-        if kind == "fish":
-            at = head_head + along * 0.55 + Vector((0, sy * w * 0.38, h * 0.08))
-            r = h * 0.05
-        else:
-            radius = h * _ANIMAL_BUILD[kind]["head"] * stretch.z
-            at = head_head + along * 0.35 + Vector((0.0, sy * radius * 0.62, radius * 0.75))
-            r = radius * 0.16
+            elif any((c - at).length < reach for at, reach in marks["mane"]):
+                face.material_index = 3
+    # Eyes: dark beads.
+    for at, r in marks["eyes"]:
         made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
         for vert in made["verts"]:
             vert.co += at
@@ -10916,7 +11068,8 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     for face in mesh.polygons:
         face.use_smooth = True
     looks = [_animal_coat(kind, name, color if color is not None else fur),
-             pbr(name + " dark", dark, 0.6), pbr("Eye", "#1a1a1a", 0.05)]
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             fabric(name + " mane", mane or dark, 0.9)]
     for look in looks:
         mesh.materials.append(look)
     body = _shape_object(name + " body", mesh, None)
@@ -10950,7 +11103,7 @@ def _animal_coat(kind, name, color):
         tree.links.new(coords.outputs["Object"], spots.inputs["Vector"])
         tree.links.new(spots.outputs["Fac"], ramp.inputs["Fac"])
         tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    if kind == "sheep":
+    if build.get("wool"):
         noise(mat, scale=40, detail=4, into="bump")
     return mat
 

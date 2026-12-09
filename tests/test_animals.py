@@ -43,7 +43,7 @@ def test_sizes():
     check("each as long and tall as its size (5 %), as wide (25 %)", wrong == {}, str(wrong))
     check("each stands on loc, an armature with its body as child, every vertex weighted",
           ok and all(close([row[2]], [0.2], 0.002) and row[3] == "ARMATURE" and row[4] and
-                     row[6] == 0 and row[7] == 3 for row in found.values()), str(found)[:500])
+                     row[6] == 0 and row[7] == 4 for row in found.values()), str(found)[:500])
     check("four-legged ones share bone names; the fish has a spine of 3 and a head",
           ok and all(found[k][5] == LEGS for k in found if k != "fish") and
           found["fish"][5] == ["head", "spine.1", "spine.2", "spine.3"],
