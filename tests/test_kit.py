@@ -131,13 +131,18 @@ def test_look():
     before = value(SETTINGS)
     cli("look", "warm.jpg", "--width", "240")
     # A look of the unchanged frame comes from look's cache: rendered anew here.
-    run('_aif["_LOOK_CACHE"].clear()')
-    start_time = time.monotonic()
-    code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")
-    slow = time.monotonic() - start_time
-    start_time = time.monotonic()
-    code_fast, text_fast = cli("look", "fast.jpg", "--width", "240", "--fast")
-    fast = time.monotonic() - start_time
+    # The best of three of each, taken in turns: a CI runner that shares its cores slowed one
+    # look by half a second now and then (bpy 4.5 Linux: 3.61 s against 3.10 s).
+    slow = fast = float("inf")
+    for _ in range(3):
+        run('_aif["_LOOK_CACHE"].clear()')
+        start_time = time.monotonic()
+        code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")
+        slow = min(slow, time.monotonic() - start_time)
+        run('_aif["_LOOK_CACHE"].clear()')
+        start_time = time.monotonic()
+        code_fast, text_fast = cli("look", "fast.jpg", "--width", "240", "--fast")
+        fast = min(fast, time.monotonic() - start_time)
     # Without drawing Cycles renders both (NO_GPU): --fast is then no faster.
     check_drawn("look --fast is faster than look",
           code_slow == code_fast == 0 and fast < slow,
@@ -148,6 +153,18 @@ def test_look():
     after = value(SETTINGS)
     check("look --fast puts every setting back", after == before,
           "; ".join("%r -> %r" % (a, b) for a, b in zip(before, after) if a != b))
+    code, text = cli("look", "gray.jpg", "--width", "240", "--gray")
+    gray = value("import numpy as np\npixels = aif_pixels({!r})[:, :, :3]\n"
+                 "result = float(np.abs(pixels - pixels.mean(axis=2, keepdims=True)).max())"
+                 .format(os.path.abspath("gray.jpg"))) if code == 0 else 1.0
+    lines = text.strip().split("\n")
+    shares = [int(n) for n in re.findall(r"(\d+)%", lines[-1])] if code == 0 else []
+    check("look --gray: a gray picture and one line of dark, middle and light that add up",
+          code == 0 and lines[0] == "gray.jpg 240x135" and gray < 0.06 and len(shares) == 3 and
+          99 <= sum(shares) <= 101, "{!r}, color left {:.3f}".format(text.strip(), gray))
+    code, text = cli("look", "gray.jpg", "--gray", "--views")
+    check("look --gray --views: one line, exit 2", code == 2 and text.count("\n") == 1,
+          text.strip())
     code, text = cli("look", "fast5.jpg", "--width", "160", "--fast", "--frame", "5")
     check("also with another frame", code == 0 and text == "fast5.jpg 160x90\n" and
           value(SETTINGS) == before, text.strip())

@@ -38,15 +38,17 @@ assign is yours (back: key = _aif["key"]).
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE if GPU, else CYCLES
 ## session: the Blender, your code, files
   help [TOPIC|NAME ...]   the core; a topic; the entry of a helper or command
-  run [FILE|-c CODE] [--timeout S] [--full] [--atomic] [--quiet]   your Python code in
+  run [FILE|-c CODE] [--timeout S] [--full] [--atomic] [--quiet] [--dry]   your Python code in
       Blender, from FILE, CODE or stdin (FILE - or none); stopped after S seconds (100, 0:
       never); --full: long output is not shortened; --atomic: if it fails or is stopped, the
       scene goes back to how it was before; stderr says what it changed: + added, - removed,
-      ~ moved, Box.001 copies (did it run twice?); --quiet: not that
+      ~ moved, Box.001 copies (did it run twice?); --quiet: not that; --dry: what it would
+      change, then the scene goes back
   stats [--reset] [--by-command]   what this session cost you so far; --reset: then count from
       zero; --by-command: which commands cost what
   do "CMD; CMD ..."   several commands in one call: one process and connection, and you write
-      python3 client.py once; stops at the first that fails
+      python3 client.py once; stops at the first that fails; A || B: B only if A failed;
+      try CMD: go on if CMD fails
   save FILE   save the scene as a .blend file
   api NAME [--grep TEXT] [--full] | api op ID | api find TEXT   the bpy API of this Blender,
       not as remembered: TYPE[.PROP] (Scene.eevee), a node type's inputs, an op's parameters;
@@ -182,6 +184,8 @@ Run again: replaced.
       rest their children; interior(): the sizes
 A clock or frame has its back at loc: loc on the face of a wall, rot_z to face the room. Run
 again: replaced. A picture in the frames: texture("Picture", "a.png", projection="BOX").
+Where things face: inspect says "front toward"; check warns of a chair turned from its table,
+a front against a wall, a thing tipped over. Own model: ob["front"] = "-Y" (its front axis).
 ## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
   building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
       bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
@@ -279,7 +283,11 @@ mat takes a material, the name of one, or a color: "#c0392b" gets a pbr() of it.
       roughness, metalness, normal, height disp, opacity); returns {kind: path}
 Patterns sit on the object (they move with it, no UV map needed); scale: per unit of the mesh.
 A texture again into the same input replaces the one before.
-## surfaces: wood, marble, rust, decals, baked textures, palettes
+## surfaces: materials by name, wood, marble, rust, decals, baked textures, palettes
+  surface(kind=None, name=None, color=None, scale=1.0)   a material that reads as: concrete
+      brick tiles asphalt leather ceramic rubber paper brushed_steel rusty_iron painted_metal
+      terracotta marble wood grass sand snow water ice velvet carpet gold; color: another
+      base; scale: patterns finer (2), coarser (0.5); surface(): kinds
   wood(mat, scale=3, colors=("#c8996b", "#8a5a35"), distortion=4, into="color")   growth
       rings along the X of the mesh, scale per unit
   marble(mat, scale=1, colors=("#f2efe9", "#4e4943"), veins=0.5, into="color")   stone with
@@ -338,20 +346,21 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   frame(objects=None, cam=None, margin=0.1, frames=None)   move the camera along its view
       until the objects (names too) just fit; None: all but big planes; frames="all": fit
       them at every frame, for what moves
-  aim(ob, target)   turn a camera, light or object to look at a point or object
+  aim(ob, target)   turn a camera, light or object toward a point or object
   focus(cam=None, target=None, fstop=2.8, blur=0.01)   depth of field, sharp at target
       (object or meters, None: the subjects); smaller fstop, more blur; None: off; "auto":
       what stands behind blurs by blur, a share of the picture's width
   lens_for(target=None, fill=0.6, cam=None)   set the focal length at which target (None:
       the subjects) fills that share of the picture, the camera not moved; returns it
   turntable(objects=None, turns=1, cam=None, height=0.3, lens=50)   the camera circles the
-      objects over the frame range, even speed, a clean loop
-  follow(ob, path, frames=None, turn=True)   ob moves along the curve path from start to end
-      over frames (start, end); turn: faces where it goes
+      objects over the frame range, a clean loop at even speed
+  follow(ob, path, frames=None, turn=True)   ob moves along the curve path over frames
+      (start, end); turn: it faces ahead
   cut(frame, cam)   cam is the scene camera from frame on
-  critique [FILE] [--frame N] [--width W]   the composition by rules of thumb: size, placement,
-      headroom, tilt, exposure, separation, room ahead, balance; "-" lines to fix, with the
-      fix; no FILE: a render W wide (320)
+  match_camera(reference, objects=None, reach=20)   turn the camera to a photo's outline
+  critique [FILE] [--frame N] [--width W]   composition by rules of thumb (size, placement,
+      headroom, tilt, exposure, separation, balance), faults (magenta textures, one flat
+      color, grain); "-" lines with the fix; no FILE: a render W wide (320)
 ## shots: camera moves, composition, exposure over time
   dolly(distance=2.0, frames=None, cam=None, ease=True)   the camera moves that far toward
       what it looks at (negative: away) over frames (start, end), the scene's by default
@@ -418,7 +427,7 @@ Again: replaced. Most key only what they move: the rest stays yours to key.
       empty "IK <bone>" at its tail: move or key it; pole: where the knee or elbow points
 Vertices that bone heat misses go to their nearest bone. check: W volume-loss where skin
 thins at a bent joint.
-## characters: people, faces, motion capture
+## characters: people, faces, motion capture, animals
   figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0,0,0), face=True)
       a simple person facing -Y, rigged (hips spine chest neck head, thigh shin foot,
       upper_arm forearm hand .L .R), arms down; returns (mesh, armature)
@@ -430,6 +439,13 @@ thins at a bent joint.
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+  animal(kind=None, color=None, name=None, loc=(0,0,0), rot_z=0, size=None)   dog cat horse
+      cow sheep pig fish, usual sizes, facing +x, on loc; size: its length; rigged (spine
+      neck head tail, front_ back_ thigh shin .L .R; fish spine.1-3 head); returns the
+      armature, the body "NAME body" its child; animal(): the sizes
+  gait(ob, distance=None, to=None, frames=None, step=None)   an animal() walks distance m
+      along its +x (or to a point, facing it) over frames: legs in a trot, tail swaying;
+      a fish swims; step: meters a stride
 ## people: figures that walk somewhere, stand, gesture; crowds
   walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
       where it stands through points [(x, y), ...], turning at corners, feet not sliding,
@@ -486,7 +502,7 @@ Rain, snow, clouds: help outdoors.
       even with hair, particles); --every N: every Nth; --missing: those without a file;
       --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
       A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
-  jobs [--cancel ID]   background renders: frames done, time left
+  jobs [--cancel ID]   background renders: frames done, time left; --cancel all
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   film(transparent=None, motion_blur=None, time_limit=None, denoise=None)   picture settings,
       None leaves one as it is; time_limit: seconds a frame may take, Cycles (EEVEE 5.3+)
@@ -537,22 +553,23 @@ Rain, snow, clouds: help outdoors.
   grade SRC OUT --lut FILE.cube [--strength 1]   rendered frames (a folder) or a picture
       through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
-  scene   short summary of the scene
-  inspect NAME [--why]   facts about objects (* and ? work); --why: why it is or is not seen
-  visible [--frame N]   how much of the picture each object covers, in %, and what is hidden
-      behind others: numbers instead of a picture
-  imgstats FILE   brightness, contrast, % white, % black, saturation of a picture
+  scene [--diff NAME]   the scene in short; --diff: what changed since checkpoint NAME
+  inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
+  visible [--frame N]   how much of the picture each object covers (%), what is hidden
+      behind others
+  imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
   measure A B   two objects: gap or overlap per axis, which is above, middles apart
-  look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading MODE]   one
-      frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
+  look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading M] [--gray]
+      one frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
       of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
-      side | top, the camera a red cone; --shading: random xray matcap flat texture cavity
+      side | top, the camera a red cone; --shading: random xray matcap flat texture cavity;
+      --gray: values only, and how much is dark, middle, light
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
-      picture, fast like look --fast, nothing rendered
+      picture, as look --fast, nothing rendered
   check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, rendered frames
       and their video; prints only problems, E must be fixed, W is a hint; --frames: how many
       there are; --loop: the film plays round, the last frame leads into the first
@@ -632,7 +649,8 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
 A script: recipe brief --to brief.yaml (the scene, shots:, accept:), then build --plan, build,
 storyboard, check (an unmet criterion is E accept), render --draft, sheet --shots, render.
 ## recovery: go back, stopped steps, crashes
-  checkpoint [NAME]   keep the scene as it is now; no NAME: list them
+  checkpoint [NAME] [--prune]   keep the scene as it is now; no NAME: list them; --prune:
+      delete those of Blenders that are gone (old:NAME), say how much that frees
   restore NAME   back to a checkpoint, your variables follow; old:NAME: of a crashed Blender
   reset   forget your variables, keep bpy and the helpers
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
@@ -2138,7 +2156,19 @@ def _named(item, what="object"):
 
 
 def _object_of(item, what="object"):
-    """The object of a name, or the object itself."""
+    """The object of a name, or the object itself. An armature asked for: of the pair
+    (mesh, armature) that figure() returns its armature, of a mesh bound to one that one."""
+    if what == "armature":
+        if isinstance(item, (tuple, list)):
+            rigs = [ob for ob in item if isinstance(ob, bpy.types.Object) and
+                    ob.type == 'ARMATURE']
+            if len(rigs) == 1:
+                return rigs[0]
+        elif isinstance(item, (bpy.types.Object, str)):
+            ob = _object_of(item)
+            bound = [mod.object for mod in getattr(ob, "modifiers", ())
+                     if ob.type != 'ARMATURE' and mod.type == 'ARMATURE' and mod.object]
+            return bound[0] if len(bound) == 1 else ob
     if isinstance(item, bpy.types.Object):
         return item
     if isinstance(item, str):
@@ -2149,6 +2179,9 @@ def _object_of(item, what="object"):
             raise ValueError("no {:s} {:s}{:s}".format(
                 what, item, ", close: " + ", ".join(close) if close else ""))
         return found
+    if isinstance(item, (tuple, list)):
+        raise TypeError("{:s} is a list of {:d}, not one {:s}: give one of them".format(
+            type(item).__name__, len(item), what))
     raise TypeError("{!r} is no object or name of one".format(item))
 
 
@@ -2917,6 +2950,13 @@ def origin(ob, where="BOTTOM"):
 # groups Blender ships, Array and Mirror in one call. Each saves the agent a page of bmesh or
 # modifier code that it would otherwise get wrong first (normals inside, open caps, 5.x names).
 
+def _ground_mat(mat):
+    """mat, or for None a plain grass: ground with no material renders a flat gray."""
+    if mat is not None:
+        return mat
+    return bpy.data.materials.get("Grass") or pbr("Grass", "#5d7a3e", roughness=0.9)
+
+
 def _shape_object(name, data, mat, loc=(0, 0, 0), rot=(0, 0, 0)):
     """A new object of the data in the active collection, with the material. An object of that
     name is replaced, so a step that runs again makes no Name.001."""
@@ -3668,7 +3708,7 @@ def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, n
             loc=(0, 0, 0)):
     """Rolling ground: a grid size by size meters of detail by detail squares, centered on loc,
     raised by fractal noise from 0 to height. seed: another landscape; roughness 0 to 1: smooth
-    hills to rugged ones. UVs, smooth shading. Returns it."""
+    hills to rugged ones. UVs, smooth shading. mat None: a plain grass. Returns it."""
     if not isinstance(detail, int) or not 1 <= detail <= 512:
         raise ValueError("terrain: detail is 1 to 512 squares a side, not {!r}".format(detail))
     if not 0 <= roughness <= 1:
@@ -3697,13 +3737,13 @@ def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, n
         (index % count) / detail, (index // count) / detail)])
     data.update()
     data.shade_smooth()
-    return _shape_object(name, data, mat, loc)
+    return _shape_object(name, data, _ground_mat(mat), loc)
 
 
 def rock(size=1.0, seed=0, detail=3, roughness=0.4, mat=None, name="Rock", loc=(0, 0, 0)):
     """A stone: a sphere of `detail` (1 to 5) subdivisions dented by noise (roughness 0 to 1),
     squashed, with a flat base; size meters at its longest side, its lowest point at loc so it
-    lies on the ground there. seed: another stone. Returns it."""
+    lies on the ground there. seed: another stone. mat None: a gray stone. Returns it."""
     import bmesh
     if not isinstance(detail, int) or not 1 <= detail <= 5:
         raise ValueError("rock: detail is 1 to 5, not {!r}".format(detail))
@@ -3744,6 +3784,8 @@ def rock(size=1.0, seed=0, detail=3, roughness=0.4, mat=None, name="Rock", loc=(
     bm.to_mesh(data)
     bm.free()
     _smooth(data, 40)
+    if mat is None:
+        mat = bpy.data.materials.get("Stone") or pbr("Stone", "#7a756c", roughness=0.85)
     return _shape_object(name, data, mat, loc)
 
 
@@ -3880,6 +3922,13 @@ def plant(height=4.0, kind="leafy", seed=0, bark=None, leaves=None, name="Tree",
     return _shape_object(name, data, None, loc)
 
 
+# Kinds of furniture() and prop() that look the same from every side: no "front" property, so
+# check and inspect say nothing about where they face.
+_ROUND_ALL_AROUND = {"table", "stool", "lamp", "mug", "cup", "glass", "wine_glass", "bottle",
+                     "plate", "bowl", "vase", "plant", "candle", "rug", "crate", "barrel", "box",
+                     "pillow"}
+
+
 # The kinds of furniture(): width (x), depth (y), height (z) in meters, as they are sold.
 FURNITURE = {
     "table": (1.6, 0.9, 0.75), "desk": (1.4, 0.7, 0.75), "chair": (0.45, 0.5, 0.9),
@@ -3957,9 +4006,9 @@ def _furniture_parts(bm, kind, w, d, h):
         boards = 5
         for i in range(boards):
             z = 0.06 + (h - 0.08) * i / (boards - 1)
-            _block(bm, (-w / 2 + 0.02, -d / 2, z), (w / 2 - 0.02, d / 2 - 0.006, z + 0.02))
+            _block(bm, (-w / 2 + 0.02, -d / 2, z), (w / 2 - 0.02, d / 2 - 0.012, z + 0.02))
         _block(bm, (-w / 2 + 0.02, -d / 2 + 0.01, 0), (w / 2 - 0.02, -d / 2 + 0.03, 0.06))
-        _block(bm, (-w / 2 + 0.02, d / 2 - 0.006, 0.06), (w / 2 - 0.02, d / 2, h))
+        _block(bm, (-w / 2 + 0.02, d / 2 - 0.012, 0.06), (w / 2 - 0.02, d / 2, h))
     elif kind == "bed":
         _legs(bm, w, d, 0.15, 0.06, 0.02)
         _block(bm, (-w / 2, -d / 2, 0.15), (w / 2, d / 2 - 0.06, 0.32))
@@ -4029,6 +4078,9 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     data.materials.append(soft)
     ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
     bevel(ob, width=0.004, segments=2)
+    ob["aif_furniture"] = kind
+    if kind not in _ROUND_ALL_AROUND:
+        ob["front"] = "-Y"
     return ob
 
 
@@ -4248,6 +4300,7 @@ def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=Non
         wheel.location = (x, y, radius)
         wheel["aif_wheel"] = radius
     ob["aif_vehicle"] = kind
+    ob["front"] = "+X"
     return ob
 
 
@@ -4393,8 +4446,8 @@ def from_heightmap(image, size=20.0, height=2.0, detail=128, mat=None, name="Hei
                    loc=(0, 0, 0)):
     """Ground from a picture: white high, black low. A grid size meters along the longer side
     of the picture (the other side as the picture is), detail squares along it, z 0 to height
-    by the brightness there; UVs over the picture. image: a file or a loaded image. Returns
-    it."""
+    by the brightness there; UVs over the picture. image: a file or a loaded image. mat None:
+    a plain grass. Returns it."""
     import numpy as np
     if not isinstance(detail, int) or not 1 <= detail <= 1024:
         raise ValueError("from_heightmap: detail is 1 to 1024 squares, not {!r}".format(detail))
@@ -4445,7 +4498,7 @@ def from_heightmap(image, size=20.0, height=2.0, detail=128, mat=None, name="Hei
         us[index % count], vs[index // count])])
     data.update()
     data.shade_smooth()
-    return _shape_object(name, data, mat, loc)
+    return _shape_object(name, data, _ground_mat(mat), loc)
 
 
 # The node groups Blender ships with its data files (datafiles/assets), by file: {path: names}.
@@ -7953,7 +8006,7 @@ def _figure_face(body, arm, name, size, head):
     open. Returns the objects."""
     import bmesh
     parts = []
-    eye_mat = pbr(name + " Eyes", "#151515", roughness=0.15)
+    eye_mat = pbr(name + " Eyes", "#1e1e1e", roughness=0.15)
     brow_mat = pbr(name + " Brows", "#3a2a20", roughness=0.7)
     mouth_mat = pbr(name + " Mouth", "#6e2a2a", roughness=0.5)
     scene = bpy.context.scene
@@ -9497,6 +9550,7 @@ def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1
     for mat in (_env_mat(glass, "glass"), _env_mat(roof_mat, "roof"), _env_mat(None, "door")):
         data.materials.append(mat)
     ob["aif_floors"] = floors
+    ob["front"] = "-Y"
     return ob
 
 
@@ -9959,6 +10013,7 @@ def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=9
     rocks = int(round(rock_rate * hectares * 4)) if rocks is None else int(rocks)
     rng = random.Random(seed)
     _env_children_remove(name)
+    grass = bpy.data.materials.get("Grass")
     ground = terrain(size, height, seed=seed, detail=detail, roughness=rough, name=name,
                      loc=(0, 0, 0))
     level = None
@@ -9987,6 +10042,8 @@ def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=9
                       slope=30 if kind == "alpine" else 35)
     mesh.materials.clear()
     mesh.materials.append(mat)
+    if grass is None and "Grass" in bpy.data.materials and not bpy.data.materials["Grass"].users:
+        bpy.data.materials.remove(bpy.data.materials["Grass"])  # terrain()'s, not used here
     made = []
     if level is not None:
         sea_ob = water(name + " Water", size=size * 3, waves=0.15, choppy=0.5,
@@ -10091,7 +10148,8 @@ _PROP_LOOKS = {
     "soil": ("Soil", lambda: pbr("Soil", "#3a2a1d", 1.0)),
     "leaves": ("Leaves", lambda: pbr("Leaves", "#3f6f2a", 0.6)),
     "wax": ("Wax", lambda: pbr("Wax", "#f3ead2", 0.4)),
-    "flame": ("Flame", lambda: flat("Flame", "#ffb347", 1.0)),
+    # Glowing, not a flat color, which check asks to keep from AgX.
+    "flame": ("Flame", lambda: pbr("Flame", "#ffb347", 0.5, emission="#ffb347", strength=1.0)),
     "dial": ("Dial", lambda: pbr("Dial", "#f7f5ef", 0.5)),
     "wood": ("Wood", lambda: pbr("Wood", "#8a5a35", roughness=0.55)),
     "picture": ("Picture", lambda: pbr("Picture", "#6f8fb0", 0.6)),
@@ -10480,6 +10538,8 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
     elif kind not in ("rug", "crate", "box", "book", "books"):
         _smooth(data, 35)
     ob["aif_prop"] = kind
+    if kind not in _ROUND_ALL_AROUND:
+        ob["front"] = "-Y"
     return ob
 
 # The rooms of interior(): width (x), depth (y) inside in meters, as they are often built.
@@ -10555,8 +10615,9 @@ def _interior_plan(kind, w, d, rng):
         add_("prop", "plate", -0.08, 0.0, 0, on="counter 3")
         add_("prop", "plant", 0.0, 0.0, 0, on="counter {:d}".format(count), height=0.4)
         add_("furniture", "table", 0.0, -0.4, 0, label="table", width=1.2, depth=0.8)
-        for x, y, rot in ((-0.3, -0.75, 0), (0.3, -0.75, 0), (-0.3, 0.75, 180),
-                          (0.3, 0.75, 180)):
+        # A chair's front is -y: one south of the table turns 180 degrees to face it.
+        for x, y, rot in ((-0.3, -0.75, 180), (0.3, -0.75, 180), (-0.3, 0.75, 0),
+                          (0.3, 0.75, 0)):
             add_("furniture", "chair", x, -0.4 + y, rot)
         add_("prop", "mug", 0.2, 0.1, 0, on="table")
         add_("prop", "bowl", -0.15, 0.0, 0, on="table")
@@ -10566,7 +10627,7 @@ def _interior_plan(kind, w, d, rng):
         add_("furniture", "table", 0.0, 0.0, 0, label="table", width=1.8, depth=0.9)
         for x in (-0.55, 0.0, 0.55):
             for side in (-1, 1):
-                add_("furniture", "chair", x, side * 0.68, 0 if side < 0 else 180)
+                add_("furniture", "chair", x, side * 0.68, 180 if side < 0 else 0)
                 add_("prop", "plate", x, side * 0.25, 0, on="table")
                 add_("prop", "wine_glass", x + 0.17, side * 0.33, 0, on="table")
         add_("prop", "bottle", 0.25, 0.0, 0, on="table")
@@ -10659,6 +10720,614 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
     walls.location = loc
     walls["aif_interior"] = kind
     return walls
+
+# -----------------------------------------------------------------------------
+# Animals: a dog, a cat, a horse, a cow, a sheep, a pig and a fish, each one rigged mesh of a
+# skeleton of points and radii (a Skin modifier, smoothed, made real), its bones named alike for
+# all four-legged ones; gait() walks one along its way, the legs in a trot, the fish swims. By
+# hand that is a sculpt, an armature and a walk of keys per leg.
+
+# The kinds of animal(): length (x, nose to tail), width (y), height (z) in meters, as grown.
+ANIMALS = {
+    "dog": (1.13, 0.27, 0.75), "cat": (0.5, 0.1, 0.4), "horse": (2.65, 0.62, 2.0),
+    "cow": (2.88, 0.9, 1.6), "sheep": (1.4, 0.51, 0.95), "pig": (1.37, 0.48, 0.8),
+    "fish": (0.44, 0.055, 0.155)}
+
+# The build of each four-legged kind, in parts of its height at the withers (the top of the
+# shoulders): xf, xr where the shoulders and hips are along x; chest, belly, rump: half
+# width and half depth of the body there (rt: the rump's top); neck: length, angle up
+# (degrees), half sizes at its base and top; head: length, angle down, half sizes of the
+# skull, muzzle and nose; legs: radii of the upper and lower front leg and the foot, of
+# the thigh and lower hind leg; tail: length, angle up (negative: hanging), base and tip
+# radius; ears: their kind and size; colors: coat, dark parts (hooves, nose, horns), mane.
+_ANIMAL_BUILD = {
+    "dog": dict(xf=0.33, xr=-0.33, chest=(0.16, 0.25), belly=(0.13, 0.19),
+                rump=(0.14, 0.19), rt=0.98, neck=(0.22, 50, (0.12, 0.14), (0.09, 0.1)),
+                head=(0.36, 8, (0.11, 0.11), (0.06, 0.065), (0.035, 0.035)),
+                legs=(0.07, 0.045, 0.05, 0.12, 0.045), paws=True,
+                tail=(0.45, 28, 0.04, 0.015), ears=("flop", 0.15),
+                colors=("#b07d4a", "#2b211b", None)),
+    "cat": dict(xf=0.42, xr=-0.42, chest=(0.15, 0.24), belly=(0.17, 0.24), rump=(0.17, 0.24),
+                rt=1.04, neck=(0.18, 45, (0.13, 0.15), (0.12, 0.13)),
+                head=(0.3, 4, (0.17, 0.16), (0.09, 0.08), (0.035, 0.03)),
+                legs=(0.07, 0.05, 0.06, 0.12, 0.05), paws=True,
+                tail=(0.95, 30, 0.04, 0.028), ears=("point", 0.12),
+                colors=("#8c8a86", "#d9908f", None)),
+    "horse": dict(xf=0.44, xr=-0.42, chest=(0.16, 0.21), belly=(0.18, 0.23), rump=(0.18, 0.2),
+                  rt=1.0, neck=(0.62, 60, (0.11, 0.18), (0.065, 0.09)),
+                  head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
+                  legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
+                  tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
+                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+    "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
+                rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
+                head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
+                legs=(0.07, 0.045, 0.055, 0.13, 0.045), paws=False,
+                tail=(0.72, -86, 0.04, 0.05), ears=("side", 0.12), horns=True,
+                spots=True, colors=("#f1ede6", "#2a221d", "#2a221d")),
+    "sheep": dict(xf=0.36, xr=-0.36, chest=(0.25, 0.3), belly=(0.27, 0.32),
+                  rump=(0.26, 0.29), rt=1.0, neck=(0.2, 35, (0.17, 0.2), (0.1, 0.12)),
+                  head=(0.36, 45, (0.09, 0.11), (0.06, 0.08), (0.05, 0.06)),
+                  legs=(0.045, 0.03, 0.035, 0.075, 0.03), paws=False,
+                  tail=(0.14, -50, 0.06, 0.04), ears=("side", 0.12), face=True, wool=True,
+                  colors=("#ece7dc", "#2b2623", None)),
+    "pig": dict(xf=0.45, xr=-0.45, chest=(0.3, 0.35), belly=(0.32, 0.39), rump=(0.3, 0.35),
+                rt=1.0, neck=(0.1, 10, (0.26, 0.3), (0.22, 0.26)),
+                head=(0.42, 12, (0.18, 0.2), (0.12, 0.12), (0.1, 0.1)),
+                legs=(0.065, 0.045, 0.05, 0.1, 0.045), paws=False,
+                tail=(0.22, 40, 0.025, 0.015), ears=("forward", 0.17), snout=True,
+                colors=("#ecaea6", "#c27a73", None)),
+}
+
+
+# Metaballs reach their surface at 0.574 of their radius alone (stiffness 2, threshold 0.6).
+_MB_REACH = 0.574
+
+
+def _ball_mesh(name, elements, resolution):
+    """A smooth closed mesh of metaball elements blended like clay: ("ball", center, r),
+    ("egg", center, (x, y, z) half sizes, pitch: degrees its x points down), ("rod", a, b,
+    r), r the surface's radius where they stand alone. Made real; returns the mesh."""
+    mb = bpy.data.metaballs.new(name + " balls")
+    mb.resolution = mb.render_resolution = resolution
+    mb.threshold = 0.6
+    for element in elements:
+        if element[0] == "egg":
+            _kind, at, size, pitch = element
+            big = max(size)
+            e = mb.elements.new(type='ELLIPSOID')
+            e.co = at
+            e.radius = big / _MB_REACH
+            e.size_x, e.size_y, e.size_z = (s / big for s in size)
+            # Its x turned down by pitch (negative: up), around y.
+            e.rotation = Quaternion((0.0, 1.0, 0.0), math.radians(pitch))
+        elif element[0] == "rod":
+            _kind, a, b, r = element
+            a, b = Vector(a), Vector(b)
+            e = mb.elements.new(type='CAPSULE')
+            e.co = (a + b) / 2
+            e.radius = r / _MB_REACH
+            # A capsule lies along its x; size_x is half its straight part, in meters.
+            e.size_x = (b - a).length / 2
+            e.rotation = Vector((1.0, 0.0, 0.0)).rotation_difference((b - a).normalized()) \
+                if (b - a).length > 1e-6 else Quaternion()
+        else:
+            _kind, at, r = element
+            e = mb.elements.new(type='BALL')
+            e.co = at
+            e.radius = r / _MB_REACH
+        e.stiffness = 2.0
+    holder = bpy.data.objects.new(name + " balls", mb)
+    bpy.context.collection.objects.link(holder)
+    try:
+        bpy.context.view_layer.update()
+        evaluated = holder.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = bpy.data.meshes.new_from_object(evaluated)
+    finally:
+        bpy.data.objects.remove(holder)
+        bpy.data.metaballs.remove(mb)
+    mesh.name = name
+    return mesh
+
+
+def _quadruped(kind):
+    """The body of a four-legged animal() with its withers 1 high, facing +x, as metaball
+    elements; its bones [(name, head, tail, parent)] and marks {"dark": [(point, reach)],
+    "mane": [...], "eyes": [(point, radius)]}."""
+    b = _ANIMAL_BUILD[kind]
+    parts = []
+    marks = {"dark": [], "mane": [], "eyes": []}
+    xf, xr = b["xf"], b["xr"]
+    (cw, cd), (bw, bd), (rw, rd) = b["chest"], b["belly"], b["rump"]
+    rt = b["rt"]
+    leg = 1.0 - 2 * cd
+    span = (xf - xr) / 3
+    # The body: chest, belly, loin, rump, eggs that overlap into one trunk.
+    rump = Vector((xr, 0.0, rt - rd))
+    chest = Vector((xf, 0.0, 1.0 - cd))
+    for at, (w, d) in ((rump, (rw, rd)),
+                       (Vector(((xr * 2 + xf) / 3, 0.0, (rt + 1.0) / 2 - (rd + bd) / 2)),
+                        ((rw + bw) / 2, (rd + bd) / 2)),
+                       (Vector(((xr + xf * 2) / 3, 0.0, 1.0 - bd)), (bw, bd)),
+                       (chest, (cw, cd))):
+        parts.append(("egg", at, (span * 0.95, w, d), 0.0))
+    # Neck up and forward from the top of the chest, the head down and forward from the poll.
+    length, lift, base, top = b["neck"]
+    a = math.radians(lift)
+    along = Vector((math.cos(a), 0.0, math.sin(a)))
+    neck_base = Vector((xf + cw * 0.3, 0.0, 1.0 - cd * 0.6))
+    poll = neck_base + along * length
+    parts.append(("egg", neck_base.lerp(poll, 0.3), (length * 0.42, base[0], base[1]),
+                  -lift))
+    parts.append(("egg", neck_base.lerp(poll, 0.75), (length * 0.32, top[0], top[1]), -lift))
+    hl, down, skull, muzzle, nose_r = b["head"]
+    d = math.radians(down)
+    ahead = Vector((math.cos(d), 0.0, -math.sin(d)))
+    up = Vector((math.sin(d), 0.0, math.cos(d)))
+    skull_at = poll + ahead * hl * 0.2
+    muzzle_at = poll + ahead * hl * 0.68
+    nose_at = poll + ahead * hl * 0.93
+    parts.append(("egg", skull_at, (hl * 0.28, skull[0], skull[1]), down))
+    parts.append(("rod", skull_at + ahead * hl * 0.1, muzzle_at, muzzle[1]))
+    parts.append(("egg", muzzle_at, (hl * 0.22, muzzle[0], muzzle[1]), down))
+    parts.append(("egg", nose_at, (hl * 0.1, nose_r[0], nose_r[1]), down))
+    tip = nose_at + ahead * hl * 0.07
+    marks["dark"].append((tip, nose_r[1] * (1.4 if b.get("snout") else 0.8)))
+    if b.get("face"):
+        marks["dark"].append((skull_at.lerp(nose_at, 0.45), hl * 0.62))
+    side = Vector((0.0, 1.0, 0.0))
+    for sy in (1, -1):
+        at = skull_at + ahead * hl * 0.12 + up * skull[1] * 0.3 + side * sy * skull[0] * 0.8
+        marks["eyes"].append((at, skull[1] * 0.17))
+    # Ears: flat eggs on the top of the skull.
+    kind_ear, size = b["ears"]
+    for sy in (1, -1):
+        root = skull_at - ahead * hl * 0.08 + up * skull[1] * 0.8 + side * sy * skull[0] * 0.5
+        thin = max(size * 0.14, 0.022)
+        if kind_ear == "point":
+            parts.append(("rod", root, root + up * size * 0.7 + side * sy * size * 0.25,
+                          size * 0.22))
+            parts.append(("rod", root + up * size * 0.5, root + up * size + side * sy * size *
+                          0.3, size * 0.1))
+        elif kind_ear == "flop":
+            hang = root + side * sy * (skull[0] * 0.5) - up * size * 0.75 + ahead * size * 0.1
+            parts.append(("egg", root.lerp(hang, 0.5) + side * sy * thin * 0.3,
+                          (size * 0.32, thin, size * 0.55), down))
+        elif kind_ear == "forward":
+            parts.append(("egg", root + up * size * 0.35 + ahead * size * 0.3 + side * sy *
+                          size * 0.2, (size * 0.4, size * 0.3, thin), down - 35))
+        else:
+            parts.append(("egg", root - up * skull[1] * 0.3 + side * sy * size * 0.55,
+                          (size * 0.32, size * 0.55, thin), 0.0))
+        if b.get("horns"):
+            base_h = root + ahead * hl * 0.06 + up * skull[1] * 0.1
+            mid_h = base_h + side * sy * 0.08 + up * 0.03
+            tip_h = mid_h + side * sy * 0.05 + up * 0.08 + ahead * 0.02
+            parts += [("rod", base_h, mid_h, 0.03), ("rod", mid_h, tip_h, 0.016)]
+            marks["dark"].append((tip_h, 0.08))
+    # A horse's mane: a ridge along the top of the neck.
+    if b["colors"][2] and kind == "horse":
+        normal = Vector((-math.sin(a), 0.0, math.cos(a)))
+        for t in (0.1, 0.27, 0.44, 0.61, 0.78, 0.92):
+            at = neck_base.lerp(poll, t) + normal * (base[1] + (top[1] - base[1]) * t) * 1.0
+            parts.append(("egg", at, (length * 0.12, 0.028, 0.07), -lift))
+            marks["mane"].append((at + normal * 0.02, 0.075))
+    # The tail, from the top of the rump, thinning.
+    tl, tail_up, t0, t1 = b["tail"]
+    ta = math.radians(tail_up)
+    tail_root = Vector((xr - rw * 0.8, 0.0, rt - rd * 0.3))
+    out = Vector((-math.cos(ta), 0.0, math.sin(ta)))
+    before = tail_root
+    tail_pts = []
+    for i in range(1, 6):
+        t = i / 5
+        bend = Vector((0.0, 0.0, 0.0))
+        if kind == "cat":
+            bend = Vector((0.0, 0.0, 0.35)) * t * t
+        elif kind == "pig":
+            bend = Vector((0.0, math.sin(t * 6) * 0.05, math.cos(t * 6) * 0.05 - 0.05))
+        at = tail_root + out * tl * t + bend
+        parts.append(("rod", before, at, t0 + (t1 - t0) * t))
+        tail_pts.append(at)
+        before = at
+    if b["colors"][2]:
+        marks["mane"] += [(p, t1 * 2.2) for p in tail_pts[1:]]
+    # Legs: a muscle where each meets the body, then upper and lower leg and the foot.
+    fu, fl, foot, hu, hl2 = b["legs"]
+    paw = b["paws"]
+    bones = [("spine", tuple(rump), tuple(chest), None),
+             ("neck", tuple(neck_base), tuple(poll), "spine"),
+             ("head", tuple(poll), tuple(tip), "neck"),
+             ("tail", tuple(tail_root), tuple(tail_pts[-1]), "spine")]
+    for sy, name in ((1, "L"), (-1, "R")):
+        y = sy * cw * 0.6
+        shoulder = Vector((xf - 0.02, y, 1.0 - cd * 0.8))
+        elbow = Vector((xf - 0.07, y, leg + cd * 0.1))
+        knee = Vector((xf - 0.035, y, leg * 0.4))
+        ankle = Vector((xf - 0.02, y, foot * 1.2))
+        toe = Vector((xf + (foot * 1.0 if paw else foot * 0.15), y, foot * 0.6))
+        parts += [("egg", shoulder.lerp(elbow, 0.45), (fu * 1.9, fu * 1.2, cd * 0.55), 15.0),
+                  ("rod", elbow, knee, fu), ("rod", knee, ankle, fl),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("front_thigh." + name, tuple(shoulder), tuple(knee), "spine"),
+                  ("front_shin." + name, tuple(knee), (toe.x, y, 0.0),
+                   "front_thigh." + name)]
+        y = sy * rw * 0.62
+        hip = Vector((xr + 0.03, y, rt - rd * 0.75))
+        stifle = Vector((xr + 0.1, y, leg + rd * 0.1))
+        hock = Vector((xr - 0.08, y, leg * 0.36))
+        ankle = Vector((xr - 0.05, y, foot * 1.2))
+        toe = Vector((xr + (foot * 0.8 if paw else -0.05 + foot * 0.15), y, foot * 0.6))
+        parts += [("egg", hip.lerp(stifle, 0.5), (hu * 1.4, hu, rd * 0.75), -20.0),
+                  ("rod", stifle, hock, hu * 0.55), ("rod", hock, ankle, hl2),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("back_thigh." + name, tuple(hip), tuple(hock), "spine"),
+                  ("back_shin." + name, tuple(hock), (toe.x, y, 0.0),
+                   "back_thigh." + name)]
+        if not paw:
+            for x in (xf + foot * 0.15, xr - 0.05 + foot * 0.15):
+                marks["dark"].append((Vector((x, y, 0.0)), foot * 1.9))
+    return parts, bones, marks
+
+
+def _skin_mesh(name, points, edges, radii, root=0, levels=2):
+    """A smooth closed mesh round a skeleton: points (Vectors), edges (index pairs) and a
+    radius per point, through a Skin and a Subdivision modifier, made real. Returns the mesh."""
+    data = bpy.data.meshes.new(name + " skeleton")
+    data.from_pydata([tuple(p) for p in points], edges, [])
+    skin = data.skin_vertices[0].data if data.skin_vertices else None
+    holder = bpy.data.objects.new(name + " skeleton", data)
+    bpy.context.collection.objects.link(holder)
+    try:
+        holder.modifiers.new("Skin", 'SKIN')
+        skin = data.skin_vertices[0].data
+        for i, radius in enumerate(radii):
+            r = radius if isinstance(radius, (tuple, list)) else (radius, radius)
+            skin[i].radius = r
+            skin[i].use_root = i == root
+        sub = holder.modifiers.new("Smooth", 'SUBSURF')
+        sub.levels = sub.render_levels = levels
+        bpy.context.view_layer.update()
+        evaluated = holder.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = bpy.data.meshes.new_from_object(evaluated)
+    finally:
+        bpy.data.objects.remove(holder)
+        bpy.data.meshes.remove(data)
+    mesh.name = name
+    return mesh
+
+
+def _fish_skeleton(l, w, h):
+    """The points, edges, radii of a fish and its bones [(name, head, tail, parent)], in
+    meters, facing +x, its middle over x 0."""
+    pts, edges, radii = [], [], []
+
+    def point(p, r, after=None):
+        pts.append(Vector(p))
+        radii.append(r)
+        if after is not None:
+            edges.append((after, len(pts) - 1))
+        return len(pts) - 1
+
+    body = h * 0.42
+    chain = []
+    for i, (t, r) in enumerate(((-0.5, 0.05), (-0.38, 0.22), (-0.15, 0.75), (0.1, 1.0),
+                                (0.32, 0.85), (0.45, 0.45), (0.5, 0.12))):
+        chain.append(point((t * l * 0.9 - l * 0.05, 0.0, h / 2), (body * r * 0.5, body * r),
+                           chain[-1] if chain else None))
+    bones = [("spine.1", (-l * 0.5, 0, h / 2), (-l * 0.25, 0, h / 2), None),
+             ("spine.2", (-l * 0.25, 0, h / 2), (0.0, 0, h / 2), "spine.1"),
+             ("spine.3", (0.0, 0, h / 2), (l * 0.2, 0, h / 2), "spine.2"),
+             ("head", (l * 0.2, 0, h / 2), (l * 0.45, 0, h / 2), "spine.3")]
+    return pts, edges, radii, bones
+
+
+def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
+    """A rigged animal of its usual size (ANIMALS: length x, width y, height z), standing on
+    loc, facing +x turned by rot_z degrees. kind: dog cat horse cow sheep pig fish; animal()
+    alone: {kind: size}. size: its length in meters. color: its fur (None: its usual). Returns
+    the armature; the body "NAME body" its child, bones spine neck head tail and
+    front_/back_ thigh shin .L .R (the fish: spine.1-3, head); gait() moves it."""
+    if kind is None:
+        return dict(ANIMALS)
+    if not isinstance(kind, str) or kind not in ANIMALS:
+        import difflib
+        close = difflib.get_close_matches(str(kind), ANIMALS, 1)
+        raise ValueError("animal: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(ANIMALS)))
+    if size is not None and not (isinstance(size, (int, float)) and 0.01 <= size <= 100):
+        raise ValueError("animal: size is its length in meters, 0.01 to 100")
+    import bmesh
+    l, w, h = ANIMALS[kind]
+    factor = 1.0 if size is None else size / l
+    name = name or kind.capitalize()
+    if not isinstance(name, str):
+        raise TypeError("animal: name is a text, not {!r}".format(name))
+    if kind == "fish":
+        pts, edges, radii, bones = _fish_skeleton(l, w, h)
+        marks = {"dark": [], "mane": [], "eyes": []}
+        mesh = _skin_mesh(name + " body", pts, edges, radii, levels=2)
+    else:
+        parts, bones, marks = _quadruped(kind)
+        mesh = _ball_mesh(name + " body", parts, 0.022)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    # Its own sizes: the skin grows past the points by their radii. One scale for all axes,
+    # by its height (a fish: by its length).
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])
+    scale = l / (high.x - low.x) if kind == "fish" else h / (high.z - low.z)
+    middle = (low + high) / 2
+    move = Matrix.Diagonal(Vector((scale, scale, scale, 1.0))) @ \
+        Matrix.Translation((-middle.x, -middle.y, -low.z))
+    for vert in bm.verts:
+        vert.co = move @ vert.co
+    bones = [(b, tuple(move @ Vector(head)), tuple(move @ Vector(tail)), parent)
+             for b, head, tail, parent in bones]
+    marks = {part: [(move @ Vector(at), reach * scale) for at, reach in spots]
+             for part, spots in marks.items()}
+    if kind == "fish":
+        fur, dark, mane = "#c98a3a", "#f2e6cf", None
+        # The belly light, fins: thin closed fans at the tail and on the back.
+        for face in bm.faces:
+            face.material_index = 1 if face.calc_center_median().z < h * 0.38 else 0
+        for base, length, tilt in [((-l * 0.44, 0.0, h / 2), l * 0.3, spread)
+                                   for spread in (-35, 35)] + [((l * 0.05, 0.0, h * 0.8),
+                                                                l * 0.25, 35)]:
+            base = Vector(base)
+            start = len(bm.verts)
+            _leaf(bm, base, math.pi, length, h * 0.3, 0.0, length, 0)
+            turn = Matrix.Rotation(math.radians(tilt), 3, "Y") @ Matrix.Rotation(
+                math.radians(90), 3, "X")
+            for vert in _faces_from(bm, start, 0):
+                vert.co = base + turn @ (vert.co - base)
+        head_head, head_tail = Vector(bones[-1][1]), Vector(bones[-1][2])
+        marks["eyes"] = [(head_head + (head_tail - head_head) * 0.55 +
+                          Vector((0, sy * w * 0.38, h * 0.08)), h * 0.05) for sy in (1, -1)]
+    else:
+        fur, dark, mane = _ANIMAL_BUILD[kind]["colors"]
+        # Hooves, nose, horns dark; a horse's mane and tail their own color.
+        for face in bm.faces:
+            c = face.calc_center_median()
+            if any((c - at).length < reach for at, reach in marks["dark"]):
+                face.material_index = 1
+            elif any((c - at).length < reach for at, reach in marks["mane"]):
+                face.material_index = 3
+    # Eyes: dark beads.
+    for at, r in marks["eyes"]:
+        made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+        for vert in made["verts"]:
+            vert.co += at
+        for face in {f for v in made["verts"] for f in v.link_faces}:
+            face.material_index = 2
+            face.smooth = True
+    # Ears, fins and eyes reach past the body: fit the whole to its size again.
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])
+    middle = (low + high) / 2
+    scale = (l / (high.x - low.x) if kind == "fish" else h / (high.z - low.z)) * factor
+    fit = Matrix.Diagonal(Vector((scale, scale, scale, 1.0))) @ \
+        Matrix.Translation((-middle.x, -middle.y, -low.z))
+    for vert in bm.verts:
+        vert.co = fit @ vert.co
+    bones = [(b, tuple(fit @ Vector(head)), tuple(fit @ Vector(tail)), parent)
+             for b, head, tail, parent in bones]
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    for face in mesh.polygons:
+        face.use_smooth = True
+    looks = [_animal_coat(kind, name, color if color is not None else fur),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             fabric(name + " mane", mane or dark, 0.9)]
+    for look in looks:
+        mesh.materials.append(look)
+    body = _shape_object(name + " body", mesh, None)
+    arm = rig(body, bones, name=name)
+    arm.location = loc
+    arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
+    arm["aif_animal"] = kind
+    arm["aif_stride"] = (l * factor) * (0.6 if kind != "fish" else 1.0)
+    return arm
+
+
+def _animal_coat(kind, name, color):
+    """The material of an animal's body: fur (a cow's with dark patches, a sheep's woolly),
+    a fish's shiny scales."""
+    if kind == "fish":
+        return pbr(name + " scales", color, 0.35)
+    mat = fabric(name + " fur", color, 0.8)
+    build = _ANIMAL_BUILD[kind]
+    if build.get("spots"):
+        tree = mat.node_tree
+        bsdf = _principled(mat)
+        coords = tree.nodes.new("ShaderNodeTexCoord")
+        spots = tree.nodes.new("ShaderNodeTexNoise")
+        spots.inputs["Scale"].default_value = 2.5
+        spots.inputs["Detail"].default_value = 1.0
+        ramp = tree.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.interpolation = 'CONSTANT'
+        ramp.color_ramp.elements[0].color = (0.03, 0.025, 0.022, 1.0)
+        ramp.color_ramp.elements[1].position = 0.5
+        ramp.color_ramp.elements[1].color = (*col(color), 1.0)
+        tree.links.new(coords.outputs["Object"], spots.inputs["Vector"])
+        tree.links.new(spots.outputs["Fac"], ramp.inputs["Fac"])
+        tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    if build.get("wool"):
+        noise(mat, scale=40, detail=4, into="bump")
+    return mat
+
+
+def _animal_arm(ob):
+    """The armature of an animal(): itself, or the one its body is bound to."""
+    ob = bpy.data.objects.get(ob) if isinstance(ob, str) else ob
+    if isinstance(ob, bpy.types.Object) and ob.type == 'MESH' and ob.parent is not None:
+        ob = ob.parent
+    if not isinstance(ob, bpy.types.Object) or "aif_animal" not in ob:
+        raise TypeError("gait: an animal() (its armature, its body or its name), not "
+                        "{!r}".format(ob))
+    return ob
+
+
+def gait(ob, distance=None, to=None, frames=None, step=None):
+    """The animal ob (from animal()) walks distance meters along its +x, or to the point to,
+    turned to face it, over frames (start, end), the scene's by default: the legs in a trot
+    (fore and hind of opposite sides together), the body bobbing, the tail swaying; a fish
+    swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
+    arm = _animal_arm(ob)
+    scene = bpy.context.scene
+    start, end = frames or (scene.frame_start, scene.frame_end)
+    if not (isinstance(start, int) and isinstance(end, int)) or end <= start:
+        raise ValueError("gait: frames (start, end), whole numbers, end after start")
+    if (distance is None) == (to is None):
+        raise ValueError("gait: give distance (meters along its +x) or to (a point)")
+    stride = step if step is not None else arm["aif_stride"]
+    if not isinstance(stride, (int, float)) or stride <= 0:
+        raise ValueError("gait: step is meters over 0")
+    scene.frame_set(start)
+    here = arm.location.copy()
+    if to is not None:
+        goal = Vector((to[0], to[1], here.z))
+        if (goal - here).xy.length > 1e-6:
+            arm.rotation_euler.z = math.atan2(goal.y - here.y, goal.x - here.x)
+            key(arm, start, "rotation_euler", interp="CONSTANT")
+        distance = (goal - here).length
+    else:
+        if not isinstance(distance, (int, float)):
+            raise TypeError("gait: distance is meters, not {!r}".format(distance))
+        ahead = arm.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        ahead.z = 0
+        goal = here + ahead.normalized() * distance
+    key(arm, start, location=tuple(here))
+    key(arm, end, location=tuple(goal))
+    side = Vector((0.0, 1.0, 0.0))
+    up = Vector((0.0, 0.0, 1.0))
+
+    def turn(pb, axis, degrees):
+        local = (pb.bone.matrix_local.to_3x3().inverted() @ axis).normalized()
+        pb.rotation_mode = 'QUATERNION'
+        pb.rotation_quaternion = Quaternion(local, math.radians(degrees))
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+    bones = arm.pose.bones
+    fish = arm["aif_animal"] == "fish"
+    for frame in range(start, end + 1):
+        t = (frame - start) / (end - start)
+        phase = 2 * math.pi * abs(distance) * t / stride
+        if fish:
+            for i, name in enumerate(("spine.1", "spine.2", "spine.3", "head")):
+                turn(bones[name], up, 14 * (1 - i / 4) * math.sin(phase * 2 - i * 0.9))
+            continue
+        for leg, offset in (("front_{:s}.L", 0.0), ("back_{:s}.R", 0.0),
+                            ("front_{:s}.R", math.pi), ("back_{:s}.L", math.pi)):
+            swing = math.sin(phase + offset)
+            turn(bones[leg.format("thigh")], side, -24 * swing)
+            lift = max(0.0, math.cos(phase + offset))
+            bend = 35 * lift if leg.startswith("back") else -35 * lift
+            turn(bones[leg.format("shin")], side, bend)
+        turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
+        turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
+        turn(bones["tail"], up, 15 * math.sin(phase))
+    return arm
+
+# -----------------------------------------------------------------------------
+# Surfaces by name: concrete, tiles, leather, asphalt, water and more, each a pbr() with the
+# patterns and bumps that make it read as that stuff (noise, bricks, cells). By hand each is
+# five nodes and numbers an agent guesses.
+
+def _tiles(mat, scale):
+    """Square tiles in a grid with thin grout: bricks() made square and not offset."""
+    bricks(mat, 4 * scale, ("#f1f0ec", "#e4e2dc"), "#9d988f")
+    bricks(mat, 4 * scale, into="bump")
+    for node in mat.node_tree.nodes:
+        if node.type == 'TEX_BRICK':
+            node.offset = 0.0
+            node.squash = 1.0
+            node.inputs["Brick Width"].default_value = 0.5
+            node.inputs["Row Height"].default_value = 0.5
+            node.inputs["Mortar Size"].default_value = 0.025
+    return mat
+
+
+# Each kind: (base color, roughness, metallic, then a function of (material, scale)).
+SURFACES = {
+    "concrete": ("#8f8d88", 0.85, 0, lambda m, s: noise(noise(
+        m, 6 * s, 3, ("#9b9994", "#7a7873")), 60 * s, 4, into="bump")),
+    "brick": ("#a04a32", 0.8, 0, lambda m, s: bricks(bricks(m, 2.5 * s), 2.5 * s,
+                                                     into="bump")),
+    "tiles": ("#f1f0ec", 0.2, 0, lambda m, s: _tiles(m, s)),
+    "asphalt": ("#3b3b3d", 0.9, 0, lambda m, s: noise(noise(
+        m, 30 * s, 2, ("#454547", "#2f2f31")), 200 * s, 2, into="bump")),
+    "leather": ("#6b3f24", 0.5, 0, lambda m, s: voronoi(m, 80 * s, into="bump")),
+    "ceramic": ("#f4f2ee", 0.08, 0, lambda m, s: _coat(m, 0.8)),
+    "rubber": ("#262626", 0.9, 0, lambda m, s: m),
+    "paper": ("#f3f0e8", 0.95, 0, lambda m, s: noise(m, 120 * s, 3, into="bump")),
+    "brushed_steel": ("#a19e99", 0.3, 1, lambda m, s: noise(m, 4 * s, 2, (0.22, 0.4),
+                                                            into="roughness")),
+    "rusty_iron": ("#5d5b59", 0.6, 1, lambda m, s: rust(m, 0.7, scale=3 * s)),
+    "painted_metal": ("#2e5e8c", 0.4, 0, lambda m, s: rust(m, 0.12, scale=4 * s)),
+    "terracotta": ("#b5603a", 0.85, 0, lambda m, s: noise(m, 8 * s, 2, ("#bd6a42",
+                                                                         "#a35634"))),
+    "marble": ("#f2efe9", 0.15, 0, lambda m, s: marble(m, s)),
+    "wood": ("#a87a4f", 0.5, 0, lambda m, s: wood(m, 3 * s)),
+    "grass": ("#4d7a2b", 0.9, 0, lambda m, s: noise(noise(
+        m, 10 * s, 3, ("#5a8a32", "#3e6624")), 150 * s, 2, into="bump")),
+    "sand": ("#d8c08f", 0.95, 0, lambda m, s: noise(noise(
+        m, 3 * s, 2, ("#dcc595", "#c9ae7c")), 300 * s, 1, into="bump")),
+    "snow": ("#f4f6f8", 0.55, 0, lambda m, s: noise(m, 15 * s, 3, into="bump")),
+    "water": ("#2a5d7a", 0.02, 0, lambda m, s: noise(_clear(m, 1.33), 12 * s, 2,
+                                                     into="bump")),
+    "ice": ("#dfeef5", 0.15, 0, lambda m, s: noise(_clear(m, 1.31), 5 * s, 3,
+                                                   into="roughness", colors=(0.05, 0.3))),
+    "velvet": ("#6e1423", 1.0, 0, lambda m, s: _sheen(m)),
+    "carpet": ("#8a7a68", 1.0, 0, lambda m, s: noise(_sheen(m), 400 * s, 1, into="bump")),
+    "gold": ("#ffc356", 0.2, 1, lambda m, s: m),
+}
+
+
+def _coat(mat, amount):
+    _principled(mat).inputs["Coat Weight"].default_value = amount
+    return mat
+
+
+def _sheen(mat):
+    bsdf = _principled(mat)
+    bsdf.inputs["Sheen Weight"].default_value = 1.0
+    bsdf.inputs["Sheen Roughness"].default_value = 0.4
+    return mat
+
+
+def _clear(mat, ior):
+    """See-through like glass(), with that index of refraction."""
+    color = _principled(mat).inputs["Base Color"].default_value[:3]
+    return glass(mat.name, _hex(color), _principled(mat).inputs["Roughness"].default_value,
+                 ior)
+
+
+def surface(kind=None, name=None, color=None, scale=1.0):
+    """A material that reads as kind: concrete brick tiles asphalt leather ceramic rubber paper
+    brushed_steel rusty_iron painted_metal terracotta marble wood grass sand snow water ice
+    velvet carpet gold; surface() alone: the kinds. name: its name (None: the kind's,
+    "Concrete"). color: another base color; scale: patterns finer (2) or coarser (0.5).
+    Patterns sit on the object, per meter of its mesh. Made again: rebuilt in place. Returns
+    the material."""
+    if kind is None:
+        return list(SURFACES)
+    if not isinstance(kind, str) or kind not in SURFACES:
+        import difflib
+        close = difflib.get_close_matches(str(kind), SURFACES, 1)
+        raise ValueError("surface: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(SURFACES)))
+    if not isinstance(scale, (int, float)) or not 0.001 <= scale <= 1000:
+        raise ValueError("surface: scale is a number, 0.001 to 1000")
+    if name is not None and (not isinstance(name, str) or not name):
+        raise TypeError("surface: name is a text, not {!r}".format(name))
+    base, roughness, metallic, finish = SURFACES[kind]
+    mat = pbr(name or kind.replace("_", " ").capitalize(),
+              base if color is None else color, roughness, metallic)
+    mat = finish(mat, scale)
+    mat["aif_surface"] = kind
+    return mat
 
 # -----------------------------------------------------------------------------
 # Wave 10, rigging: an armature from a list of bones, the mesh bound to it with automatic
@@ -15332,6 +16001,65 @@ def _lowest_z(ob):
     return float((points @ matrix[2, :3] + matrix[2, 3]).min())
 
 
+_AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+
+
+def _front_of(ob):
+    """The world direction (unit Vector) the front of ob points to, from its "front" property
+    ("-Y", "+X": an axis of the object); None without one or with a broken one."""
+    text = str(ob.get("front", "")).strip().upper()
+    if len(text) == 1:
+        text = "+" + text
+    if len(text) != 2 or text[0] not in "+-" or text[1] not in _AXES:
+        return None
+    axis = Vector(_AXES[text[1]]) * (1 if text[0] == "+" else -1)
+    turned = ob.matrix_world.to_3x3().normalized() @ axis
+    return turned.normalized() if turned.length > 1e-9 else None
+
+
+def _compass(direction):
+    """A direction as the nearest axis or two: "+x", "-y +x" (45 degrees between them)."""
+    parts = sorted(((abs(c), "{:s}{:s}".format("+" if c > 0 else "-", "xyz"[i]))
+                    for i, c in enumerate(direction) if abs(c) > 0.38), reverse=True)
+    return " ".join(name for _size, name in parts) or "?"
+
+
+def _ray_past(scene, depsgraph, origin, direction, reach, skip):
+    """(object name, distance) of the first surface along the ray that is not one of the names
+    in skip; None when nothing is nearer than reach."""
+    start, gone = Vector(origin), 0.0
+    for _ in range(16):
+        hit, where, _normal, _index, other, _matrix = scene.ray_cast(
+            depsgraph, start, direction, distance=reach - gone)
+        if not hit:
+            return None
+        gone += (where - start).length
+        if other is not None and other.original.name not in skip:
+            return other.original.name, gone
+        start = where + direction * 1e-4
+        gone += 1e-4
+        if gone >= reach:
+            return None
+    return None
+
+
+def _family(ob):
+    """Names of ob and everything under it (not its parent, a room's walls): what a ray of it
+    passes through."""
+    return {ob.name} | {child.name for child in _descendants(ob)}
+
+
+def _facing(ob, depsgraph=None, reach=5.0):
+    """(front direction, (name, meters) of what is right in front of it or None) of an object
+    with a "front" property, from the middle of its box; None without one."""
+    front = _front_of(ob)
+    if front is None:
+        return None
+    depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
+    middle = ob.matrix_world @ (sum((Vector(c) for c in ob.bound_box), Vector()) / 8)
+    return front, _ray_past(bpy.context.scene, depsgraph, middle, front, reach, _family(ob))
+
+
 def _facts(ob):
     """One to three lines about the object, what has its default value is left out. Where it is
     is said in the world, also for a child."""
@@ -15371,6 +16099,12 @@ def _facts(ob):
                                         ("viewport", ob.hide_viewport or not shown)) if hide]
     if hidden:
         details.append("hidden in " + " and ".join(hidden))
+    facing = _facing(ob)
+    if facing is not None:
+        front, seen = facing
+        details.append("front toward {:s}{:s}".format(_compass(front), ", {:s} {:s} m ahead"
+                                                      .format(seen[0], _num(seen[1]))
+                                                      if seen else ""))
     lines = [head] + (["  " + "; ".join(details)] if details else [])
     paths = _animated(ob) + _animated(ob.data, "data.")
     if paths:
@@ -16194,6 +16928,140 @@ def _why(scene, ob, to_view):
     return ["{:s} is not seen as it should be:".format(ob.name)] + ["- " + r for r in reasons]
 
 
+def _reference_mask(path, wide, tall):
+    """The outline in a reference picture, as a wide x tall mask: where it is not see-through,
+    else where it differs from the color of its border (a plain background)."""
+    import numpy as np
+    px = aif_pixels(os.path.abspath(path))
+    alpha = px[:, :, 3]
+    if float(alpha.min()) < 0.5 < float(alpha.max()):
+        mask = alpha > 0.5
+    else:
+        rgb = px[:, :, :3]
+        border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+        mask = np.abs(rgb - np.median(border, axis=0)).max(axis=2) > 0.12
+    rows = (np.arange(tall) * mask.shape[0] / tall).astype(int)
+    cols = (np.arange(wide) * mask.shape[1] / wide).astype(int)
+    return mask[rows][:, cols]
+
+
+def _silhouette(scene, obs, wide):
+    """Where the objects cover the camera's picture, wide pixels across: a flat Workbench
+    render, a mask (rows from the top)."""
+    import tempfile
+    render = scene.render
+    shading = scene.display.shading
+    keep = set(obs)
+    changes = [(ob, "hide_render", True) for ob in scene.objects
+               if ob not in keep and not ob.hide_render and ob.type != 'CAMERA']
+    changes += [(render, "engine", 'BLENDER_WORKBENCH'), (shading, "light", 'FLAT'),
+                (shading, "color_type", 'SINGLE'), (shading, "show_shadows", False),
+                (shading, "show_cavity", False), (shading, "show_object_outline", False),
+                (shading, "show_xray", False), (render, "film_transparent", True),
+                (scene.display, "render_aa", 'OFF'),
+                (render, "resolution_percentage",
+                 max(1, min(100, math.ceil(100 * wide / render.resolution_x))))]
+    with tempfile.TemporaryDirectory() as directory, _png(render.image_settings):
+        path = os.path.join(directory, "outline.png")
+        changes.append((render, "filepath", path))
+        with _changed(changes):
+            image = render.image_settings
+            mode = image.color_mode
+            image.color_mode = 'RGBA'
+            try:
+                _render_still()
+            finally:
+                image.color_mode = mode
+        return aif_pixels(path)[:, :, 3] > 0.5
+
+
+def _overlap(a, b):
+    """Intersection over union of two masks, 0 to 1."""
+    union = int((a | b).sum())
+    return float((a & b).sum()) / union if union else 0.0
+
+
+def match_camera(reference, objects=None, reach=20):
+    """Turn the scene camera so the objects' outline matches the one in a reference picture
+    (a photo or render with alpha, or on a plain background): pan and tilt, at most reach
+    degrees each way; it stays where it is, its lens too. objects: names or objects, all with
+    a surface by default. A camera that aims at a target (camera()) gets the target moved.
+    Returns one line: the turn and the overlap of the outlines before and after."""
+    from mathutils import Matrix
+    width = 96
+    reach = float(reach)
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    if objects is None:
+        obs = [ob for ob in scene.objects if _has_surface(ob)]
+    else:
+        obs = [bpy.data.objects[o] if isinstance(o, str) else o for o in (
+            [objects] if isinstance(objects, (str, bpy.types.Object)) else objects)]
+    if not obs:
+        raise ValueError("match_camera: no object with a surface to match")
+    render = scene.render
+    tall = max(1, round(width * render.resolution_y * render.pixel_aspect_y /
+                        (render.resolution_x * render.pixel_aspect_x)))
+    want = _reference_mask(reference, width, tall)
+    if not want.any():
+        raise ValueError("match_camera: no outline in {:s} (no alpha, no plain background)"
+                         .format(reference))
+    track = next((c for c in cam.constraints if c.type in ('TRACK_TO', 'DAMPED_TRACK')
+                  and c.target is not None and not c.mute), None)
+    bpy.context.view_layer.update()
+    place = cam.matrix_world.translation.copy()
+    base = cam.matrix_world.to_3x3().normalized()
+    aim_from = track.target.location.copy() if track else None
+    aim_world = track.target.matrix_world.translation.copy() if track else None
+    distance = (aim_world - place).length if track else 0.0
+
+    def turn(pan, tilt):
+        """The camera's turn: pan about the world's up, tilt about its own right."""
+        rot = Matrix.Rotation(math.radians(pan), 3, 'Z') @ \
+            Matrix.Rotation(math.radians(tilt), 3, base.col[0])
+        if track:
+            view = rot @ -base.col[2]
+            track.target.location = aim_from + (place + view * distance - aim_world)
+        else:
+            cam.matrix_world = Matrix.Translation(place) @ (rot @ base).to_4x4()
+        bpy.context.view_layer.update()
+
+    def score(pan, tilt):
+        turn(pan, tilt)
+        got = _silhouette(scene, obs, width)
+        if got.shape != want.shape:
+            return 0.0
+        return _overlap(got, want)
+
+    start = score(0.0, 0.0)
+    best = (start, 0.0, 0.0)
+    step = reach / 3.0
+    center = (0.0, 0.0)
+    tried = {}
+    for _round in range(5):
+        for i in (-3, -2, -1, 0, 1, 2, 3):
+            for j in (-3, -2, -1, 0, 1, 2, 3):
+                pan = max(-reach, min(reach, center[0] + i * step))
+                tilt = max(-reach, min(reach, center[1] + j * step))
+                key = (round(pan, 3), round(tilt, 3))
+                if key not in tried:
+                    tried[key] = score(pan, tilt)
+                if tried[key] > best[0]:
+                    best = (tried[key], pan, tilt)
+        center = best[1:]
+        step /= 3.0
+    turn(best[1], best[2])
+    if best[0] <= start:
+        turn(0.0, 0.0)
+        return "the camera stays: overlap of the outlines {:s}, no turn within {:s} degrees " \
+            "does better".format(_num(start), _num(reach))
+    return "camera turned {:s} degrees {:s}, {:s} {:s}: outlines overlap {:s} -> {:s}".format(
+        _num(abs(best[1])), "left" if best[1] > 0 else "right", _num(abs(best[2])),
+        "up" if best[2] > 0 else "down", _num(start), _num(best[0]))
+
+
 def _aif_in_view(scene, camera, ob):
     """qc.py's test of the box against the view, when qc.py is loaded."""
     test = globals().get("_in_view")
@@ -16205,7 +17073,27 @@ def _aif_in_view(scene, camera, ob):
 # holds, "~" a note. The score starts at 10 and loses the weight of each "-".
 _CRITIQUE_WEIGHTS = {"small": 2, "cramped": 2, "placement": 1, "headroom": 1, "sky": 1,
                      "tilted": 1, "dark": 2, "bright": 2, "separation": 2, "room": 1,
-                     "balance": 1}
+                     "balance": 1, "missing": 3, "flat": 3}
+
+
+def _picture_faults(px):
+    """What is broken in a picture rather than badly composed (rgb, 0-1): Blender's magenta of
+    an image texture whose file is missing, one flat color, render grain. Returns
+    (magenta share, spread of the brightness, grain): grain is how far a pixel differs from the
+    mean of the 8 around it, relative to their brightness (noise grows with the light), the
+    upper quartile. Fine texture counts as grain too: a hint, not a verdict."""
+    import numpy as np
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    magenta = float(((r > 0.9) & (b > 0.9) & (g < 0.15)).mean())
+    luma = px @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    spread = float(luma.std())
+    if min(luma.shape) < 8:
+        return magenta, spread, 0.0
+    pad = np.pad(luma, 1, mode="edge")
+    tall, wide = luma.shape
+    around = sum(pad[dy:dy + tall, dx:dx + wide] for dy in range(3) for dx in range(3)
+                 if (dy, dx) != (1, 1)) / 8.0
+    return magenta, spread, float(np.percentile(np.abs(luma - around) / (around + 0.05), 75))
 
 
 def _critique_box(scene, camera, objects):
@@ -16358,6 +17246,19 @@ def aif_critique(path=None, frame=None, width=320):
             _num(lit), _num(mean), _num(100 * white))))
         if mean < 0.12:
             found.append(("~", "low key", "low key: a dark picture with lit subjects"))
+    magenta, spread, grain = _picture_faults(px)
+    if magenta > 0.01:
+        found.append(("-", "missing", "{:s}% bright magenta: Blender's color of an image "
+                      "texture whose file is missing; find the image (bpy.data.images, "
+                      "filepath) or pack it".format(_num(100 * magenta))))
+    if spread < 0.004:
+        found.append(("-", "flat", "one flat color ({:s}): the camera sees nothing or only "
+                      "the background; frame() them, check the light and hide_render".format(
+                          _num(mean))))
+    elif grain > 0.02:
+        # A hint: fine texture (sand, fabric) reads as grain too.
+        found.append(("~", "grain", "grainy (noise {:s}; clean renders are under 0.01): more "
+                      "samples, film(denoise=True); or fine texture".format(_num(grain))))
     # Balance: where the detail is, by clear changes from pixel to pixel (not render noise).
     edges = np.abs(np.diff(luma, axis=1))[:-1, :] + np.abs(np.diff(luma, axis=0))[:, :-1]
     edges = edges * (edges > 0.03)
@@ -16387,12 +17288,14 @@ def aif_imgstats(path):
     luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     low, high = np.percentile(luma, [5, 95])
     saturation = (rgb.max(axis=2) - rgb.min(axis=2)).mean()
+    magenta, _spread, grain = _picture_faults(rgb)
     return ("{:d}x{:d}: brightness {:s}, contrast {:s}, {:s}% white, {:s}% black, "
-            "saturation {:s}".format(width, height, _num(float(luma.mean())),
-                                     _num(float(high - low)),
-                                     _num(100.0 * float((rgb.min(axis=2) > 0.98).mean())),
-                                     _num(100.0 * float((rgb.max(axis=2) < 0.02).mean())),
-                                     _num(float(saturation))))
+            "saturation {:s}, noise {:s}{:s}".format(
+                width, height, _num(float(luma.mean())), _num(float(high - low)),
+                _num(100.0 * float((rgb.min(axis=2) > 0.98).mean())),
+                _num(100.0 * float((rgb.max(axis=2) < 0.02).mean())), _num(float(saturation)),
+                _num(grain), ", {:s}% missing-texture magenta".format(_num(100.0 * magenta))
+                if magenta > 0.01 else ""))
 
 
 def aif_diff(first, second, out=None):
@@ -16643,11 +17546,13 @@ def _crop_settings(scene, name, width):
             (render, "resolution_percentage", percentage)]
 
 
-def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, shading=None):
+def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, shading=None,
+             gray=False):
     """Render one frame small, `fast` with Workbench; crop: only the part an object fills, in
     more detail; views: the camera's picture and three sides in one; shading: Workbench shaded
-    for a question (_SHADINGS). Returns [width, height] of the picture, which is never wider
-    than the render."""
+    for a question (_SHADINGS); gray: the picture in gray, for the values alone. Returns
+    [width, height] of the picture, which is never wider than the render; with gray a third
+    item, the shares of dark, middle and light."""
     import tempfile
     if views:
         return aif_look_views(path, width, frame)
@@ -16674,7 +17579,23 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
                 _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(pixels, path)
+        if not gray:
+            return aif_save_image(pixels, path)
+        return _gray_look(pixels, path)
+
+
+def _gray_look(pixels, path):
+    """The look in gray (Rec. 709 luma of the shown values) and one line of how much of it is
+    dark, middle and light: a picture that reads in gray reads in color."""
+    import numpy as np
+    luma = pixels[:, :, 0] * 0.2126 + pixels[:, :, 1] * 0.7152 + pixels[:, :, 2] * 0.0722
+    size = aif_save_image(np.repeat(luma[:, :, None], 3, axis=2), path)
+    dark, light = float((luma < 1 / 3).mean()), float((luma > 2 / 3).mean())
+    line = "values: dark {:.0f}%, middle {:.0f}%, light {:.0f}% (thirds of gray)".format(
+        100 * dark, 100 * (1 - dark - light), 100 * light)
+    if max(dark, light, 1 - dark - light) > 0.9:
+        line += "; nearly one value: shapes read by color alone"
+    return list(size) + [line]
 
 
 # The last pictures look rendered, by what the frame showed (_frame_print) and how it was
@@ -17606,6 +18527,101 @@ def aif_gc():
                                kind.replace("_", " "))
             for kind in kinds if before[kind] > len(getattr(bpy.data, kind))]
     return "removed " + ", ".join(gone) if gone else "nothing unused"
+
+
+def _scene_print():
+    """The numbers of the scene that scene --diff compares: per object its kind, place, turn
+    and size in the world (rounded: mm, 0.1 degree), materials, modifiers, hidden, parent;
+    the scene's frames, rate, engine, size and camera. JSON-ready."""
+    scene = bpy.context.scene
+    objects = {}
+    for ob in scene.objects:
+        world = ob.matrix_world
+        loc, rot, scale = world.decompose()
+        euler = rot.to_euler()
+        objects[ob.name] = {
+            "kind": ob.type,
+            "loc": [round(v, 3) for v in loc],
+            "rot": [round(math.degrees(v), 1) + 0.0 for v in euler],
+            "scale": [round(v, 3) for v in scale],
+            "mats": [slot.material.name if slot.material else "" for slot in
+                     getattr(ob, "material_slots", ())],
+            "mods": [mod.type for mod in getattr(ob, "modifiers", ())],
+            "hidden": bool(ob.hide_render),
+            "parent": ob.parent.name if ob.parent else "",
+        }
+    render = scene.render
+    return {"objects": objects, "scene": {
+        "frames": [scene.frame_start, scene.frame_end],
+        "fps": round(render.fps / render.fps_base, 3),
+        "engine": render.engine,
+        "size": [render.resolution_x * render.resolution_percentage // 100,
+                 render.resolution_y * render.resolution_percentage // 100],
+        "camera": scene.camera.name if scene.camera else ""}}
+
+
+def aif_scene_print_save(path):
+    """checkpoint NAME: the scene's numbers beside its .blend, for scene --diff NAME."""
+    import json
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(_scene_print(), fh)
+    return True
+
+
+def _diff_value(value):
+    if isinstance(value, list):
+        return ",".join(_num(v) if isinstance(v, (int, float)) else (v or "none")
+                        for v in value) or "none"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        return _num(value)
+    return value or "none"
+
+
+_DIFF_WORDS = {"loc": "at", "rot": "rot", "scale": "scale", "mats": "materials",
+               "mods": "modifiers", "hidden": "hidden", "parent": "parent", "kind": "kind",
+               "frames": "frames", "fps": "fps", "engine": "engine", "size": "size",
+               "camera": "camera"}
+
+
+def aif_scene_diff(path, name, limit=25):
+    """scene --diff NAME: what changed since checkpoint NAME, from the numbers kept with it.
+    Lines: + added (kind, where), - removed, ~ changed with old -> new; the scene's settings.
+    Returns the text."""
+    import json
+    with open(path, encoding="utf-8") as fh:
+        then = json.load(fh)
+    now = _scene_print()
+    old, new = then["objects"], now["objects"]
+    lines = []
+    for key, value in then["scene"].items():
+        if now["scene"].get(key) != value:
+            lines.append("~ scene: {:s} {:s} -> {:s}".format(
+                _DIFF_WORDS.get(key, key), _diff_value(value),
+                _diff_value(now["scene"].get(key))))
+    added = [n for n in new if n not in old]
+    removed = [n for n in old if n not in new]
+    changed = []
+    for n in new:
+        if n not in old:
+            continue
+        parts = ["{:s} {:s} -> {:s}".format(_DIFF_WORDS.get(key, key), _diff_value(value),
+                                             _diff_value(new[n].get(key)))
+                 for key, value in old[n].items() if new[n].get(key) != value]
+        if parts:
+            changed.append("~ {:s}: {:s}".format(n, "; ".join(parts)))
+    rows = ["+ {:s} ({:s}) at {:s}".format(n, new[n]["kind"].lower(),
+                                            _diff_value(new[n]["loc"])) for n in added]
+    rows += ["- {:s} ({:s})".format(n, old[n]["kind"].lower()) for n in removed] + changed
+    if len(rows) > limit:
+        rows = rows[:limit] + ["... {:d} more".format(len(rows) - limit)]
+    lines += rows
+    if not lines:
+        return "the same as checkpoint {:s}".format(name)
+    head = "since checkpoint {:s}: {:d} added, {:d} removed, {:d} changed".format(
+        name, len(added), len(removed), len(changed))
+    return "\n".join([head] + lines)
 
 
 def aif_summary(limit=25):

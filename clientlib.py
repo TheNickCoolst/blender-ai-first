@@ -102,7 +102,16 @@ def pid_alive(pid):
         with open("/proc/{:d}/stat".format(pid), encoding="utf-8") as fh:
             return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
-        return True
+        pass
+    if sys.platform == "darwin":
+        import subprocess
+        # No /proc there: ps says Z for such a one (a cancelled job's Blender, till its
+        # Blender reaps it), else a wait for it to end waits out its whole time.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+            return bool(stat) and not stat.startswith("Z")
+    return True
 
 
 def _pid_alive_windows(pid):
@@ -2265,6 +2274,34 @@ def old_checkpoints(key):
     return paths
 
 
+def prune_checkpoints(key):
+    """Delete the checkpoints of the Blenders that are gone (every copy of a name, not only the
+    newest old_checkpoints lists) and their folders. Returns the line for the agent."""
+    directory = session_dir()
+    live = {"checkpoints-" + session_key(session) for session in sessions(named=False)}
+    live.add("checkpoints-" + key)
+    count = size = 0
+    for folder in os.listdir(directory) if os.path.isdir(directory) else []:
+        if not folder.startswith("checkpoints-") or folder in live:
+            continue
+        where = os.path.join(directory, folder)
+        with contextlib.suppress(OSError):
+            for name in os.listdir(where):
+                path = os.path.join(where, name)
+                if name.endswith(".blend"):
+                    with contextlib.suppress(OSError):
+                        size += os.path.getsize(path)
+                        os.remove(path)
+                        count += 1
+            # Gone with its last file; what else it holds is kept, so is the folder then.
+            with contextlib.suppress(OSError):
+                os.rmdir(where)
+    if not count:
+        return "no old checkpoints"
+    return "{:d} old checkpoint{:s} deleted, {:.1f} MB freed".format(
+        count, "" if count == 1 else "s", size / 1e6)
+
+
 def checkpoint(args, blender, out):
     """checkpoint NAME, restore NAME, or the names of the checkpoints. Returns the exit code.
 
@@ -2275,6 +2312,12 @@ def checkpoint(args, blender, out):
     names = checkpoint_names(directory)
     old = old_checkpoints(blender.key())
     listed = names + ["old:" + name for name in old]
+    if getattr(args, "prune", False):
+        if args.name is not None:
+            out("checkpoint --prune takes no NAME", sys.stderr)
+            return 1
+        out(prune_checkpoints(blender.key()))
+        return 0
     if args.name is None:
         out(" ".join(listed) or "no checkpoints")
         return 0
@@ -2298,15 +2341,41 @@ def checkpoint(args, blender, out):
     return 0
 
 
+def scene_diff(blender, out, name):
+    """scene --diff NAME: the scene against checkpoint NAME's numbers. Returns the exit code."""
+    directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
+    path = os.path.join(directory, name + ".json")
+    if not os.path.isfile(path):
+        names = checkpoint_names(directory)
+        if name in names:
+            out("checkpoint {:s} has no numbers to compare (an older version made it): "
+                "restore {:s}, then checkpoint {:s} again".format(name, name, name), sys.stderr)
+        else:
+            out("No checkpoint {:s}, there are{:s}".format(
+                name, ": " + " ".join(names) if names else " none"), sys.stderr)
+        return 1
+    out(blender.run("result = _aif['aif_scene_diff']({!r}, {!r})".format(path, name), kit=True))
+    return 0
+
+
 def save_checkpoint(blender, name):
     """Keep the scene as checkpoint `name` of this Blender (a copy: its open file stays)."""
     directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
     path = os.path.join(directory, name + ".blend")
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    # In the same request: its numbers, for scene --diff NAME, never a reason to fail.
+    numbers = os.path.join(directory, name + ".json")
     blender.run(PATHS + "bpy.ops.wm.save_as_mainfile(filepath={!r}, copy=True)\n"
                 "_aif_points = globals().get('_aif_points', {{}})\n"
                 "_aif_points[{!r}] = _aif_paths(globals())\n"
-                "del _aif_paths\n".format(path, name))
+                "del _aif_paths\n"
+                "try:\n"
+                "    _aif['aif_scene_print_save']({!r})\n"
+                "except Exception:\n"
+                "    import os as _aif_os\n"
+                "    if _aif_os.path.exists({!r}):\n"
+                "        _aif_os.remove({!r})\n"
+                "    del _aif_os\n".format(path, name, numbers, numbers, numbers))
     # Blender keeps a file it replaces as NAME.blend1, a checkpoint needs no history.
     with contextlib.suppress(OSError):
         os.remove(path + "1")
@@ -2784,7 +2853,8 @@ def build_parser():
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
-    commands.add_parser("scene", help="short summary of the scene")
+    commands.add_parser("scene", help="short summary of the scene").add_argument(
+        "--diff", metavar="NAME", help="what changed since checkpoint NAME")
     commands.add_parser("gc", help="remove data nothing uses, memory comes back")
     history = commands.add_parser("history", help="the steps that worked, as replay runs them")
     history.add_argument("count", nargs="?", type=int, default=20, metavar="N",
@@ -2811,6 +2881,8 @@ def build_parser():
     run.add_argument("--atomic", action="store_true",
                      help="an error or a stop puts the scene back as it was before the step")
     run.add_argument("--quiet", action="store_true", help="no line on what the step changed")
+    run.add_argument("--dry", action="store_true", help="say what the code would change, then "
+                     "put the scene back: a try with nothing to undo")
     run.add_argument("file", nargs="?", help="file with Python code, '-' or nothing for stdin")
     commands.add_parser("reset", help="forget your variables, keep bpy and the helpers")
     commands.add_parser("undo", help="take back your last N run steps that changed the scene"
@@ -2826,6 +2898,8 @@ def build_parser():
                       help="the camera's picture and the front, side and top in one")
     look.add_argument("--shading", metavar="MODE",
                       help="Workbench: random xray matcap flat texture cavity")
+    look.add_argument("--gray", action="store_true",
+                      help="the values alone: gray, and how much is dark, middle, light")
 
     pick = commands.add_parser("pick", help="what the camera sees at a pixel of the picture")
     pick.add_argument("x", type=float)
@@ -2929,7 +3003,7 @@ def build_parser():
                         help="every frame, also those whose scene did not change")
 
     jobs = commands.add_parser("jobs", help="renders in the background")
-    jobs.add_argument("--cancel", metavar="ID")
+    jobs.add_argument("--cancel", metavar="ID", help="stop that job; all: every one that runs")
 
     wait = commands.add_parser("wait", help="until the background renders are done")
     simulate = commands.add_parser("simulate", help="bake the simulations, here or in the "
@@ -3013,6 +3087,8 @@ def build_parser():
 
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
+    point.add_argument("--prune", action="store_true", help="delete the checkpoints of "
+                       "Blenders that are gone (old:NAME)")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
     # The commands of the extensions (extensions/NAME.py), after the built-in ones: a name
     # that is taken already is refused when the extension loads.
@@ -3194,7 +3270,8 @@ def command(args, blender, out, stdin):
         blender.output, blender.output_error = printed.append, warned.append
         short = (lambda text: text) if args.full else cap
         # A step of the agent: `undo` can take it back.
-        options = dict(step=True, atomic=args.atomic, quiet=args.quiet)
+        options = dict(step=True, atomic=args.atomic, quiet=args.quiet and not args.dry,
+                       dry=args.dry)
         try:
             result = blender.run(code, kit=True, timeout=args.timeout, **options)
         except BlenderError as ex:
@@ -3213,6 +3290,14 @@ def command(args, blender, out, stdin):
         out(short(text))
         # One line on what the step changed in the scene, none when it changed nothing.
         changes = blender.response.get("changes")
+        rollback = blender.response.get("rollback") if args.dry else None
+        if args.dry and rollback and rollback.startswith("(rolled back"):
+            # A try: not in the history, nothing to save; the line says it is taken back.
+            out("dry: {:s} {:s}".format(changes or "no change to the scene", rollback),
+                sys.stderr)
+            return 0, extra
+        if rollback:
+            out(rollback, sys.stderr)
         if changes:
             out(changes, sys.stderr)
         history_add(blender, code, changes or args.quiet)
@@ -3342,13 +3427,21 @@ def command(args, blender, out, stdin):
         line = blender.run("result = _aif['aif_gc']()", kit=True)
         after = blender.ping()["result"].get("rss_mb")
         out("{:s}; Blender {} -> {} MB".format(line, before, after))
+    elif name == "scene" and args.diff:
+        return scene_diff(blender, out, args.diff), 0
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
     elif name == "look":
-        out.picture(args.file, blender.run(
-            "result = _aif['aif_look']({!r}, {:d}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
+        if args.gray and args.views:
+            out("look: --gray or --views, not both", sys.stderr)
+            return 2, 0
+        found = blender.run(
+            "result = _aif['aif_look']({!r}, {:d}, {!r}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
                 target(args.file), args.width, args.frame, args.fast, args.crop, args.views,
-                args.shading), kit=True))
+                args.shading, args.gray), kit=True)
+        out.picture(args.file, found[:2])
+        if len(found) > 2:
+            out(found[2])
     elif name == "pick":
         out(blender.run("result = _aif['aif_pick']({!r}, {!r}, {:d}, {!r})".format(
             args.x, args.y, args.width, args.frame), kit=True))
@@ -4121,16 +4214,30 @@ def apply_simulate(blender, out, job_id, force=False):
     return 0
 
 
+def read_job_state(path):
+    """The state file of a job, None when it is gone or unreadable. On Windows a job that
+    replaces its state file makes it unreadable for a moment (PermissionError): read again,
+    for a second at most, so that a job is not missed (wait said "no jobs" while it ran)."""
+    for attempt in range(20):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            if attempt == 19:
+                return None
+            time.sleep(0.05)
+
+
 def job_states(blender):
     folder = jobs_dir(blender)
     states = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if re.match(r"(render|bake)-\d+\.json$", name):
-            try:
-                with open(os.path.join(folder, name), encoding="utf-8") as fh:
-                    states.append(json.load(fh))
-            except (OSError, ValueError):
-                continue
+            state = read_job_state(os.path.join(folder, name))
+            if state is not None:
+                states.append(state)
     for state in states:
         if not state.get("pid"):
             with contextlib.suppress(OSError, ValueError):
@@ -4140,13 +4247,25 @@ def job_states(blender):
         # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            with contextlib.suppress(OSError, ValueError):
-                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
-                    state.update(json.load(fh))
+            state.update(read_job_state(os.path.join(folder, state["id"] + ".json")) or {})
             if state.get("state") in ("starting", "running"):
                 state["state"] = "failed"
-                state.setdefault("error", "the render process ended without finishing")
+                state.setdefault("error", "the render process ended without finishing" +
+                                 job_output_end(folder, state["pid"]))
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
+
+
+def job_output_end(folder, pid):
+    """The last line Blender printed before a job's process ended, as ": LINE" (a crash says
+    why there: Segmentation fault, Killed, an error), else ""."""
+    try:
+        with open(os.path.join(folder, "blender-{:d}.out".format(pid)), "rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - 4096))
+            lines = [line.strip() for line in fh.read().decode("utf-8", "replace").splitlines()]
+    except OSError:
+        return ""
+    lines = [line for line in lines if line and not line.startswith("AIF-JOB ")]
+    return ": " + lines[-1][:200] if lines else ""
 
 
 def job_line(state):
@@ -4175,28 +4294,47 @@ def job_line(state):
     return line
 
 
+def cancel_jobs(blender, states):
+    """Stop the jobs that start or run, all at once, and mark them cancelled; those that ended
+    stay as they are."""
+    states = [s for s in states if s["state"] in ("starting", "running")]
+    for state in states:
+        open(os.path.join(jobs_dir(blender), state["id"] + ".json.cancel"), "w").close()
+        if state.get("pid") and pid_alive(state["pid"]):
+            with contextlib.suppress(OSError):
+                os.kill(state["pid"], signal.SIGTERM)
+    # Waited for together. A job on another machine stops the Blender there and fetches its
+    # frames first.
+    end = time.monotonic() + (30 if any(s.get("host", "here") != "here" for s in states)
+                              else 5)
+    waiting = [s for s in states if s.get("pid")]
+    while waiting and time.monotonic() < end:
+        waiting = [s for s in waiting if pid_alive(s["pid"])]
+        if waiting:
+            time.sleep(0.1)
+    for state in states:
+        state["state"] = "cancelled"
+        with open(os.path.join(jobs_dir(blender), state["id"] + ".json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(state, fh)
+    return states
+
+
 def show_jobs(blender, out, cancel=None):
     states = job_states(blender)
+    if cancel == "all":
+        # A job may be called all too: that one alone, as named.
+        if not any(s["id"] == "all" for s in states):
+            running = cancel_jobs(blender, states)
+            out("\n".join(job_line(state) for state in running) or "no job runs")
+            return 0
     if cancel is not None:
         state = next((s for s in states if s["id"] == cancel), None)
         if state is None:
             out("No job {:s}, there are: {:s}".format(
                 cancel, " ".join(s["id"] for s in states) or "none"), sys.stderr)
             return 1
-        if state["state"] in ("starting", "running"):
-            open(os.path.join(jobs_dir(blender), cancel + ".json.cancel"), "w").close()
-            if state.get("pid") and pid_alive(state["pid"]):
-                with contextlib.suppress(OSError):
-                    os.kill(state["pid"], signal.SIGTERM)
-            # A job on another machine stops the Blender there and fetches its frames first.
-            for _ in range(300 if state.get("host", "here") != "here" else 50):
-                if not state.get("pid") or not pid_alive(state["pid"]):
-                    break
-                time.sleep(0.1)
-            state["state"] = "cancelled"
-            with open(os.path.join(jobs_dir(blender), cancel + ".json"), "w",
-                      encoding="utf-8") as fh:
-                json.dump(state, fh)
+        cancel_jobs(blender, [state])
         out(job_line(state))
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
@@ -4727,9 +4865,15 @@ def doctor(args, out):
 
 
 def batch_parts(text):
-    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command,
-    and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
-    parts, start, quote, at = [], 0, None, 0
+    """The commands of `do`, split at the ; and || outside quotes: run -c "a; b" stays one
+    command, and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
+    return [words for _joint, words in batch_steps(text)]
+
+
+def batch_steps(text):
+    """(joint, words) for each command of `do`; joint is how it follows the one before: ";"
+    (only if that one did not fail) or "||" (only if it failed)."""
+    parts, start, quote, at, joints, joint = [], 0, None, 0, [], ";"
     while at < len(text):
         char = text[at]
         if quote:
@@ -4741,31 +4885,50 @@ def batch_parts(text):
             quote = char
         elif char == "\\":
             at += 1
-        elif char == ";":
+        elif char == ";" or text.startswith("||", at):
             parts.append(text[start:at])
+            joints.append(joint)
+            joint = ";" if char == ";" else "||"
+            at += len(joint) - 1
             start = at + 1
         at += 1
     parts.append(text[start:])
+    joints.append(joint)
     found = []
-    for part in parts:
+    for joint, part in zip(joints, parts):
         words = shlex.split(part, posix=True)
         if words:
-            found.append(words)
+            found.append((joint, words))
+        elif found and joint == "||":
+            # "a || ; b": nothing to run when a fails, b still follows a.
+            continue
     return found
 
 
 def run_batch(args, blender, out, stdin):
-    """Several commands in one call: one process, one connection. Stops at the first that fails.
+    """Several commands in one call: one process, one connection. Stops at the first that fails;
+    A || B runs B only if A failed (and goes on if B works); try CMD goes on if CMD fails.
     Returns (exit code, characters of code read from files)."""
     parser = build_parser()
     extra = 0
     try:
-        parts = batch_parts(args.commands)
+        parts = batch_steps(args.commands)
     except ValueError as ex:
         # shlex: No closing quotation, No escaped character.
         out("do: {:s} in {:s}".format(str(ex).lower(), args.commands), sys.stderr)
         return 2, extra
-    for words in parts:
+    code = 0
+    for joint, words in parts:
+        if joint == "||" and not code:
+            continue
+        if joint == ";" and code:
+            return code, extra
+        tolerant = words[0] == "try"
+        if tolerant:
+            words = words[1:]
+            if not words:
+                out("do: try needs a command after it", sys.stderr)
+                return 2, extra
         if words[0] in ("start", "stop", "restart", "do", "stats"):
             out("do runs commands on the Blender that runs, not {:s}".format(words[0]),
                 sys.stderr)
@@ -4790,9 +4953,10 @@ def run_batch(args, blender, out, stdin):
                 out(str(ex), sys.stderr)
                 code, more = 2, 0
         extra += more
-        if code:
-            return code, extra
-    return 0, extra
+        if code and tolerant:
+            out("do: {:s} failed (exit {:d}), try goes on".format(words[0], code), sys.stderr)
+            code = 0
+    return code, extra
 
 
 def main(argv=None, stdin=None):
