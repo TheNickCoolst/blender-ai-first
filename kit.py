@@ -10094,7 +10094,8 @@ _PROP_LOOKS = {
     "soil": ("Soil", lambda: pbr("Soil", "#3a2a1d", 1.0)),
     "leaves": ("Leaves", lambda: pbr("Leaves", "#3f6f2a", 0.6)),
     "wax": ("Wax", lambda: pbr("Wax", "#f3ead2", 0.4)),
-    "flame": ("Flame", lambda: flat("Flame", "#ffb347", 1.0)),
+    # Glowing, not a flat color, which check asks to keep from AgX.
+    "flame": ("Flame", lambda: pbr("Flame", "#ffb347", 0.5, emission="#ffb347", strength=1.0)),
     "dial": ("Dial", lambda: pbr("Dial", "#f7f5ef", 0.5)),
     "wood": ("Wood", lambda: pbr("Wood", "#8a5a35", roughness=0.55)),
     "picture": ("Picture", lambda: pbr("Picture", "#6f8fb0", 0.6)),

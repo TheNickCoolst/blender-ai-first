@@ -136,6 +136,12 @@ def test_interior():
     check("a kind that is none: one line with all kinds", passed, text)
     passed, text = failed('interior("office", width=1)', "width")
     check("a room too small: one line", passed, text)
+    new_scene()
+    get('interior("bedroom", seed=1)')
+    _code, text = cli("check")
+    check("check: the candle of a bedroom glows, it is no flat color to keep from AgX",
+          "tone-mapped" not in text and "no-bloom" not in text,
+          text.strip().replace("\n", " | ")[:300])
 
 
 def test_help():
