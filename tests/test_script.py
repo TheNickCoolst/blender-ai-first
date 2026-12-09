@@ -79,6 +79,22 @@ def test_shot():
                 'result = [len([o for o in bpy.data.objects if o.name.startswith("Shot Side")]), '
                 'len(bpy.context.scene.timeline_markers)]')
     check("again: replaced, its marker too", found == [2, 1], str(found))
+    # recipe brief: a ball 2 m wide at z 0.5 is half in the ground; the low shot stood under
+    # the ground (z -0.35, below the ball's bottom), and check said nothing.
+    found = get('big = add("sphere", pbr("Big", "#c0392b"), "Big", loc=(0, -6, 0.5))\n'
+                'cam = shot("Low", 1, 24, subject="Big", framing="full", side="low")\n'
+                'result = round(cam.matrix_world.translation.z, 2)')
+    check("shot low of a subject sunk into the ground: the camera above the ground",
+          isinstance(found, float) and found >= 0.1, str(found))
+    get('bpy.data.objects["Shot Low"].location.z = -0.4')
+    _code, text = cli("check")
+    check("check: a camera under the ground plane, W camera-under",
+          "W camera-under" in text and "Shot Low under Ground" in text,
+          text.strip().replace("\n", " | ")[:300])
+    get('for o in [o for o in bpy.data.objects if o.name.startswith(("Shot Low", "Big"))]:\n'
+        '    bpy.data.objects.remove(o)\n'
+        'for m in [m for m in bpy.context.scene.timeline_markers if m.camera is None]:\n'
+        '    bpy.context.scene.timeline_markers.remove(m)')
     for code, needle in (('shot("X", 1, 9, subject="Ball", framing="huge")', "wide full medium"),
                          ('shot("X", 1, 9, subject="Ball", side="under")', "three-quarter"),
                          ('shot("X", 1, 9, subject="Ball", move="zoom")', "push pull orbit"),
