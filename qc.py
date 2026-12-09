@@ -793,17 +793,26 @@ def _qc21_coplanar(mine, theirs):
     return False
 
 
-def _qc21_tree(ob, shrink):
+def _qc21_tree(ob, shrink, cache=None):
     """A BVH tree of the evaluated mesh in world space; `shrink`: its faces moved 1 cm in
     towards its middle. Of two objects the smaller is shrunk: faces that only touch (a box on a
     box, a ball on the floor of a room around it) then do not meet, ones that pass through do.
-    A fixed distance, a share of a big room would lift its floor."""
+    A fixed distance, a share of a big room would lift its floor.
+    cache: {key: tree} kept from frame to frame: the tree of a mesh that is where and as it was
+    (the same points, faces, place) is built once."""
     import numpy as np
     from mathutils.bvhtree import BVHTree
     mesh = ob.data
     local = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
     mesh.vertices.foreach_get("co", local)
     matrix = np.array(ob.matrix_world)
+    key = None
+    if cache is not None:
+        import hashlib
+        key = (ob.name, shrink, len(mesh.polygons), len(mesh.loops), hashlib.sha1(
+            local.tobytes() + matrix.tobytes()).digest())
+        if key in cache:
+            return cache[key]
     points = local.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
     low, high = points.min(axis=0), points.max(axis=0)
     middle, half = (low + high) / 2, (high - low) / 2
@@ -813,12 +822,15 @@ def _qc21_tree(ob, shrink):
     factor = np.where(half > 0, np.maximum(0.5, 1 - (0.01 + ink) / np.maximum(half, 1e-9)),
                       1.0) if shrink else np.ones(3)
     points = middle + (points - middle) * factor
-    return BVHTree.FromPolygons(points.tolist(), [tuple(p.vertices) for p in mesh.polygons])
+    tree = BVHTree.FromPolygons(points.tolist(), [tuple(p.vertices) for p in mesh.polygons])
+    if key is not None:
+        cache[key] = tree
+    return tree
 
 
-def _qc21_intersect(evaluated, names):
+def _qc21_intersect(evaluated, names, cache=None):
     """Pairs of objects whose surfaces pass through each other now: [(name, name)]. Not parts
-    of one model (one parent), not a child and its parent."""
+    of one model (one parent), not a child and its parent. cache: of _qc21_tree."""
     import numpy as np
     from mathutils import Vector
     solid = [name for name in sorted(names) if evaluated[name].type == 'MESH' and
@@ -842,7 +854,7 @@ def _qc21_intersect(evaluated, names):
             size_b = float(np.linalg.norm(high_b - low_b))
             for name, shrink in ((first, size_a <= size_b), (second, size_b < size_a)):
                 if (name, shrink) not in trees:
-                    trees[name, shrink] = _qc21_tree(evaluated[name], shrink)
+                    trees[name, shrink] = _qc21_tree(evaluated[name], shrink, cache)
             if trees[first, size_a <= size_b].overlap(trees[second, size_b < size_a]):
                 found.append((first, second))
     return found
@@ -875,6 +887,8 @@ def _qc21_moving_meets(scene, objects, moving, meets):
     span = scene.frame_end - scene.frame_start
     count = min(span + 1, _MEET_FRAMES)
     before = scene.frame_current
+    # What stands still near what moves: its trees built once, not in each frame.
+    cache = {}
     try:
         for frame in sorted({scene.frame_start + round(i * span / max(1, count - 1))
                              for i in range(count)} - set(meets)):
@@ -883,7 +897,7 @@ def _qc21_moving_meets(scene, objects, moving, meets):
             evaluated = {ob.name: ob.evaluated_get(depsgraph) for ob in objects}
             names = _qc33_near_moving(evaluated, moving)
             meets[frame] = set(_qc21_intersect(evaluated, sorted(
-                names - _scenery(evaluated))))
+                names - _scenery(evaluated)), cache))
     finally:
         scene.frame_set(before)
     every = set.intersection(*meets.values())
