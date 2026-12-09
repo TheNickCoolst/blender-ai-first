@@ -11807,6 +11807,10 @@ def _stand_in(scene):
                     (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
+        if _PREVIEW and denoise:
+            # A look: half, as for a Cycles scene (_preview_samples). A room lit from inside
+            # took 7 s at 64 (light bounces between the walls), 3.5 s at 32.
+            samples = max(8, samples // 2)
         changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
                     (cycles, "denoising_prefilter", 'FAST')]
     if slow:
