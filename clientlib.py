@@ -396,18 +396,28 @@ class Reference:
         return "\n".join(line[2:] for line in self.entries[name][0][1])
 
     def unknown(self, name):
-        """One line: the topics and names that come close or mention it, else the topics."""
+        """One line: the topics and names that come close or mention it, else the topics.
+        Names spelled almost alike first, then the entries that say the word where they say
+        what they do, then the topics that mention it, then the entries that have it in their
+        options: "ground" is landscape and shadow_catcher, not run and undo."""
         import difflib
-        close = difflib.get_close_matches(name, list(self.topics) + list(self.entries), 3)
+        close = difflib.get_close_matches(name, list(self.topics) + list(self.entries), 3, 0.75)
         word = re.compile(r"(?<![\w-]){:s}(?![\w-])".format(re.escape(name)), re.I)
+        said, topics, options = [], [], []
+        for entry, places in self.entries.items():
+            lines = places[0][1]
+            # What it does: the first line after the signature, and the lines after the first.
+            head = re.split(r" {3,}", lines[0].strip(), 1)
+            if word.search(head[1] if len(head) > 1 else "") or any(
+                    word.search(line) for line in lines[1:]):
+                said.append(entry)
+            elif word.search(lines[0]):
+                options.append(entry)
         for topic, lines in self.topics.items():
             notes = [lines[0]] + [line for line in lines[1:] if not line.startswith("  ")]
             if any(word.search(line) for line in notes):
-                close.append(topic)
-        for entry, places in self.entries.items():
-            if any(word.search(line) for line in places[0][1]):
-                close.append(entry)
-        close = list(dict.fromkeys(close))[:6]
+                topics.append(topic)
+        close = list(dict.fromkeys(close + said + topics + options))[:6]
         return "no topic or name {:s}; {:s}".format(
             name, "see " + " ".join(close) if close else "topics: " + " ".join(self.listed()))
 
@@ -1358,7 +1368,10 @@ class Blender:
         if response.get("stderr"):
             self.output_error(response["stderr"])
         if not response.get("ok"):
-            raise BlenderError(response.get("error", "unknown error"))
+            error = response.get("error", "unknown error")
+            if kit:
+                error += _tried_name_help(error, code)
+            raise BlenderError(error)
         return response.get("result")
 
     def output(self, text):
@@ -1366,6 +1379,32 @@ class Blender:
 
     def output_error(self, text):
         sys.stderr.write(cap(text))
+
+
+def name_help(error, code):
+    """
+    A line for an error of code that called a helper there is none of (``ground(size=20)``):
+    the helpers `help` finds for the word. Empty when Blender already has a fix for it, or
+    when the name is not called: a variable spelled wrong has its fix from Python.
+    """
+    match = re.search(r"NameError: name '(\w+)' is not defined", error)
+    if not match or re.search(r"^fix: ", error, re.M):
+        return ""
+    name = match.group(1)
+    if not re.search(r"(?<![\w.]){:s}\s*\(".format(re.escape(name)), code or ""):
+        return ""
+    found = reference().unknown(name.lower())
+    if "; see " not in found:
+        return ""
+    return "{:s}no helper {:s}(); help: {:s}\n".format(
+        "" if error.endswith("\n") else "\n", name, found.partition("; see ")[2])
+
+
+def _tried_name_help(error, code):
+    try:
+        return name_help(error, code)
+    except Exception:  # A help that can not be read takes nothing from the error.
+        return ""
 
 
 # -----------------------------------------------------------------------------
