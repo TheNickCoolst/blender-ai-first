@@ -553,10 +553,10 @@ Rain, snow, clouds: help outdoors.
   grade SRC OUT --lut FILE.cube [--strength 1]   rendered frames (a folder) or a picture
       through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
-  scene   short summary of the scene
+  scene [--diff NAME]   the scene in short; --diff: what changed since checkpoint NAME
   inspect NAME   facts about objects (* and ? work), defaults left out
-  visible [--frame N]   how much of the picture each object covers, in %, and what is hidden
-      behind others: numbers instead of a picture
+  visible [--frame N]   how much of the picture each object covers (%), what is hidden
+      behind others
   imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
@@ -569,7 +569,7 @@ Rain, snow, clouds: help outdoors.
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
-      picture, fast like look --fast, nothing rendered
+      picture, as look --fast, nothing rendered
   check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, rendered frames
       and their video; prints only problems, E must be fixed, W is a hint; --frames: how many
       there are; --loop: the film plays round, the last frame leads into the first
@@ -18231,6 +18231,101 @@ def aif_gc():
                                kind.replace("_", " "))
             for kind in kinds if before[kind] > len(getattr(bpy.data, kind))]
     return "removed " + ", ".join(gone) if gone else "nothing unused"
+
+
+def _scene_print():
+    """The numbers of the scene that scene --diff compares: per object its kind, place, turn
+    and size in the world (rounded: mm, 0.1 degree), materials, modifiers, hidden, parent;
+    the scene's frames, rate, engine, size and camera. JSON-ready."""
+    scene = bpy.context.scene
+    objects = {}
+    for ob in scene.objects:
+        world = ob.matrix_world
+        loc, rot, scale = world.decompose()
+        euler = rot.to_euler()
+        objects[ob.name] = {
+            "kind": ob.type,
+            "loc": [round(v, 3) for v in loc],
+            "rot": [round(math.degrees(v), 1) + 0.0 for v in euler],
+            "scale": [round(v, 3) for v in scale],
+            "mats": [slot.material.name if slot.material else "" for slot in
+                     getattr(ob, "material_slots", ())],
+            "mods": [mod.type for mod in getattr(ob, "modifiers", ())],
+            "hidden": bool(ob.hide_render),
+            "parent": ob.parent.name if ob.parent else "",
+        }
+    render = scene.render
+    return {"objects": objects, "scene": {
+        "frames": [scene.frame_start, scene.frame_end],
+        "fps": round(render.fps / render.fps_base, 3),
+        "engine": render.engine,
+        "size": [render.resolution_x * render.resolution_percentage // 100,
+                 render.resolution_y * render.resolution_percentage // 100],
+        "camera": scene.camera.name if scene.camera else ""}}
+
+
+def aif_scene_print_save(path):
+    """checkpoint NAME: the scene's numbers beside its .blend, for scene --diff NAME."""
+    import json
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(_scene_print(), fh)
+    return True
+
+
+def _diff_value(value):
+    if isinstance(value, list):
+        return ",".join(_num(v) if isinstance(v, (int, float)) else (v or "none")
+                        for v in value) or "none"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        return _num(value)
+    return value or "none"
+
+
+_DIFF_WORDS = {"loc": "at", "rot": "rot", "scale": "scale", "mats": "materials",
+               "mods": "modifiers", "hidden": "hidden", "parent": "parent", "kind": "kind",
+               "frames": "frames", "fps": "fps", "engine": "engine", "size": "size",
+               "camera": "camera"}
+
+
+def aif_scene_diff(path, name, limit=25):
+    """scene --diff NAME: what changed since checkpoint NAME, from the numbers kept with it.
+    Lines: + added (kind, where), - removed, ~ changed with old -> new; the scene's settings.
+    Returns the text."""
+    import json
+    with open(path, encoding="utf-8") as fh:
+        then = json.load(fh)
+    now = _scene_print()
+    old, new = then["objects"], now["objects"]
+    lines = []
+    for key, value in then["scene"].items():
+        if now["scene"].get(key) != value:
+            lines.append("~ scene: {:s} {:s} -> {:s}".format(
+                _DIFF_WORDS.get(key, key), _diff_value(value),
+                _diff_value(now["scene"].get(key))))
+    added = [n for n in new if n not in old]
+    removed = [n for n in old if n not in new]
+    changed = []
+    for n in new:
+        if n not in old:
+            continue
+        parts = ["{:s} {:s} -> {:s}".format(_DIFF_WORDS.get(key, key), _diff_value(value),
+                                             _diff_value(new[n].get(key)))
+                 for key, value in old[n].items() if new[n].get(key) != value]
+        if parts:
+            changed.append("~ {:s}: {:s}".format(n, "; ".join(parts)))
+    rows = ["+ {:s} ({:s}) at {:s}".format(n, new[n]["kind"].lower(),
+                                            _diff_value(new[n]["loc"])) for n in added]
+    rows += ["- {:s} ({:s})".format(n, old[n]["kind"].lower()) for n in removed] + changed
+    if len(rows) > limit:
+        rows = rows[:limit] + ["... {:d} more".format(len(rows) - limit)]
+    lines += rows
+    if not lines:
+        return "the same as checkpoint {:s}".format(name)
+    head = "since checkpoint {:s}: {:d} added, {:d} removed, {:d} changed".format(
+        name, len(added), len(removed), len(changed))
+    return "\n".join([head] + lines)
 
 
 def aif_summary(limit=25):
