@@ -59,8 +59,15 @@ _FINGERPRINT = r'''
 import hashlib
 whole = hashlib.blake2b(digest_size=10)
 scene = bpy.context.scene
+frames = [scene.frame_start, scene.frame_end, scene.render.fps / (scene.render.fps_base or 1.0)]
+render = scene.render
+view = [scene.camera.name if scene.camera else None,
+        round(render.resolution_x * render.resolution_percentage / 100),
+        round(render.resolution_y * render.resolution_percentage / 100),
+        render.pixel_aspect_x / (render.pixel_aspect_y or 1.0)]
 whole.update(repr((scene.name, len(bpy.data.objects), len(bpy.data.meshes),
-                   len(bpy.data.materials), scene.camera.name if scene.camera else None)).encode())
+                   len(bpy.data.materials), scene.camera.name if scene.camera else None,
+                   frames, view)).encode())
 each = []
 for ob in scene.objects:
     data = ob.data
@@ -73,7 +80,7 @@ for ob in scene.objects:
                                for s in ob.material_slots])).encode(), digest_size=6).hexdigest()
     whole.update((ob.name + h).encode())
     each.append([ob.name, h])
-out = [whole.hexdigest(), each]
+out = [whole.hexdigest(), each, frames, view]
 '''
 
 _EXPORT = r'''
@@ -141,6 +148,10 @@ class Live:
         self.busy = False
         self.home = None
         self.picture = None  # {"path", "name", "mtime"}
+        # The animation of the scene sent last: first and last frame, frames a second.
+        self.frames = None
+        # The scene camera and the size of its pictures: {"name", "width", "height"}.
+        self.camera = None
         self.video = None  # the same, of the newest video
         self.jobs = []  # renders in the background: {"id", "state", "done", "total", "line"}
         self.ended = {}  # job id: when live.py saw it end
@@ -156,6 +167,7 @@ class Live:
                     "objects": self.objects, "pid": self.pid, "error": self.error,
                     "bytes": len(self.revisions[self.rev]["glb"]) if self.rev in self.revisions
                     else 0, "export_ms": self.export_ms, "busy": self.busy,
+                    "frames": self.frames, "camera": self.camera,
                     "timeline": [[rev, kept["step"], kept["time"], kept["objects"]]
                                  for rev, kept in self.revisions.items()],
                     "picture": {"name": self.picture["name"], "mtime": self.picture["mtime"]}
@@ -245,7 +257,7 @@ class Live:
             if clientlib.sessions() and clientlib.sessions()[0].get("pid") != pid:
                 return  # A newer Blender came up: follow that one.
             steps = clientlib.history_steps(key)
-            fingerprint, each = self.ask(blender, _in_blender(_FINGERPRINT))
+            fingerprint, each, frames, view = self.ask(blender, _in_blender(_FINGERPRINT))
             mark = (fingerprint, len(steps), steps[-1].get("time") if steps else None)
             if last is not None and fingerprint == last[0] and len(steps) > last[1]:
                 # The scene as it was, the history longer: the client writes a step into it
@@ -256,7 +268,7 @@ class Live:
                 # What was there before live.py looked: made by a step it can not name.
                 self.attribute(objects, now, len(steps) if last is not None else 0)
                 began = time.monotonic()
-                self.export(blender, key, steps, len(each))
+                self.export(blender, key, steps, len(each), frames, view)
                 spent = time.monotonic() - began
                 # A big scene: at most a third of the time goes to exports.
                 after = time.monotonic() + 2 * spent if spent > 0.3 else 0.0
@@ -295,7 +307,7 @@ class Live:
                     self.made[name][1] = changed[-1]
             self.seen = ([], [], changed[-1])
 
-    def export(self, blender, key, steps, count):
+    def export(self, blender, key, steps, count, frames=None, view=None):
         path = os.path.join(clientlib.session_dir(), "live-{:s}.glb".format(key))
         began = time.monotonic()
         try:
@@ -315,7 +327,12 @@ class Live:
                     len(self.revisions) > 1 and
                     sum(len(kept["glb"]) for kept in self.revisions.values()) > KEEP_BYTES):
                 self.revisions.popitem(last=False)
-        self.publish(rev=rev, objects=count, error="",
+        self.publish(rev=rev, objects=count, error="", frames={
+                         "start": frames[0], "end": frames[1], "fps": round(frames[2], 3)}
+                     if frames else None,
+                     camera={"name": view[0], "width": view[1], "height": view[2],
+                             "aspect": round(view[1] * view[3] / max(1, view[2]), 5)}
+                     if view and view[0] else None,
                      export_ms=round((time.monotonic() - began) * 1000), steps=self.lines(steps))
 
     @staticmethod

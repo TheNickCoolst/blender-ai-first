@@ -5,6 +5,7 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- `prop()`: a kitchen: toaster, kettle, microwave, fridge, pot, pan, apple, bread, cake, pizza. Round street props (lamp_post, trash_can, planter, bollard) no longer claim a front.
 - `interior()`: the chairs of the kitchen and dining room faced away from the table, now they face it. Furniture, props, vehicles and buildings carry a `front` property (an own model: `ob["front"] = "-Y"`); `inspect` says where the front points and what is ahead; `check` warns `tipped` (tipped over, upside down), `faces-away` (a chair with its back to its table) and `faces-wall` (the front against a wall, room behind).
 - `interior()`: skirting boards, window frames with crossbars and sills, a door casing, curtains on a rod; daylight from the sun through the windows and a bright sky as well as the ceiling light.
 - `prop()`: eight things for outside: bench, lamp_post, mailbox, trash_can, hydrant, planter, bollard, fence.
