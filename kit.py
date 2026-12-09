@@ -353,15 +353,14 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   lens_for(target=None, fill=0.6, cam=None)   set the focal length at which target (None:
       the subjects) fills that share of the picture, the camera not moved; returns it
   turntable(objects=None, turns=1, cam=None, height=0.3, lens=50)   the camera circles the
-      objects over the frame range, even speed, a clean loop
-  follow(ob, path, frames=None, turn=True)   ob moves along the curve path from start to end
-      over frames (start, end); turn: faces where it goes
+      objects over the frame range, a clean loop at even speed
+  follow(ob, path, frames=None, turn=True)   ob moves along the curve path over frames
+      (start, end); turn: it faces ahead
   cut(frame, cam)   cam is the scene camera from frame on
   match_camera(reference, objects=None, reach=20)   turn the camera to a photo's outline
-  critique [FILE] [--frame N] [--width W]   the composition by rules of thumb: size, placement,
-      headroom, tilt, exposure, separation, room ahead, balance; and faults: missing textures
-      (magenta), one flat color, grain; "-" lines to fix, with the fix; no FILE: a render W
-      wide (320)
+  critique [FILE] [--frame N] [--width W]   composition by rules of thumb (size, placement,
+      headroom, tilt, exposure, separation, balance), faults (magenta textures, one flat
+      color, grain); "-" lines with the fix; no FILE: a render W wide (320)
 ## shots: camera moves, composition, exposure over time
   dolly(distance=2.0, frames=None, cam=None, ease=True)   the camera moves that far toward
       what it looks at (negative: away) over frames (start, end), the scene's by default
