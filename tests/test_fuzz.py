@@ -392,16 +392,22 @@ def main():
             during = fuzz.ping_rss()
             ask(session, type="exec", code="del _big")
             after = fuzz.ping_rss()
-            # What macOS says itself, for a failure: footprint, getrusage's peak (bytes).
+            relieved = after
+            if sys.platform == "darwin":
+                # macOS's malloc may keep a freed block for later, counted as used until
+                # memory gets short: ask it to give it back, as memory pressure would.
+                ask(session, type="exec", code="import ctypes\nctypes.CDLL('/usr/lib/libSystem"
+                    ".B.dylib').malloc_zone_pressure_relief(None, 0)")
+                relieved = fuzz.ping_rss()
+            # What the system says itself, for a failure: getrusage's peak (KB, macOS bytes).
             seen = ask(session, type="exec", code=(
-                "import sys, resource\nmain = sys.modules['__main__']\nresult = ["
-                "getattr(main, '_memory_mb_mac', lambda: None)() if sys.platform == 'darwin' "
-                "else None, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss]")) \
+                "import resource\nresult = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss")) \
                 if os.name != "nt" else None
             check("ping's rss_mb is the memory now, not the peak (macOS: phys_footprint): up by "
                   "300 MB while a step holds it, down again once it is freed",
                   bool(held and held.get("ok")) and during - before > 250 and
-                  during - after > 250, "{} {} {} MB; {}".format(before, during, after, seen))
+                  during - min(after, relieved) > 250, "{} {} {} {} MB; peak {}".format(
+                      before, during, after, relieved, seen and seen.get("result")))
         finally:
             harness.stop(process)
             if process.poll() is None:
