@@ -1873,6 +1873,19 @@ _AUTO_GPU = []
 _AUTO_GPU_KINDS = ("OPTIX", "CUDA")
 
 
+def _nvidia_driver():
+    """True where an NVIDIA driver is installed (Linux: /proc/driver/nvidia, Windows: nvcuda.dll):
+    elsewhere device="AUTO" asks Cycles for no GPU at all, which costs nothing and starts no
+    GPU library in a machine that has none (CI runners, macOS)."""
+    import sys
+    if sys.platform.startswith("linux"):
+        return os.path.exists("/proc/driver/nvidia/version")
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return os.path.exists(os.path.join(root, "System32", "nvcuda.dll"))
+    return False
+
+
 def _auto_gpu():
     """A real GPU for Cycles, with ready kernels (_AUTO_GPU_KINDS): its kind, else None. Not a
     virtual machine's (Apple Paravirtual device: a render there never ends), not with
@@ -1880,7 +1893,7 @@ def _auto_gpu():
     if not _AUTO_GPU:
         found = None
         addon = bpy.context.preferences.addons.get("cycles")
-        if addon is not None and not _gpu_off():
+        if addon is not None and not _gpu_off() and _nvidia_driver():
             prefs = addon.preferences
             before = prefs.compute_device_type
             for kind in _AUTO_GPU_KINDS:
@@ -1888,7 +1901,8 @@ def _auto_gpu():
                     prefs.compute_device_type = kind
                 except TypeError:
                     continue
-                prefs.get_devices()
+                # Only this kind: asking all of them starts HIP, oneAPI and Metal too.
+                prefs.get_devices_for_type(kind)
                 devices = [d for d in prefs.devices if d.type == kind and
                            "paravirtual" not in d.name.lower()]
                 if devices:
