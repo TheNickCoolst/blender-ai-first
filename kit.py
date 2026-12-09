@@ -18241,9 +18241,12 @@ def aif_measure(first, second, third=None):
             raise ValueError("no object {:s}{:s}".format(
                 name, ", close: " + ", ".join(close) if close else ""))
         obs.append(ob)
-    # A camera, light or empty has no box: its place is a point.
-    boxes = [_asset_box([ob]) if _has_surface(ob) else (ob.matrix_world.translation.copy(),) * 2
-             for ob in obs]
+    # An empty: the box of what hangs under it (an imported model). A camera, light or an empty
+    # with nothing under it has no box: its place is a point.
+    boxes = []
+    for ob in obs:
+        solid = [o for o in [ob] + list(ob.children_recursive) if _has_surface(o)]
+        boxes.append(_asset_box(solid) if solid else (ob.matrix_world.translation.copy(),) * 2)
     parts = []
     for axis, letter in enumerate("xyz"):
         (low_a, high_a), (low_b, high_b) = [(box[0][axis], box[1][axis]) for box in boxes[:2]]
