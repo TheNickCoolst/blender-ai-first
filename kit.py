@@ -26,14 +26,14 @@ else set `result = ...`; print() works. Paths: from your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps may rerun. A helper name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove objects and unused data, frames
+  clear(frames=1, fps=24)   remove objects, unused data; frames
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
       materials: unlit; lit, shadow color, needs light; lit
   light(kind, name, energy, loc=(0,0,0), target=None)   kind: SUN POINT SPOT AREA
   world(color, strength=1)   background
-  camera(loc, target, lens=35)   scene camera aimed at target; frame() fits all
+  camera(loc, target, lens=35)   camera aimed at target; frame() fits all
   key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   keys them
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE if GPU, else CYCLES
 ## session: the Blender, your code, files
