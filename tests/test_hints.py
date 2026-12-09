@@ -22,7 +22,7 @@ from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
 import client  # noqa: E402
 
 # The lines an error may get, one each, at most two in all.
-ADDED = ("hint: ", "close: ", "keys: ", "takes: ", "get(")
+ADDED = ("hint: ", "close: ", "keys: ", "takes: ", "get(", "fix: ")
 # Characters of one added line, at most: one line for the agent to read, not a paragraph.
 WIDTH = 140
 
@@ -298,8 +298,9 @@ def test_close(seen):
     seen.append(text)
     start = "line 1 of your code\nAttributeError: 'Object' object has no attribute 'locaton'"
     if run("import sys\nresult = sys.version_info >= (3, 12)").strip() == "true":
-        check("a typo Python finds itself: its 'Did you mean', nothing added",
-              exit_code == 1 and text == start + ". Did you mean: 'location'?\n", short(text))
+        check("a typo Python finds itself: its 'Did you mean', and the line with it",
+              exit_code == 1 and text == start + ". Did you mean: 'location'?\n"
+              "fix: line 1: ob.location = (0, 0, 1)\n", short(text))
     else:
         # Python 3.11 (Blender 4.x) names no attribute of Blender itself: the channel does.
         check("a typo Python 3.11 finds nothing for: the close names, location first",
@@ -333,6 +334,39 @@ def test_plain():
         check("an error without a known fix comes as it is: " + code,
               exit_code == 1 and not added(text) and (expected is None or text == expected),
               short(text))
+
+
+def test_fix(seen):
+    """fix: the failing line with the one sure name in place of the wrong one; it works."""
+    fresh()
+    cases = [
+        ("a mistyped helper", "x = 1\nlght('SUN', 'Sun', 3)",
+         "fix: line 2: light('SUN', 'Sun', 3)"),
+        ("a mistyped keyword of an operator", "bpy.ops.mesh.primitive_cube_add(sise=2)",
+         "fix: line 1: bpy.ops.mesh.primitive_cube_add(size=2)"),
+        ("a mistyped key, in a line of a loop",
+         "for i in range(1):\n    ob.modifiers['Bevl'].width = 0.1",
+         "fix: line 2: ob.modifiers['Bevel'].width = 0.1"),
+    ]
+    for what, code, fix in cases:
+        exit_code, text = cli("run", "--quiet", "-c", code)
+        seen.append(text)
+        lines = code.splitlines()
+        number = int(fix.split()[2].rstrip(":"))
+        indent = lines[number - 1][:len(lines[number - 1]) - len(lines[number - 1].lstrip())]
+        lines[number - 1] = indent + fix.split(": ", 2)[2]
+        again = cli("run", "--quiet", "-c", "\n".join(lines))[0] if exit_code == 1 else None
+        check("fix: " + what + ": the line fixed, last, and it runs",
+              exit_code == 1 and text.rstrip("\n").endswith(fix) and again == 0, short(text))
+    if run("result = bpy.app.version >= (5, 0, 0)").strip() == "true":
+        # 4.x still has use_soft_shadows.
+        exit_code, text = cli("run", "--quiet", "-c",
+                              "bpy.context.scene.eevee.use_soft_shadows = True")
+        check("no fix: line where a known fix of 5.x names the way (a name spelled alike "
+              "would mislead)", exit_code == 1 and "fix: " not in text, short(text))
+    exit_code, text = cli("run", "--quiet", "-c", "bpy.data.objects['Q']")
+    check("no fix: line without one sure name", exit_code == 1 and "fix: " not in text,
+          short(text))
 
 
 def test_short(seen):
@@ -429,7 +463,7 @@ def test_robust(work):
          "bpy.data.objects['Cubee']"], cwd=work, capture_output=True, text=True, timeout=120)
     check("python3 client.py run: exit 1, the error and its hint on stderr, nothing on stdout",
           process.returncode == 1 and process.stdout == "" and
-          process.stderr.endswith("not found'\nclose: Cube\n"),
+          process.stderr.endswith("not found'\nclose: Cube\nfix: line 1: bpy.data.objects['Cube']\n"),
           "exit %d, %.1f s, %s" % (process.returncode, time.monotonic() - time_start,
                                    short(process.stdout + process.stderr)))
 
@@ -477,6 +511,7 @@ def main():
         try:
             test_fixes(seen)
             test_close(seen)
+            test_fix(seen)
             test_polls(seen)
             test_plain()
             test_short(seen)
