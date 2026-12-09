@@ -102,7 +102,16 @@ def pid_alive(pid):
         with open("/proc/{:d}/stat".format(pid), encoding="utf-8") as fh:
             return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
-        return True
+        pass
+    if sys.platform == "darwin":
+        import subprocess
+        # No /proc there: ps says Z for such a one (a cancelled job's Blender, till its
+        # Blender reaps it), else a wait for it to end waits out its whole time.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+            return bool(stat) and not stat.startswith("Z")
+    return True
 
 
 def _pid_alive_windows(pid):
@@ -4122,23 +4131,30 @@ def job_line(state):
     return line
 
 
-def cancel_job(blender, state):
-    """Stop a job that starts or runs, and mark it cancelled; one that ended stays as it is."""
-    if state["state"] not in ("starting", "running"):
-        return
-    open(os.path.join(jobs_dir(blender), state["id"] + ".json.cancel"), "w").close()
-    if state.get("pid") and pid_alive(state["pid"]):
-        with contextlib.suppress(OSError):
-            os.kill(state["pid"], signal.SIGTERM)
-    # A job on another machine stops the Blender there and fetches its frames first.
-    for _ in range(300 if state.get("host", "here") != "here" else 50):
-        if not state.get("pid") or not pid_alive(state["pid"]):
-            break
-        time.sleep(0.1)
-    state["state"] = "cancelled"
-    with open(os.path.join(jobs_dir(blender), state["id"] + ".json"), "w",
-              encoding="utf-8") as fh:
-        json.dump(state, fh)
+def cancel_jobs(blender, states):
+    """Stop the jobs that start or run, all at once, and mark them cancelled; those that ended
+    stay as they are."""
+    states = [s for s in states if s["state"] in ("starting", "running")]
+    for state in states:
+        open(os.path.join(jobs_dir(blender), state["id"] + ".json.cancel"), "w").close()
+        if state.get("pid") and pid_alive(state["pid"]):
+            with contextlib.suppress(OSError):
+                os.kill(state["pid"], signal.SIGTERM)
+    # Waited for together. A job on another machine stops the Blender there and fetches its
+    # frames first.
+    end = time.monotonic() + (30 if any(s.get("host", "here") != "here" for s in states)
+                              else 5)
+    waiting = [s for s in states if s.get("pid")]
+    while waiting and time.monotonic() < end:
+        waiting = [s for s in waiting if pid_alive(s["pid"])]
+        if waiting:
+            time.sleep(0.1)
+    for state in states:
+        state["state"] = "cancelled"
+        with open(os.path.join(jobs_dir(blender), state["id"] + ".json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(state, fh)
+    return states
 
 
 def show_jobs(blender, out, cancel=None):
@@ -4146,15 +4162,7 @@ def show_jobs(blender, out, cancel=None):
     if cancel == "all":
         # A job may be called all too: that one alone, as named.
         if not any(s["id"] == "all" for s in states):
-            running = [s for s in states if s["state"] in ("starting", "running")]
-            # Their Blenders stop at once, then each is waited for.
-            for state in running:
-                open(os.path.join(jobs_dir(blender), state["id"] + ".json.cancel"), "w").close()
-                if state.get("pid") and pid_alive(state["pid"]):
-                    with contextlib.suppress(OSError):
-                        os.kill(state["pid"], signal.SIGTERM)
-            for state in running:
-                cancel_job(blender, state)
+            running = cancel_jobs(blender, states)
             out("\n".join(job_line(state) for state in running) or "no job runs")
             return 0
     if cancel is not None:
@@ -4163,7 +4171,7 @@ def show_jobs(blender, out, cancel=None):
             out("No job {:s}, there are: {:s}".format(
                 cancel, " ".join(s["id"] for s in states) or "none"), sys.stderr)
             return 1
-        cancel_job(blender, state)
+        cancel_jobs(blender, [state])
         out(job_line(state))
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
