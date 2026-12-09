@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import clientlib  # noqa: E402
 
 PORT = 8737
-STEPS_SHOWN = 8
+# The last steps on the page (it scrolls); the timeline and /step reach every one.
+STEPS_SHOWN = 60
 # The last steps that failed, on the page between the steps.
 STEPS_FAILED = 10
 # Scenes kept for the timeline: at most this many, and this many bytes together.

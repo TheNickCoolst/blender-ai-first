@@ -73,6 +73,20 @@
   #card pre { margin: 2px 0 0; padding: 6px; background: rgba(0,0,0,.3); border-radius: 4px; overflow: auto; max-height: 9em;
               font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
   #card .x { float: right; border: 0; padding: 0 4px; background: none; }
+  #outliner { position: absolute; left: 8px; top: 44px; width: 220px; max-height: calc(55% - 52px); display: flex;
+              flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+              backdrop-filter: blur(6px); box-sizing: border-box; }
+  #outliner input { margin: 6px; padding: 3px 6px; font: inherit; color: var(--fg); background: rgba(0,0,0,.25);
+                    border: 1px solid var(--line); border-radius: 4px; }
+  #olist { overflow: auto; min-height: 0; padding-bottom: 4px; }
+  .obj { display: flex; gap: 6px; align-items: center; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+  .obj:hover { background: rgba(255,255,255,.05); } .obj.sel { background: rgba(90,176,255,.18); color: var(--sel); }
+  .obj .k { flex: none; width: 1.2em; text-align: center; color: var(--dim); font-size: 10px; }
+  .obj .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .obj .eye { flex: none; border: 0; background: none; padding: 0 2px; opacity: .55; backdrop-filter: none; }
+  .obj .eye:hover { opacity: 1; } .obj.off .nm, .obj.off .k { opacity: .4; }
+  #ocount { padding: 0 8px 4px; color: var(--dim); }
+  body.outliner #card { left: 236px; width: min(420px, calc(100% - 244px)); }
 </style>
 </head>
 <body>
@@ -82,6 +96,7 @@
   <span id="status" class="pill">connecting</span>
   <span id="info" class="pill" hidden></span>
   <span id="error" class="pill" hidden></span>
+  <button id="objs" title="The objects of the scene (key O)">Objects</button>
   <span id="jobs" class="pill" hidden title="Renders in the background (python3 client.py jobs)"></span>
   <span class="spacer"></span>
   <button id="play" hidden title="Play the animation">▶ Play</button>
@@ -93,6 +108,11 @@
 <div id="pic" hidden title="The newest picture or video of the agent: click to enlarge"><img alt=""><video muted loop autoplay playsinline hidden></video><div></div></div>
 <div id="big" hidden><img alt=""><video controls loop playsinline hidden></video></div>
 <div id="card" hidden></div>
+<div id="outliner" hidden>
+  <input id="ofilter" type="search" placeholder="Find object…" spellcheck="false">
+  <div id="ocount"></div>
+  <div id="olist"></div>
+</div>
 <div id="bottom">
   <div id="timeline" class="pill" hidden>
     <input id="slider" type="range" min="0" max="0" value="0" title="Earlier states of the scene">
@@ -132,6 +152,10 @@ controls.enableDamping = true;
 let model = null, mixer = null, sceneCamera = null, useSceneCam = false, wire = false, follow = true;
 let shownRev = -1, newestRev = 0, firstModel = true, pinned = false, loadToken = 0, timeline = [];
 let selected = null, selBox = null;
+// The three.js objects that are Blender objects (glTF nodes; not the parts of a mesh of several
+// materials), and the names the person hid in the view (kept across updates).
+let nodes = new Set();
+const hiddenNames = new Set();
 const flashes = [];
 const clock = new THREE.Clock();
 
@@ -157,11 +181,13 @@ function fit(object, animate) {
   const center = box.getCenter(new THREE.Vector3());
   const dir = camera.position.clone().sub(controls.target).normalize();
   if (dir.lengthSq() < 0.5) dir.set(0.6, 0.45, 0.8).normalize();
-  const dist = size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * 1.05;
+  // One object framed: some room around it, the scene around stays in sight.
+  const dist = size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * (object === model ? 1.05 : 1.8);
   const to = center.clone().add(dir.multiplyScalar(dist));
   camera.near = Math.max(0.001, dist / 1000); camera.far = dist * 100; camera.updateProjectionMatrix();
-  grid.position.y = box.min.y - 0.001;
-  grid.scale.setScalar(Math.max(1, Math.pow(10, Math.ceil(Math.log10(size))) / 2));
+  // The grid lies under the whole scene, also when one object is framed.
+  if (object === model) grid.position.y = box.min.y - 0.001;
+  if (object === model) grid.scale.setScalar(Math.max(1, Math.pow(10, Math.ceil(Math.log10(size))) / 2));
   if (!animate) { camera.position.copy(to); controls.target.copy(center); return; }
   const fromP = camera.position.clone(), fromT = controls.target.clone(), t0 = performance.now();
   (function step() {
@@ -174,8 +200,8 @@ function fit(object, animate) {
 // The Blender object a three.js node belongs to: GLTFLoader keeps the original name in userData.
 const blenderName = (o) => o.userData?.name ?? o.name;
 function objectNode(o) {
-  // Up to the node right below the glTF scene: a Blender object of several materials is a group.
-  while (o.parent && o.parent !== model) o = o.parent;
+  // Up to the Blender object: a Blender object of several materials is a group of meshes.
+  while (o && !nodes.has(o)) o = o.parent;
   return o;
 }
 
@@ -217,6 +243,10 @@ async function loadRev(rev) {
     const gltf = await new GLTFLoader().loadAsync("scene.glb?rev=" + rev);
     if (token !== loadToken) return;  // A newer request came while this one loaded.
     const next = gltf.scene;
+    // GLTFLoader keeps the name of each glTF node (a Blender object) in userData.name; the
+    // meshes of an object of several materials are children without it.
+    nodes = new Set();
+    next.traverse((o) => { if (o !== next && o.userData?.name !== undefined) nodes.add(o); });
     next.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     const before = model ? signature(model) : null;
     const after = signature(next);
@@ -224,6 +254,7 @@ async function loadRev(rev) {
     model = next;
     scene.add(model);
     applyWire();
+    applyHidden();
     if (before && !pinned) {
       const changed = [];
       next.traverse((o) => { if (o.isMesh && before.get(o.name || o.uuid) !== after.get(o.name || o.uuid)) changed.push(o); });
@@ -245,6 +276,7 @@ async function loadRev(rev) {
     $("empty").hidden = true;
     shownRev = rev;
     if (selected) select(findByName(selected), false);
+    showOutliner();
     showTimeline();
   } catch (err) {
     $("error").hidden = false; $("error").textContent = "load: " + err.message;
@@ -253,7 +285,7 @@ async function loadRev(rev) {
 
 function findByName(name) {
   let found = null;
-  model?.traverse((o) => { if (!found && o !== model && o.parent === model && blenderName(o) === name) found = o; });
+  for (const o of nodes) if (blenderName(o) === name) { found = o; break; }
   return found;
 }
 
@@ -284,8 +316,9 @@ $("live").onclick = () => { pinned = false; loadRev(newestRev); };
 // Click on an object: which step made it and which changed it last.
 async function select(node, fetchInfo = true) {
   if (selBox) { scene.remove(selBox); selBox = null; }
-  if (!node) { if (fetchInfo) { selected = null; $("card").hidden = true; } return; }
+  if (!node) { if (fetchInfo) { selected = null; $("card").hidden = true; markOutliner(); } return; }
   selected = blenderName(node);
+  markOutliner();
   selBox = new THREE.BoxHelper(node, 0x5ab0ff);
   scene.add(selBox);
   if (!fetchInfo) return;
@@ -320,10 +353,78 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, useSceneCam && sceneCamera ? sceneCamera : camera);
-  const hit = ray.intersectObject(model, true).find((h) => h.object.isMesh && h.object.visible);
+  const hit = ray.intersectObject(model, true).find((h) => {
+    if (!h.object.isMesh) return false;
+    for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
+    return true;
+  });
   select(hit ? objectNode(hit.object) : null);
 });
 addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); closeBig(); } });
+
+// The objects of the scene as a tree: click selects, double-click frames, the eye hides it here.
+const kind = (o) => {
+  let k = "·";
+  if (o.isCamera) return "📷";
+  o.traverse((c) => { if (c.isMesh && objectNode(c) === o) k = "▲"; });
+  return k;
+};
+function depth(o) { let d = 0; for (let p = o.parent; p && p !== model; p = p.parent) if (nodes.has(p)) d++; return d; }
+function showOutliner() {
+  if ($("outliner").hidden) return;
+  const filter = $("ofilter").value.trim().toLowerCase(), list = $("olist");
+  const rows = [];
+  let total = 0;
+  for (const o of nodes) {
+    total++;
+    const name = blenderName(o);
+    if (filter && !name.toLowerCase().includes(filter)) continue;
+    const row = document.createElement("div");
+    row.className = "obj" + (hiddenNames.has(name) ? " off" : "");
+    row.dataset.name = name;
+    row.style.paddingLeft = 6 + (filter ? 0 : 12 * depth(o)) + "px";
+    row.innerHTML = '<span class="k"></span><span class="nm"></span><button class="eye" title="Hide or show in this view (Blender keeps it)">👁</button>';
+    row.children[0].textContent = kind(o);
+    row.children[1].textContent = name;
+    row.title = name;
+    row.onclick = () => select(findByName(name));
+    row.ondblclick = () => { const n = findByName(name); if (n) fit(n, true); };
+    row.children[2].onclick = (e) => {
+      e.stopPropagation();
+      hiddenNames.has(name) ? hiddenNames.delete(name) : hiddenNames.add(name);
+      applyHidden(); showOutliner();
+    };
+    rows.push(row);
+    if (rows.length >= 2000) break;  // A huge scene: the filter finds the rest.
+  }
+  list.replaceChildren(...rows);
+  $("ocount").textContent = (filter ? rows.length + " of " : "") + total + " objects" + (hiddenNames.size ? " · " + hiddenNames.size + " hidden" : "");
+  markOutliner();
+}
+function markOutliner() {
+  for (const row of $("olist").children) row.classList.toggle("sel", row.dataset.name === selected);
+  $("olist").querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+}
+function applyHidden() {
+  for (const o of nodes) o.visible = !hiddenNames.has(blenderName(o));
+}
+function toggleOutliner() {
+  const box = $("outliner"), open = box.hidden;
+  box.hidden = !open;
+  document.body.classList.toggle("outliner", open);
+  $("objs").classList.toggle("on", open);
+  if (open) { showOutliner(); $("ofilter").focus(); }
+}
+$("objs").onclick = toggleOutliner;
+$("ofilter").oninput = showOutliner;
+$("ofilter").onkeydown = (e) => {
+  if (e.key === "Enter") { const first = $("olist").firstElementChild; if (first) { select(findByName(first.dataset.name)); fit(findByName(first.dataset.name), true); } }
+  e.stopPropagation();
+};
+addEventListener("keydown", (e) => {
+  if ((e.key === "o" || e.key === "O") && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== "INPUT") { e.preventDefault(); toggleOutliner(); }
+  if ((e.key === "f" || e.key === "F") && selected && e.target.tagName !== "INPUT") { const n = findByName(selected); if (n) fit(n, true); }
+});
 
 // Click on a step: what it made or changed lights up.
 async function showStep(n) {
