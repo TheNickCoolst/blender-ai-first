@@ -167,6 +167,23 @@ def test_build():
     check("--add builds into the scene as it is", code == 0 and both == ["Extra", "Jay"],
           text + str(both))
 
+    write("content.yaml", "frames: 1\nobjects:\n"
+          "  - {furniture: table, name: Table}\n"
+          "  - {prop: mug, name: Mug, on: Table, loc: [0.2, 0, 0]}\n"
+          "  - {vehicle: car, name: Car, loc: [4, 0, 0], paint: '#2050a0'}\n"
+          "  - {figure: 1.7, name: Hiker, loc: [-3, 0, 0]}\n"
+          "  - {rock: 0.8, loc: [0, 3, 0]}\n"
+          "camera: {loc: [0, -12, 3], target: [0, 0, 0.8]}\n")
+    code, text = cli("build", "content.yaml", "--code")
+    made = get('mug = bpy.data.objects.get("Mug")\n'
+               'result = [sorted(o.name for o in bpy.data.objects if o.type in ("MESH", '
+               '"ARMATURE") and o.parent is None), round(mug.location.z, 2) if mug else None]')
+    check("objects of the content helpers: furniture prop vehicle figure rock; on: names a "
+          "built object; the code reads prop('mug', ...)", code == 0 and isinstance(made, list)
+          and {"Table", "Mug", "Car", "Hiker Rig", "Rock"} <= set(made[0]) and
+          made[1] == 0.75 and "mug = prop('mug', " in text and
+          "hiker, hiker_rig = figure(" in text, text + str(made))
+
 
 def test_errors():
     write("typo.yaml", "frames: 1\nobjekts: []\n")
@@ -180,7 +197,11 @@ def test_errors():
     code, text = cli("build", "maker.yaml")
     check("an object without a helper that makes it: which entry, the helpers there are",
           code == 1 and "ValueError: objects[0]: name one of add text lathe tube curve extrude "
-          "mesh load light, not none" in text, text)
+          "mesh load light prop furniture vehicle building plant rock terrain figure interior "
+          "landscape town, not none" in text, text)
+    write("maker.yaml", "objects:\n  - {props: mug}\n")
+    code, text = cli("build", "maker.yaml")
+    check("a helper misspelt: the one meant", code == 1 and "not none (prop?)" in text, text)
     build = get('result = sorted(o.name for o in bpy.data.objects)')
     write("half.yaml", "objects:\n  - {add: cube, name: Good}\n"
                        "  - {add: cube, name: Bad, mat: Nope}\n")

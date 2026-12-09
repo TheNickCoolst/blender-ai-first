@@ -608,9 +608,8 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   build FILE [--add] [--code] [--to F] [--timeout S] [--plan]   a new scene (--add: into this
       one) from YAML or JSON: frames fps render world hdri sky materials objects camera steps
       shots frame post bake accept, in that order with the helpers; materials {Red: "#c0392b"};
-      objects [{add: cube, name: Box, mat: Red, loc: [0, 0, 1], rigid: {mass: 2}, key: [{frame:
-      1, ...}]}]; steps [{turntable: [Box], height: 0.3}]; --code, --to: the code it ran, to go
-      on from; --plan: a dry run
+      objects [{add: cube, name: Box, mat: Red, rigid: {mass: 2}, key: [{frame: 1, ...}]},
+      {prop: mug}]; steps [{turntable: [Box]}]; --code, --to: the code it ran; --plan: dry run
   build_scene(spec)   build as a helper: spec a dict as in the file; returns the code it ran
   recipe [NAME] [--to FILE]   tested code to start a common scene from: turntable drop wave
       night product title cloth fence chain lamps path; brief: a scene file with shots and
@@ -15060,7 +15059,9 @@ def library(text=None, add=None, kind=None, limit=10):
 _BUILD_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
                 "camera", "steps", "shots", "frame", "post", "bake", "accept")
 # Helpers that make an object: an entry of objects names one with its first argument.
-_BUILD_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light")
+_BUILD_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light",
+                 "prop", "furniture", "vehicle", "building", "plant", "rock", "terrain",
+                 "figure", "interior", "landscape", "town")
 _BUILD_MATERIALS = ("pbr", "flat", "toon", "gradient")
 # Parameters that never name an object, though their value is a string.
 _BUILD_PLAIN = {"name", "mat", "path", "kind", "style", "preset", "body", "shape", "interp",
@@ -15132,6 +15133,15 @@ class _Builder:
             variable = _build_variable(result.name)
             self.objects[result.name] = (result, variable)
             line = "{:s} = {:s}".format(variable, line)
+        elif keep and isinstance(result, tuple) and result and all(
+                isinstance(ob, bpy.types.Object) for ob in result):
+            # figure(): (mesh, armature), each by its name; what follows goes to the first.
+            names = [_build_variable(ob.name) for ob in result]
+            for ob, variable in zip(result, names):
+                self.objects[ob.name] = (ob, variable)
+            line = "{:s} = {:s}".format(", ".join(names), line)
+            self.lines.append(line)
+            return result[0]
         self.lines.append(line)
         return result
 
@@ -15141,8 +15151,12 @@ class _Builder:
             raise ValueError("{:s}: give {{helper: value, ...}}, not {!r}".format(where, entry))
         found = [k for k in entry if k in choices]
         if len(found) != 1:
+            import difflib
+            close = [] if found else [hit for key in entry for hit in difflib.get_close_matches(
+                str(key), choices, 1)]
             raise ValueError("{:s}: name one of {:s}, not {:s}".format(
-                where, " ".join(choices), " ".join(found) if found else "none"))
+                where, " ".join(choices), " and ".join(found) if found else
+                "none" + (" ({:s}?)".format(close[0]) if close else "")))
         rest = {k: v for k, v in entry.items() if k != found[0]}
         return found[0], entry[found[0]], rest
 
@@ -15182,6 +15196,9 @@ class _Builder:
                     param.kind not in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
                 break
             args.append(kwargs.pop(param.name))
+        lead = next(iter(params))
+        if not args and lead != "name" and lead in kwargs:
+            args.append(kwargs.pop(lead))  # prop('mug', ...), not prop(..., kind='mug')
         ob = self.call(where, maker, args, kwargs, keep=True)
         for key, value in after:
             values = value if isinstance(value, list) and value and all(
