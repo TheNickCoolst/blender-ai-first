@@ -8,6 +8,7 @@ Checked by numbers: markers and frame ranges, the share of the picture a subject
 cameras move, which criteria check says are met, the sizes of the pictures.
 """
 import os
+import re
 import sys
 import tempfile
 
@@ -189,6 +190,11 @@ def test_accept():
     check("check: all met, in one line, exit 0", code == 0 and
           "ok accept: 9 of 9 met: Ball visible;" in text and "E accept" not in text,
           text.strip())
+    # fills is the share of the width or height, visible the share of the area: a mug that
+    # "fills 15%+" covered 2.8 % in visible. The met line says what fills measured.
+    check("check: a met fills criterion says how much and of what", re.search(
+        r"Ball fills 40%\+ in shot 2 \(\d+(-\d+)? % of width or height\)", text) is not None,
+        text.strip())
     code, text = cli("criteria", "Box visible in shot 2", "Ball fills 90%+ at 1", "Bal moves")
     check("criteria, accept as a command: adds them, lists all", code == 0 and
           text.startswith("12 criteria:\n  Ball visible") and "  Bal moves" in text,
