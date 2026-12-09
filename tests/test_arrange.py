@@ -326,6 +326,35 @@ def test_furniture():
           found[2] == ["Long"] and found[3] == ["Wood", "Fabric"], str(found))
     passed, text = failed('furniture("chiar")', "(chair?)")
     check("a kind that is none: one line with the one meant and all kinds", passed, text)
+    found = get(BOX + 'lamp = furniture("lamp", name="Reading", lit=True)\n'
+                'bulb = bpy.data.objects["Reading bulb"]\n'
+                'low, high = box("Reading")\n'
+                'bpy.context.view_layer.update()\n'
+                'shade = lamp.material_slots[1].material\n'
+                'node = shade.node_tree.nodes["Principled BSDF"]\n'
+                'result = [bulb.type, bulb.data.type, bulb.parent.name, bulb.data.energy, '
+                'round(bulb.matrix_world.translation.z, 2), round(high[2], 2), '
+                '[round(c, 2) for c in bulb.data.color], shade.name, '
+                'node.inputs["Emission Strength"].default_value, '
+                'bpy.data.materials["Fabric"].node_tree.nodes["Principled BSDF"]'
+                '.inputs["Emission Strength"].default_value, '
+                '_aif["_qc15_lights_inside"](bpy.context.scene, '
+                'bpy.context.evaluated_depsgraph_get())]')
+    check("furniture lamp lit=True: a warm 60 W point light under the shade, its child; the "
+          "shade glows in a material of its own, the fabric stays; not inside the lamp",
+          isinstance(found, list) and found[:4] == ["LIGHT", "POINT", "Reading", 60.0] and
+          found[4] < found[5] - 0.25 and found[6][0] == 1.0 and found[6][2] < 0.6 and
+          found[7] == "Reading shade lit" and found[8] > 0 and found[9] == 0 and
+          found[10] == [], str(found))
+    found = get('furniture("lamp", name="Reading", lit=25)\n'
+                'a = bpy.data.objects["Reading bulb"].data.energy\n'
+                'furniture("lamp", name="Reading")\n'
+                'result = [a, "Reading bulb" in bpy.data.objects, '
+                'bpy.data.objects["Reading"].material_slots[1].material.name]')
+    check("lit=25: a 25 W bulb; again without lit: the bulb gone, the fabric shade back",
+          found == [25.0, False, "Fabric"], str(found))
+    passed, text = failed('furniture("table", lit=True)', "lit is for a lamp")
+    check("lit on a table: one line", passed, text)
 
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">'
