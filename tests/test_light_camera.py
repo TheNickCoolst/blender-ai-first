@@ -75,6 +75,21 @@ def test_lights():
         lit = brightness()
         check("lights({!r}): the ball is lit, not black, not blown out".format(style),
               isinstance(lit, float) and 0.03 < lit < 0.8, str(lit))
+    sky = ('bg = next(n for n in bpy.context.scene.world.node_tree.nodes '
+           'if n.type == "BACKGROUND")\n'
+           'result = [round(c, 3) for c in bg.inputs["Color"].default_value[:3]] + '
+           '[round(bg.inputs["Strength"].default_value, 2)]')
+    found = []
+    for code in ('lights("studio")', 'lights("night")', 'lights("outdoor")',
+                 'world("#000000", 0)\nlights("outdoor")'):
+        new_scene()
+        get('add("sphere", "#b0b0b0", "Ball", loc=(0, 0, 1))\n' + code)
+        found.append(get(sky))
+    check("lights night and outdoor: their sky while the world is Blender's grey; studio and "
+          "a world the agent set stay as they are",
+          found[0] == [0.051, 0.051, 0.051, 1.0] and found[1][3] == 0.08 and
+          found[1][2] > found[1][0] and found[2][3] == 0.6 and found[3] == [0, 0, 0, 0],
+          str(found))
     code, text = cli("run", "--quiet", "-c", 'lights("disco")')
     check("a style that is not there: one line with those there are",
           code == 1 and "no style 'disco', use: studio product outdoor night" in text,
