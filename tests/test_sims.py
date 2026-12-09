@@ -237,6 +237,12 @@ result = [len(pieces), len([o for o in bpy.data.objects if o.get("aif_piece_of")
                              g.rigid_body_constraint.breaking_threshold == 20 for g in glue)]''')
     check("shatter again with glue: the old pieces gone, breakable joints between neighbours",
           found == [6, 6, True, True], str(found))
+    get('vase = prop("vase", name="Vase", loc=(0, 2, 0))\n'
+        'shatter(vase, pieces=10, seed=3, when=30)\nbake()\n'
+        'camera((0, -6, 2.5), (0, 1, 0.5))')
+    code, text = cli("check")
+    check("pieces of a block and of a vase, still whole, do not flicker with each other",
+          not re.search(r"z-fight.*Piece \d+ and", text), text.strip())
     passed, text = failed('soft("Jelly", stiffness=2)', "stiffness and damping 0 to 1")
     check("soft too stiff: one line", passed, text)
 

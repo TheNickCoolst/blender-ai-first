@@ -651,7 +651,7 @@ def _qc21_zfight(evaluated, names, eye):
     """Pairs of objects with faces in one plane, facing the same way and the camera at `eye`,
     that overlap: they flicker in EEVEE and Workbench and show noise in Cycles. Not a box on
     the floor: its bottom faces away from a camera above. Not a copy in the same place: the
-    check duplicate tells that. [(name, name)]"""
+    check duplicate tells that. Not the pieces of one shatter(). [(name, name)]"""
     import numpy as np
     planes, places, boxes = {}, {}, {}
     for name in names:
@@ -687,6 +687,9 @@ def _qc21_zfight(evaluated, names, eye):
         first = ordered[i]
         for j in np.flatnonzero(overlap.sum(axis=1) >= 2) + i + 1:
             second = ordered[j]
+            whole = evaluated[first].get("aif_piece_of")
+            if whole is not None and whole == evaluated[second].get("aif_piece_of"):
+                continue  # pieces of one shatter(): they meet where they were cut
             if places[first] != places[second] and _qc21_coplanar(planes[first],
                                                                     planes[second]):
                 found.append((first, second))
