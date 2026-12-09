@@ -635,6 +635,7 @@ def _nodes(owner):
 def material(name):
     """A material with an empty node tree. The material of that name is reused if there is one:
     the objects that have it keep it, and a step that runs again makes no Name.001."""
+    _name_text(name, "material", "Gold")
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     tree = _nodes(mat)
     tree.nodes.clear()
@@ -755,6 +756,7 @@ def _ink_material(color):
 def ink(ob, width=0.03):
     """Ink outline: a second, slightly larger hull that is only visible from the inside. An
     outline the object has already gets the new width, a second one would only cost time."""
+    ob = _named(ob)
     mat = bpy.data.materials.get("Ink")
     if mat is None or "Backfacing" not in [n.name for n in _nodes(mat).nodes]:
         mat = _ink_material("#1c1626")
@@ -782,6 +784,7 @@ def _remove(objects):
 def _replace(name, ob):
     """Give the new object `ob` the name. An object that has the name already is removed, and
     what pointed to it (a child, a constraint, the scene camera) points to `ob` instead."""
+    _name_text(name, "", "Box")
     old = bpy.data.objects.get(name)
     if old is not None and old != ob:
         # `ob` takes the place of the old object in its collections, not a second one there.
@@ -830,6 +833,8 @@ def _object_mode():
 
 def _aim_point(target):
     """(x, y, z) of a point, or where an object is in the world."""
+    if isinstance(target, str):
+        target = _object_of(target, "target")
     if isinstance(target, bpy.types.Object):
         bpy.context.view_layer.update()
         return target.matrix_world.translation.copy()
@@ -1061,6 +1066,7 @@ def key(ob, frame, *paths, interp="LINEAR", **values):
 
     Blender 5 gives keys made from Python a Bezier curve, whatever the preferences say, so the
     interpolation is always set here."""
+    ob = _named(ob)
     interp = (interp or "LINEAR").upper()
     kinds = bpy.types.Keyframe.bl_rna.properties["interpolation"].enum_items.keys()
     if interp not in kinds and interp not in _EASE:
@@ -1143,6 +1149,9 @@ def _purge():
 
 def _set_fps(render, fps):
     """A frame rate such as 24 or 29.97: Blender keeps it as fps / fps_base."""
+    if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps < 10000:
+        raise ValueError("fps: frames a second, a number above 0 like 24 or 29.97, not {!r}"
+                         .format(fps))
     render.fps = max(1, round(fps))
     render.fps_base = render.fps / fps
 
@@ -1219,6 +1228,8 @@ def delete(pattern):
 
 def parent(child, parent):
     """Parent the child, or unparent it with None. It stays where it is in the world."""
+    child = _named(child, "child")
+    parent = _named(parent, "parent")
     bpy.context.view_layer.update()
     world = child.matrix_world.copy()
     child.parent = parent
@@ -1466,6 +1477,7 @@ def _random_float(nodes, low, high, seed):
 def ring(ob, count, radius, center=(0, 0), face=True):
     """ob and count - 1 linked copies on a circle around center, at the height of ob unless
     center has a z. With face, each is turned by its angle on the circle (+X points out)."""
+    ob = _named(ob)
     turn = ob.rotation_euler.z
     height = center[2] if len(center) > 2 else ob.location.z
     copies = _copies(ob, count)
@@ -1702,6 +1714,7 @@ def bisect(ob, point=(0, 0, 0), normal=(0, 0, 1), keep="below", fill=True, other
 def modifier(ob, kind, name=None, **settings):
     """Add a modifier and set its settings. The one of that name is set again instead, so that
     running a step again does not stack a second one."""
+    ob = _named(ob)
     kind = kind.upper().replace(" ", "_")
     kinds = bpy.types.Modifier.bl_rna.properties["type"].enum_items
     # The names Blender shows work too: "Subdivision Surface" is SUBSURF, "Geometry Nodes" NODES.
@@ -2030,6 +2043,21 @@ def _alive(item):
         return False
 
 
+def _name_text(name, helper, example):
+    """name, when it is a text: bpy.data.objects.get(None) is a SystemError, not a word on what
+    was wrong."""
+    if not isinstance(name, str) or not name:
+        raise TypeError("{:s}name is a text like \"{:s}\", not {!r}".format(
+            helper + ": " if helper else "", example, name))
+    return name
+
+
+def _named(item, what="object"):
+    """The object of a name, anything else as it is: for helpers whose ob may also be a scene,
+    a material or None. So aim("Cam", ...) works as aim(cam, ...) does, as in most helpers."""
+    return _object_of(item, what) if isinstance(item, str) else item
+
+
 def _object_of(item, what="object"):
     """The object of a name, or the object itself."""
     if isinstance(item, bpy.types.Object):
@@ -2051,6 +2079,8 @@ def _objects_of(objects):
         return None
     if isinstance(objects, (str, bpy.types.Object)):
         objects = [objects]
+    if not isinstance(objects, (list, tuple, set, frozenset)) and not hasattr(objects, "__iter__"):
+        raise TypeError("{!r} is no object, name of one or list of them".format(objects))
     return list(dict.fromkeys(_object_of(item) for item in objects))
 
 
@@ -2344,6 +2374,8 @@ def uv(ob, method="smart", **params):
 def join(objects, name=None):
     """Join the objects into the first one. A name replaces the object that has it, as add()."""
     obs = _objects_of(objects)
+    if name is not None:
+        _name_text(name, "join", "Table")
     if not obs:
         raise ValueError("join: no objects")
     first = obs[0]
@@ -2631,6 +2663,9 @@ def dup(ob, loc=None, rot=None, scale=None, linked=True, name=None):
     """A copy of the object in its collections, placed as given. linked: it shares the mesh, as
     scatter() copies do, so editing one edits all."""
     ob = _object_of(ob)
+    if name is not None:
+        # Before the copy is made: a wrong name leaves no copy behind.
+        _name_text(name, "dup", "Box 2")
     if name is not None and name == ob.name:
         raise ValueError("dup: name {:s} is the original's own".format(name))
     copy = ob.copy()
@@ -6219,6 +6254,7 @@ def _cam_bounds(objects):
 def aim(ob, target):
     """Turn ob (camera, light, anything) so it looks at target, a point or an object: its -Z
     axis, as cameras and lights look. A tracking constraint moves its target instead."""
+    ob = _named(ob)
     point = _aim_point(target)
     for con in ob.constraints:
         if con.type in {'TRACK_TO', 'DAMPED_TRACK'} and con.target and not con.mute:
@@ -6501,8 +6537,9 @@ def follow(ob, path, frames=None, turn=True):
     """ob goes along the curve path (an object or name) from its start to its end over the
     frames (start, end), the scene's range by default, at even speed; turn: its Y axis points
     where it goes, Z up. Returns ob."""
+    ob = _named(ob)
     scene = bpy.context.scene
-    path = bpy.data.objects[path] if isinstance(path, str) else path
+    path = _named(path, "path")
     if path.type != 'CURVE':
         raise ValueError("{:s} is no curve: make one with curve(...)".format(path.name))
     start, end = frames or (scene.frame_start, scene.frame_end)
@@ -6900,6 +6937,7 @@ def _anim_owner(ob, path):
 def fcurves(ob, path=None):
     """The F-curves of ob (and of ob.data for paths "data.x"), Blender 5 slotted actions
     included; path filters them: "location", "rotation_euler", "data.energy". Returns a list."""
+    ob = _named(ob)
     import re
     # "location[2]" is one curve: its path and its index.
     match = re.fullmatch(r"(.+)\[(\d+)\]", path or "")
@@ -6916,6 +6954,7 @@ def fcurves(ob, path=None):
 
 
 def _anim_curves(ob, path, need_keys=True):
+    ob = _named(ob)
     curves = fcurves(ob, path)
     if not curves and need_keys:
         raise ValueError("{:s} has no keys{:s}: key it first, key(ob, frame, ...)".format(
@@ -6942,6 +6981,7 @@ def shake(ob, strength=0.1, scale=8.0, path="location", seed=0):
     """Random shaking on top of ob's motion: a camera in the hand, a rumble. strength in the
     units of path (meters, or degrees for rotation_euler), scale: frames between turns. Keys
     the current value first if path has none. Again: the shake is set anew. Returns the curves."""
+    ob = _named(ob)
     curves = fcurves(ob, path)
     if not curves:
         owner, name = _anim_owner(ob, path)
@@ -7747,6 +7787,7 @@ def figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0, 0, 0),
     T-pose (its rest), posed with the arms down; walk_cycle(), ik() and pose() work on it.
     face: eyes, brows and a mouth on the head for expression() and lipsync(). build: 0.8
     slim, 1.3 stout. Again: replaced. Returns (mesh, armature)."""
+    _name_text(name, "figure", "Ada")
     if not 0.3 <= height <= 5.0 or not 0.5 <= build <= 2.0:
         raise ValueError("figure: height 0.3 to 5 m and build 0.5 to 2, not {!r}, {!r}".format(
             height, build))
@@ -8474,6 +8515,7 @@ def smoke(name="Smoke", at=(0, 0, 0), size=1.0, color="#9a9a9a", density=1.0, ri
     in wisps, thinning to nothing at its edges; fire=True: it glows hot at the bottom (flames).
     No simulation: Cycles and EEVEE render it (EEVEE in finer volume tiles), any frame on its
     own. Again: replaced. Returns the object."""
+    _name_text(name, "smoke", "Smoke")
     if size <= 0 or density <= 0:
         raise ValueError("smoke: size and density are over 0, not {!r}, {!r}".format(
             size, density))
@@ -8546,6 +8588,7 @@ def water(name="Water", size=20.0, waves=1.0, choppy=1.0, color="#1d4f6e", at=(0
     its own), waves meters high about, choppy 0 round to 2 sharp crests, moving speed times
     real time (keyed over the frame range, on past it), and a clear blue-green water
     material. Again: replaced. Returns the object."""
+    _name_text(name, "water", "Water")
     if size <= 0 or waves < 0 or not 0 <= choppy <= 3 or speed < 0:
         raise ValueError("water: size over 0, waves 0 or more, choppy 0 to 3, speed 0 or more, "
                          "not {!r}, {!r}, {!r}, {!r}".format(size, waves, choppy, speed))
@@ -9604,7 +9647,7 @@ def weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0, 0, 0), wind=
     if area <= 0 or amount <= 0 or height <= 0:
         raise ValueError("weather: area, amount and height over 0, not {!r}, {!r}, {!r}".format(
             area, amount, height))
-    name = name or kind.capitalize()
+    name = _name_text(name or kind.capitalize(), "weather", "Rain")
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     speed, per_square, size = (9.0, 25.0, 0.3) if kind == "rain" else (1.0, 6.0, 0.025)
@@ -9700,6 +9743,7 @@ def clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drif
     if not 0 <= cover <= 1 or height <= 0 or size <= 0 or scale <= 0:
         raise ValueError("clouds: cover 0 to 1, height, size and scale over 0, not {!r}, {!r}, "
                          "{!r}, {!r}".format(cover, height, size, scale))
+    _name_text(name, "clouds", "Clouds")
     _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
     half = size / 2
     data = bpy.data.meshes.new(name)
@@ -9757,6 +9801,7 @@ def terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", s
                          "{!r}".format(heights))
     if not 0 < slope < 90:
         raise ValueError("terrain_mat: slope is 0 to 90 degrees, not {!r}".format(slope))
+    _name_text(name, "terrain_mat", "Ground")
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     h0, h1 = float(heights[0]), float(heights[1])
     span = h1 - h0
@@ -9935,6 +9980,7 @@ def rig(ob, bones, name=None, weights="AUTO"):
     in world coordinates, a parent by its name; ob is bound to it, weights AUTO (bone heat;
     ENVELOPE where that fails), ENVELOPE, or NONE (vertex groups only, empty). The armature
     is named name or "<ob> Rig" and replaced when run again. Returns the armature."""
+    ob = _named(ob, "mesh")
     weights = weights.upper()
     if weights not in ("AUTO", "ENVELOPE", "NONE"):
         raise ValueError("weights is AUTO, ENVELOPE or NONE, not {!r}".format(weights))
@@ -10025,6 +10071,7 @@ def _rig_weighted(ob):
 def pose(arm, bone, frame=None, rot=None, loc=None, scale=None):
     """Pose a bone of the armature: rot in degrees (x, y, z) around the bone's own axes, loc and
     scale as in bpy; with frame, keyed there. Returns the pose bone."""
+    arm = _named(arm, "armature")
     if arm.type != 'ARMATURE':
         raise ValueError("{:s} is no armature: make one with rig(...)".format(arm.name))
     if bone not in arm.pose.bones:
@@ -10085,6 +10132,7 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
     """ob takes part in the rigid body simulation: kind ACTIVE (falls, collides) or PASSIVE
     (stays, others hit it); shape CONVEX_HULL, MESH (exact, for passive ground), BOX, SPHERE.
     Again: the settings change. Returns ob."""
+    ob = _named(ob)
     kind, shape = kind.upper(), shape.upper()
     if kind not in ("ACTIVE", "PASSIVE"):
         raise ValueError("kind is ACTIVE or PASSIVE, not {!r}".format(kind))
@@ -10103,6 +10151,7 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
 def collider(ob, friction=0.5, bounce=0.0):
     """ob stays where it is and stops what falls on it: a passive rigid body (exact shape) and a
     collision for cloth. Returns ob."""
+    ob = _named(ob)
     rigid(ob, "PASSIVE", shape="MESH", friction=friction, bounce=bounce)
     if not any(mod.type == 'COLLISION' for mod in ob.modifiers):
         ob.modifiers.new("Collision", 'COLLISION')
@@ -10115,6 +10164,7 @@ def cloth(ob, preset="cotton", pin=None, quality=5):
     pin: a vertex group (name) whose vertices stay put. The mesh needs vertices to bend: a
     plane of 4 corners can not fold, subdivide it (add('grid', ...) or modifier SUBSURF before).
     Again: the settings change. Returns the Cloth modifier."""
+    ob = _named(ob)
     if preset not in _CLOTH:
         raise ValueError("no preset {!r}, use: {:s}".format(preset, " ".join(_CLOTH)))
     if ob.type != 'MESH':
@@ -11697,6 +11747,7 @@ def grass(ob, height=0.15, density=300, color="#4d7a2b", seed=0, name="Grass"):
     tall (each 0.6 to 1.2 of it), turned and leaning at random, darker at the root, by
     Geometry Nodes (a modifier name; the blade "<ob> Blade" is hidden). More than 200000
     blades: fewer, it says so. Again: replaced. Returns the number of blades."""
+    _name_text(name, "grass", "Grass")
     import numpy as np
     ob = _object_of(ob)
     if ob.type != 'MESH':
@@ -12189,6 +12240,16 @@ def _build_after(key):
     return key in _BUILD_AFTER_NAMES
 
 
+# The parts of a scene file that hold several entries, and how they look (clientlib.PLAN_SHAPES).
+_BUILD_SHAPES = {
+    "materials": (dict, "a mapping of names to materials, {Gold: {pbr: gold}}"),
+    "objects": (list, "a list of objects, [{add: cube, name: Box}, ...]"),
+    "steps": (list, "a list of steps, [{helper: value, ...}, ...]"),
+    "shots": (list, "a list of shots, [{name: Wide, for: 2 s, ...}, ...]"),
+    "accept": ((list, str), "a criterion or a list of them, [length 5 s, no E]"),
+}
+
+
 def build_scene(spec):
     """A scene from a description: a dict of frames fps render world hdri sky materials objects
     camera steps shots frame post bake accept, done in that order with the helpers. Returns the
@@ -12201,6 +12262,9 @@ def build_scene(spec):
         close = difflib.get_close_matches(unknown[0], _BUILD_ORDER, 1)
         raise ValueError("no part {:s} in a scene{:s}; there are: {:s}".format(
             unknown[0], " (" + close[0] + "?)" if close else "", " ".join(_BUILD_ORDER)))
+    for part, (kinds, like) in _BUILD_SHAPES.items():
+        if spec.get(part) is not None and not isinstance(spec[part], kinds):
+            raise ValueError("{:s}: {:s}, not {!r}".format(part, like, spec[part]))
     b = _Builder()
     if "frames" in spec or "fps" in spec:
         b.call("frames", "clear", [spec.get("frames", 1)], {"fps": spec.get("fps", 24)})

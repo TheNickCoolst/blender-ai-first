@@ -59,6 +59,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: the client without a Blender (none for this platform)
         if: steps.build.outputs.blender == ''
         run: |
@@ -138,6 +140,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
 
   macos-intel:
     name: macOS Intel, bpy 4.5
@@ -168,6 +172,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: Pictures of failed visual tests
         if: failure()
         uses: actions/upload-artifact@v5
@@ -222,6 +228,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
+          # The property tests try ten times as many inputs as on a push.
+          AIF_PROP_RUNS: "3000"
       - name: Crash files of Blender
         if: failure()
         shell: pwsh
