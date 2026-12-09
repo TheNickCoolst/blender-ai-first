@@ -10610,7 +10610,7 @@ def _interior_plan(kind, w, d, rng):
         add_("prop", "candle", -0.08, 0.0, 0, on="night table 2")
         add_("prop", "book", 0.1, 0.02, 15, on="night table 2")
         add_("prop", "rug", 0.0, back - 2.4, 0, height=0.012)
-        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.3, height=0.55)
+        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.3, height=0.45)
         shelf_of_books(right - 0.17, -0.6, -90, "shelf")
         add_("prop", "plant", left + 0.35, -d / 2 + 0.6, 0, height=0.9)
     elif kind == "office":
@@ -10658,17 +10658,128 @@ def _interior_plan(kind, w, d, rng):
         add_("furniture", "cabinet", left + 0.25, 0.0, 90, label="sideboard", width=1.6,
              depth=0.45, height=0.8)
         add_("prop", "bowl", 0.4, 0.0, 0, on="sideboard")
-        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.35, height=0.7)
+        add_("prop", "frame", right - 0.002, 0.0, -90, z=1.3, height=0.7)
         add_("prop", "plant", right - 0.42, back - 0.42, 0, height=1.1)
     return plan
+
+def _interior_trim(name, w, d, height, windows, door, curtains):
+    """The finish of an interior(): skirting along the walls, frames, crosses and sills in the
+    windows, a casing round the door (one object "NAME trim"), and curtains beside each
+    window ("NAME curtains"). windows: [(x, width, height, sill)] on the N wall, door: (x,
+    width, height) on the S wall. Returns the objects."""
+    import bmesh
+    bm = bmesh.new()
+    back, front, skirt = d / 2, -d / 2, 0.08
+    # Skirting boards, the door left open.
+    door_x, door_w, door_h = door
+    for x0, x1 in ((-w / 2, door_x - door_w / 2 - 0.07), (door_x + door_w / 2 + 0.07, w / 2)):
+        if x1 > x0:
+            _block(bm, (x0, front, 0.0), (x1, front + 0.015, skirt))
+    _block(bm, (-w / 2, back - 0.015, 0.0), (w / 2, back, skirt))
+    for sx in (-1, 1):
+        x = sx * w / 2
+        _block(bm, (min(x, x - sx * 0.015), front + 0.015, 0.0),
+               (max(x, x - sx * 0.015), back - 0.015, skirt))
+    # The door's casing, standing out of the wall a little.
+    for x0, x1 in ((door_x - door_w / 2 - 0.07, door_x - door_w / 2),
+                   (door_x + door_w / 2, door_x + door_w / 2 + 0.07)):
+        _block(bm, (x0, front, 0.0), (x1, front + 0.02, door_h + 0.07))
+    _block(bm, (door_x - door_w / 2, front, door_h), (door_x + door_w / 2, front + 0.02,
+                                                       door_h + 0.07))
+    # Windows: a frame in the middle of the wall, a cross of bars, a sill inside.
+    rod = []
+    for x, wide, high, sill in windows:
+        y0, y1 = back + 0.05, back + 0.1
+        bar = 0.05
+        left, right, low, top = x - wide / 2, x + wide / 2, sill, sill + high
+        for lo, hi in (((left, y0, low), (left + bar, y1, top)),
+                       ((right - bar, y0, low), (right, y1, top)),
+                       ((left + bar, y0, low), (right - bar, y1, low + bar)),
+                       ((left + bar, y0, top - bar), (right - bar, y1, top)),
+                       ((x - bar / 2, y0, low + bar), (x + bar / 2, y1, top - bar)),
+                       ((left + bar, y0, low + high * 0.62), (x - bar / 2, y1,
+                                                              low + high * 0.62 + bar * 0.7)),
+                       ((x + bar / 2, y0, low + high * 0.62), (right - bar, y1,
+                                                               low + high * 0.62 + bar * 0.7))):
+            _block(bm, lo, hi)
+        _block(bm, (left - 0.06, back - 0.05, sill - 0.03), (right + 0.06, y0, sill))
+        if curtains:
+            start = len(bm.verts)
+            _vrod(bm, (max(left - 0.45, -w / 2 + 0.02), back - 0.09, top + 0.18),
+                  (min(right + 0.45, w / 2 - 0.02), back - 0.09, top + 0.18), 0.012)
+            rod.append(start)
+            bm.verts.ensure_lookup_table()
+    for start in rod:
+        _faces_from(bm, start, 1)
+    data = bpy.data.meshes.new(name + " trim")
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(bpy.data.materials.get("Trim paint") or plastic("Trim paint",
+                                                                           "#f4f3ef", 0.35))
+    data.materials.append(bpy.data.materials.get("Curtain rod") or metal("Curtain rod",
+                                                                          "steel", 0.3))
+    made = [_shape_object(name + " trim", data, None)]
+    if curtains:
+        bm = bmesh.new()
+        for x, wide, high, sill in windows:
+            top = sill + high + 0.15
+            for x0, x1 in ((x - wide / 2 - 0.42, x - wide / 2 + 0.08),
+                           (x + wide / 2 - 0.08, x + wide / 2 + 0.42)):
+                # Not past the side walls.
+                _curtain(bm, max(x0, -w / 2 + 0.03), min(x1, w / 2 - 0.03), back - 0.09, top,
+                         0.02)
+        data = bpy.data.meshes.new(name + " curtains")
+        bm.to_mesh(data)
+        bm.free()
+        data.materials.append(bpy.data.materials.get("Curtain") or fabric("Curtain",
+                                                                          "#c9bfae", 0.9))
+        ob = _shape_object(name + " curtains", data, None)
+        _smooth(data, True)
+        made.append(ob)
+    return made
+
+
+def _curtain(bm, x0, x1, y, top, bottom, folds=4, depth=0.05, thick=0.004):
+    """A hanging curtain in bm from x0 to x1, its middle on y, top to bottom high: folds
+    in waves along x, deeper near the floor; thin and closed. Its faces."""
+    import bmesh
+    across, down = max(4, folds * 6), 10
+    layers = []
+    for side in (thick / 2, -thick / 2):
+        grid = []
+        for j in range(down + 1):
+            z = top - (top - bottom) * j / down
+            deep = depth * (0.6 + 0.4 * j / down)
+            grid.append([bm.verts.new((x0 + (x1 - x0) * i / across,
+                                       y + deep * math.sin(2 * math.pi * folds * i / across) +
+                                       side, z)) for i in range(across + 1)])
+        layers.append(grid)
+    front, rear = layers
+    faces = []
+    for j in range(down):
+        for i in range(across):
+            faces.append(bm.faces.new((front[j][i], front[j][i + 1], front[j + 1][i + 1],
+                                       front[j + 1][i])))
+            faces.append(bm.faces.new((rear[j + 1][i], rear[j + 1][i + 1], rear[j][i + 1],
+                                       rear[j][i])))
+        for i in (0, across):
+            faces.append(bm.faces.new((front[j][i], front[j + 1][i], rear[j + 1][i],
+                                       rear[j][i])))
+    for j in (0, down):
+        for i in range(across):
+            faces.append(bm.faces.new((front[j][i], front[j][i + 1], rear[j][i + 1],
+                                       rear[j][i])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    return faces
 
 
 def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
              seed=0, cam=True, lamp=True, name="Interior", loc=(0, 0, 0)):
     """A furnished room: room() with a door and two windows, the furniture() and prop()s of
     kind (living bedroom office kitchen dining; interior() alone: {kind: size}) placed as
-    people do; lamp: an area light at the ceiling, cam: the scene camera in a corner looking
-    in. width, depth: other sizes, height the ceiling; wall, floor: materials (floor None:
+    people do, with skirting, window frames, a door casing and curtains; lamp: a light at
+    the ceiling and the sun through the windows (and a sky), cam: the camera in a corner.
+    width, depth: other sizes, height the ceiling; wall, floor: materials (floor None:
     boards). seed: other books. Returns the walls; everything else their children."""
     if kind is None:
         return dict(INTERIORS)
@@ -10693,11 +10804,13 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
         if kind == "kitchen" else bpy.data.materials.get("Floor boards") or stripes(
             pbr("Floor boards", "#a67c52", 0.45), scale=5, colors=("#a97f55", "#9a734d"),
             axis="X"))
-    walls = room(w, d, height, 0.15, doors=[("S", w / 4, 0.9, 2.05)],
-                 windows=[("N", -w / 4, 1.2, 1.3, 0.9), ("N", w / 4, 1.2, 1.3, 0.9)]
-                 if kind != "kitchen" else [("N", 0.0, 1.2, 1.0, 1.05)],
+    windows = ([(-w / 4, 1.2, 1.3, 0.9), (w / 4, 1.2, 1.3, 0.9)] if kind != "kitchen" else
+               [(0.0, 1.2, 1.0, 1.05)])
+    door = (w / 4, 0.9, 2.05)
+    walls = room(w, d, height, 0.15, doors=[("S",) + door],
+                 windows=[("N",) + window for window in windows],
                  mat=_mat(wall), floor=floor_mat, ceiling=True, name=name, loc=(0, 0, 0))
-    made, labelled = [], {}
+    made, labelled = _interior_trim(name, w, d, height, windows, door, kind != "kitchen"), {}
     for what, item, x, y, rot, options in _interior_plan(kind, w, d, random.Random(seed)):
         options = dict(options)
         label = options.pop("label", None)
@@ -10728,8 +10841,13 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
             labelled[label] = ob
         made.append(ob)
     if lamp:
-        made.append(light("AREA", name + " Light", 8.0 * w * d, (0.0, 0.0, height - 0.03),
-                          color=kelvin(4800), size=min(w, d) * 0.4))
+        made.append(light("AREA", name + " Light", 4.0 * w * d, (0.0, 0.0, height - 0.03),
+                          color=kelvin(3500), size=min(w, d) * 0.4))
+        # Daylight: the sun in through the windows, slanting onto the floor; a bright sky.
+        made.append(light("SUN", name + " Sun", 3.5, (w * 0.3, d / 2 + 4.0, height + 2.5),
+                          color=kelvin(5600), target=(0.0, -d / 4, 0.0),
+                          angle=math.radians(2)))
+        world("#d6e4f2", 0.8)
     if cam:
         made.append(camera((-w / 2 + 0.35, -d / 2 + 0.35, min(1.6, height - 0.4)),
                            (w * 0.2, d * 0.25, 0.9), lens=20, name=name + " Camera"))
