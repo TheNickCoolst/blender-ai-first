@@ -1,0 +1,28 @@
+name: diag-tmp
+on:
+  push:
+    branches: [claude/project-thread-6bgnkj]
+    paths: [".github/workflows/diag-tmp.yml", ".github/diag_mem.py"]
+jobs:
+  mem:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cycle: [any, stable]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libx11-6 libxrender1 libxxf86vm1 \
+            libxfixes3 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libglx-mesa0 \
+            libgl1-mesa-dri libgomp1
+      - id: build
+        run: python tests/daily_build.py --arch x86_64 --cycle ${{ matrix.cycle }} --dir "$RUNNER_TEMP/blender" >> "$GITHUB_OUTPUT"
+      - run: |
+          B="${{ steps.build.outputs.blender }}"
+          ldd "$B" | grep -iE "malloc|tbb|jemalloc|mimalloc" || true
+          "$B" -b --factory-startup --python-exit-code 1 --python .github/diag_mem.py 2>&1 | tail -40
