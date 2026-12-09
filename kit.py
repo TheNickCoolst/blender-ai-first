@@ -17577,25 +17577,18 @@ def _srgb_code(code):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def aif_visible(frame=None, width=160):
-    """How much of the picture each object covers, by a flat render with one color per object:
-    numbers instead of a picture. Objects in front of the camera that cover nothing are hidden
-    behind others. Returns one line."""
+def _object_labels(scene, obs, width, frame=None):
+    """Which object each pixel of the camera's picture shows, by a flat render with one color per
+    object, `width` pixels across: an array of indexes into obs, -1 for the background (rows from
+    the top). At most 215 objects tell apart."""
     import tempfile
     import numpy as np
-    scene = bpy.context.scene
-    if scene.camera is None:
-        raise RuntimeError("no camera: make one with camera(...)")
-    obs = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render]
-    if not obs:
-        return "no objects"
-    if len(obs) > 215:
-        obs = obs[:215]
+    obs = obs[:215]
     codes = {}
     changes = [(ob, "color", None) for ob in obs]
     for index, ob in enumerate(obs):
         code = (40 + (index % 6) * 40, 40 + (index // 6 % 6) * 40, 40 + (index // 36) * 40)
-        codes[code] = ob.name
+        codes[code] = index
         changes[index] = (ob, "color", tuple(_srgb_code(c) for c in code) + (1.0,))
     render = scene.render
     shading = scene.display.shading
@@ -17624,15 +17617,32 @@ def aif_visible(frame=None, width=160):
                 image.color_mode = mode
                 scene.frame_set(now)
         pixels = aif_pixels(path)
-    total = pixels.shape[0] * pixels.shape[1]
+    labels = np.full(pixels.shape[:2], -1, dtype=int)
     alpha = pixels[:, :, 3] > 0.5
     rgb = np.round(pixels[:, :, :3][alpha] * 255).astype(int)
     keys = np.array(list(codes), dtype=int)
-    counts = {}
     if len(rgb):
         nearest = np.abs(rgb[:, None, :] - keys[None, :, :]).sum(axis=2).argmin(axis=1)
-        for index, count in zip(*np.unique(nearest, return_counts=True)):
-            counts[codes[tuple(keys[index])]] = int(count)
+        labels[alpha] = np.array([codes[tuple(k)] for k in keys])[nearest]
+    return labels
+
+
+def aif_visible(frame=None, width=160):
+    """How much of the picture each object covers, by a flat render with one color per object:
+    numbers instead of a picture. Objects in front of the camera that cover nothing are hidden
+    behind others. Returns one line."""
+    import numpy as np
+    scene = bpy.context.scene
+    if scene.camera is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    obs = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render][:215]
+    if not obs:
+        return "no objects"
+    labels = _object_labels(scene, obs, width, frame)
+    total = labels.size
+    counts = {}
+    for index, count in zip(*np.unique(labels[labels >= 0], return_counts=True)):
+        counts[obs[index].name] = int(count)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     camera = scene.camera.evaluated_get(depsgraph)
     hidden = sorted(ob.name for ob in obs if ob.name not in counts and
@@ -17642,7 +17652,7 @@ def aif_visible(frame=None, width=160):
     if len(counts) > 8:
         parts.append("{:d} more".format(len(counts) - 8))
     line = ", ".join(parts) or "nothing"
-    line += "; background {:s}%".format(_num(100.0 * (total - int(alpha.sum())) / total))
+    line += "; background {:s}%".format(_num(100.0 * int((labels < 0).sum()) / total))
     if hidden:
         line += "; in view but hidden behind others: " + ", ".join(hidden[:6])
     return line
@@ -18181,6 +18191,11 @@ def aif_critique(path=None, frame=None, width=320):
                 later = (other, _critique_box(scene, camera, subjects))
                 scene.frame_set(frame)
         right = camera.matrix_world.to_3x3().col[0].normalized()
+        # Which object each pixel shows, for the light on each subject.
+        labels, shown = None, []
+        if len(subjects) > 1:
+            shown = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render]
+            labels = _object_labels(scene, shown, px.shape[1], frame)
     finally:
         if scene.frame_current != now:
             scene.frame_set(now)
@@ -18273,6 +18288,8 @@ def aif_critique(path=None, frame=None, width=320):
             _num(lit), _num(mean), _num(100 * white))))
         if mean < 0.12:
             found.append(("~", "low key", "low key: a dark picture with lit subjects"))
+        if labels is not None:
+            found += _critique_light(px, luma, labels, shown, subjects)
     magenta, spread, grain = _picture_faults(px)
     if magenta > 0.01:
         found.append(("-", "missing", "{:s}% bright magenta: Blender's color of an image "
@@ -18304,6 +18321,35 @@ def aif_critique(path=None, frame=None, width=320):
     order = {"-": 0, "~": 1, "+": 2}
     return [head] + ["{:s} {:s}".format(sign, text)
                      for sign, _k, text in sorted(found, key=lambda f: order[f[0]])]
+
+
+def _critique_light(px, luma, labels, shown, subjects):
+    """The subjects that the light misses or burns out while the others are lit well: one line
+    each, worst first, three at most. labels: which of `shown` each pixel shows."""
+    import numpy as np
+    if labels.shape != luma.shape:
+        # A picture of another size (critique FILE): the labels scaled to it.
+        rows = (np.arange(luma.shape[0]) * labels.shape[0] / luma.shape[0]).astype(int)
+        cols = (np.arange(luma.shape[1]) * labels.shape[1] / luma.shape[1]).astype(int)
+        labels = labels[rows][:, cols]
+    found = []
+    wanted = set(subjects)
+    for index, ob in enumerate(shown):
+        mine = labels == index
+        share = float(mine.mean())
+        if ob not in wanted or share < 0.01:
+            continue
+        lit = float(luma[mine].mean())
+        white = float((px[mine].min(axis=1) > 0.98).mean())
+        if lit < 0.06:
+            found.append((lit, ("-", "unlit", "{:s} is in the dark ({:s}) while the rest is lit: "
+                                "a light aimed at it, light(\"AREA\", ..., target=\"{:s}\"), or a "
+                                "lighter color".format(ob.name, _num(lit), ob.name))))
+        elif white > 0.4:
+            found.append((-white, ("-", "burnt", "{:s} burns out: {:s}% of it clipped white; "
+                                   "less light on it or a darker color".format(
+                                       ob.name, _num(100 * white)))))
+    return [line for _key, line in sorted(found, key=lambda f: f[0])[:3]]
 
 
 def aif_imgstats(path):
