@@ -6,8 +6,10 @@ Starts one headless Blender and drives it through client.py, the way an agent do
 Blender renders in the background; the first stays free meanwhile.
 """
 import contextlib
+import json
 import os
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -114,6 +116,72 @@ def test_timeout():
           code == 0 and 1.5 < took < 6 and "/" in text and "frames" in text,
           "{} ({:.1f} s)".format(text.strip(), took))
     cli("jobs", "--cancel", job)
+
+
+def job_pid(job, least_done=0, timeout=90):
+    """The process of a running job once it has done that many frames, None if it never does."""
+    import clientlib
+    blender = clientlib.Blender()
+    end = time.monotonic() + timeout
+    try:
+        while time.monotonic() < end:
+            for state in clientlib.job_states(blender):
+                if state["id"] == job and state["state"] == "running" and \
+                        state.get("done", 0) >= least_done and state.get("pid"):
+                    return state["pid"]
+            time.sleep(0.2)
+    finally:
+        blender.close()
+    return None
+
+
+def crash(pid):
+    """Kill a job's Blender as a crash would: no last state, no clean up."""
+    import clientlib
+    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    end = time.monotonic() + 20
+    while clientlib.pid_alive(pid) and time.monotonic() < end:
+        time.sleep(0.1)
+
+
+def test_restart():
+    """A job whose Blender crashed starts again by itself and renders only what is missing."""
+    import clientlib
+    get('render_setup(320, 180, samples=16, engine="CYCLES")')
+    code, text = cli("render", "out/crash", "--start", "1", "--end", "6", "--detach")
+    job = text.split(":")[0]
+    pid = job_pid(job, least_done=2)
+    first = os.path.getmtime("out/crash/0001.png") if pid else None
+    if pid:
+        crash(pid)
+    code, text = cli("jobs")
+    line = [line for line in text.splitlines() if line.startswith(job + ":")]
+    check("a job whose Blender crashed: started again, jobs says so and why",
+          pid and line and "started again after a crash" in line[0] and "failed" not in line[0],
+          repr(text.strip()))
+    code, text = cli("wait", job, "--timeout", "100")
+    files = sorted(os.listdir("out/crash")) if os.path.isdir("out/crash") else []
+    check("it finishes: every frame there, the done line names the restart",
+          code == 0 and text.startswith(job + ": done") and "started again after a crash" in
+          text and len(files) == 6, repr("{} | {}".format(text.strip(), files)))
+    check("the frames from before the crash stay, not rendered twice", first is not None and
+          os.path.getmtime("out/crash/0001.png") == first, str(first))
+    # Again and again: after JOB_RESTARTS tries it stays failed.
+    code, text = cli("render", "out/crash2", "--start", "1", "--end", "6", "--detach")
+    job = text.split(":")[0]
+    folder = clientlib.jobs_dir(clientlib.Blender())
+    with open(os.path.join(folder, job + ".launch"), encoding="utf-8") as fh:
+        how = json.load(fh)
+    how["restarts"] = clientlib.JOB_RESTARTS
+    with open(os.path.join(folder, job + ".launch"), "w", encoding="utf-8") as fh:
+        json.dump(how, fh)
+    pid = job_pid(job)
+    if pid:
+        crash(pid)
+    code, text = cli("wait", job, "--timeout", "10")
+    check("crashed as often as it may start again: failed, with why",
+          code == 1 and text.startswith(job + ": failed at ") and "ended without finishing" in
+          text, repr(text.strip()))
 
 
 def test_budget():
@@ -329,7 +397,8 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_detach, test_cancel, test_cancel_all, test_timeout, test_budget, test_bpy_retry,
+            for test in (test_detach, test_cancel, test_cancel_all, test_timeout, test_restart,
+                         test_budget, test_bpy_retry,
                          test_last_state, test_priority, test_help):
                 test()
             test_old_jobs(directory)

@@ -721,6 +721,31 @@ def scene_plan(spec):
     return None, lines
 
 
+def recipe_example(name):
+    """How a recipe calls the helper `name`, as `help NAME` shows it under the entry: the first
+    statement of the tested recipes that calls it (3 lines at most), None when none does."""
+    for recipe, (_what, code, _then) in RECIPES.items():
+        lines = code.split("\n")
+        for number, line in enumerate(lines):
+            # A call without arguments (bake()) shows nothing the entry does not.
+            if line.lstrip().startswith("#") or not re.search(
+                    r"(?<![\w.])" + re.escape(name) + r"\((?!\))", line):
+                continue
+            # The whole statement: on to the line where its brackets close.
+            taken, depth = [], 0
+            for more in lines[number:number + 3]:
+                taken.append(more)
+                depth += sum(more.count(c) for c in "([{") - sum(more.count(c) for c in ")]}")
+                if depth <= 0:
+                    break
+            if depth > 0:
+                taken[-1] += " ..."
+            indent = min(len(t) - len(t.lstrip()) for t in taken if t.strip())
+            return "e.g. (recipe {:s}):\n{:s}".format(recipe, "\n".join(
+                "    " + t[indent:] for t in taken))
+    return None
+
+
 def recipe_text(name):
     """The code of a recipe with what it makes and the commands before and after it."""
     import textwrap
@@ -1114,6 +1139,9 @@ def show_help(names, out):
             out(ref.topic(key))
         elif key in ref.entries:
             out(ref.entry(key))
+            example = recipe_example(key)
+            if example:
+                out(example)
         else:
             out(ref.unknown(key), sys.stderr)
             code = 1
@@ -3904,7 +3932,10 @@ if JOB.get("relative"):
 
 def write(**state):
     state.update(id=JOB["id"], total=len(JOB["frames"]), pid=os.getpid(),
-                 directory=JOB["shown"], started=JOB["started"])
+                 directory=JOB["shown"], started=JOB["started"], skipped=skipped)
+    if os.environ.get("AIF_JOB_RESTARTED"):
+        state.update(restarts=int(os.environ.get("AIF_JOB_RESTARTS", "1")),
+                     restarted=os.environ["AIF_JOB_RESTARTED"])
     with open(JOB["state"] + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(state, fh)
     for attempt in range(50):
@@ -3920,9 +3951,18 @@ def write(**state):
     # For the job on this side of ssh (render --detach A,B), which reads what this one prints.
     print("AIF-JOB " + json.dumps(state), flush=True)
 
-done = 0
+# Started again after a crash (job_restart): the frames this job wrote before stay, but the last
+# of them, which the crash may have cut short.
+frames, skipped = JOB["frames"], 0
+if os.environ.get("AIF_JOB_RESTARTED"):
+    written = [f for f in frames if os.path.exists(os.path.join(JOB["directory"], "%04d.png" % f))
+               and os.path.getmtime(os.path.join(JOB["directory"], "%04d.png" % f)) >=
+               JOB["started"] - 1]
+    keep = set(written[:-1])
+    frames, skipped = [f for f in frames if f not in keep], len(keep)
+done = skipped
 try:
-    write(state="running", done=0)
+    write(state="running", done=done)
     bpy.ops.wm.open_mainfile(filepath=JOB["blend"])
     kit = _aif_kit_load(JOB["kit"], JOB["cache"])
     if kit is None:
@@ -3943,7 +3983,7 @@ try:
     import contextlib
     with kit["_png"](scene.render.image_settings), (
             kit["_previewing"]() if JOB.get("draft") else contextlib.nullcontext()):
-        for frame in JOB["frames"]:
+        for frame in frames:
             if os.path.exists(JOB["state"] + ".cancel"):
                 write(state="cancelled", done=done, seconds=time.time() - began)
                 break
@@ -4209,6 +4249,10 @@ def detach_render(args, blender, out):
         # In a file of its own: the job writes its state file meanwhile.
         with open(os.path.join(folder, job_id + ".pid"), "w", encoding="utf-8") as fh:
             fh.write(str(process.pid))
+        if host == "here":
+            # How to start it again after a crash (job_restart).
+            with open(os.path.join(folder, job_id + ".launch"), "w", encoding="utf-8") as fh:
+                json.dump(dict(command=command, gpu_off=environ is not None, restarts=0), fh)
         names.append(job_id)
     if hosts and hosts[0] != "here":
         # No job here loads it.
@@ -4395,7 +4439,48 @@ def job_states(blender):
                 state["state"] = "failed"
                 state.setdefault("error", "the render process ended without finishing" +
                                  job_output_end(folder, state["pid"]))
+                job_restart(folder, state)
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
+
+
+JOB_RESTARTS = 2
+
+
+def job_restart(folder, state):
+    """A render job here whose Blender crashed (a segfault, killed for memory) starts again, at
+    most JOB_RESTARTS times: it renders the frames it had not written. Changes `state` to the
+    new run's when it did."""
+    path = os.path.join(folder, state["id"] + ".launch")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            how = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    blend = os.path.join(folder, state["id"] + ".blend")
+    if how["restarts"] >= JOB_RESTARTS or not os.path.exists(blend) or \
+            os.path.exists(os.path.join(folder, state["id"] + ".json.cancel")):
+        return False
+    how["restarts"] += 1
+    # The last line Blender printed says why only when it is a crash's (a killed process prints
+    # nothing more: its last line is an ordinary one).
+    why = state["error"].partition(": ")[2]
+    if not re.search(r"fault|killed|abort|error|memory|signal|exception", why, re.I):
+        why = "it ended without a word"
+    environ = dict(os.environ, AIF_JOB_RESTARTED=why[:120], AIF_JOB_RESTARTS=str(
+        how["restarts"]), **({"BLENDER_AI_FIRST_GPU": "off"} if how["gpu_off"] else {}))
+    try:
+        process, _output = launch(how["command"], folder, environ, **job_priority())
+    except OSError:
+        return False
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(how, fh)
+    with open(os.path.join(folder, state["id"] + ".pid"), "w", encoding="utf-8") as fh:
+        fh.write(str(process.pid))
+    state.update(state="starting", pid=process.pid, restarts=how["restarts"], restarted=why)
+    state.pop("error", None)
+    with open(os.path.join(folder, state["id"] + ".json"), "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+    return True
 
 
 def job_output_end(folder, pid):
@@ -4423,18 +4508,30 @@ def job_line(state):
         state = dict(state, id="{:s} on {:s}".format(state["id"], state["host"]))
     if state["state"] == "done":
         return "{:s}: done, {:d} frames in {:s} to {:s}".format(
-            state["id"], done, duration(seconds), state.get("directory", "?"))
+            state["id"], done, duration(seconds), state.get("directory", "?")) + \
+            restarted_note(state)
     if state["state"] == "failed":
         return "{:s}: failed at {:d}/{:d}: {:s}".format(state["id"], done, total,
-                                                       state.get("error", "?"))
+                                                       state.get("error", "?")) + \
+            restarted_note(state)
     if state["state"] == "cancelled":
         return "{:s}: cancelled at {:d}/{:d}".format(state["id"], done, total)
     line = "{:s}: {:d}/{:d} frames".format(state["id"], done, total)
-    if done:
-        each = seconds / done
+    new = done - state.get("skipped", 0)
+    if new > 0:
+        each = seconds / new
         line += ", {:s} a frame, about {:s} left".format(duration(each),
                                                          duration(each * (total - done)))
-    return line
+    return line + restarted_note(state)
+
+
+def restarted_note(state):
+    """What job_line adds for a job started again after a crash."""
+    if not state.get("restarts"):
+        return ""
+    return " (started again after a crash{:s}: {:s})".format(
+        "" if state["restarts"] == 1 else " {:d} times".format(state["restarts"]),
+        state.get("restarted", "?"))
 
 
 def cancel_jobs(blender, states):
