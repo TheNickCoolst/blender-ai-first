@@ -166,38 +166,38 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 133 | ? | 36 | erledigt |
 | 134 | ? | 36 | erledigt |
 | 135 | ? | 36 | erledigt |
-| 136 | ? | 37 | lokal fertig |
-| 137 | ? | 37 | lokal fertig |
-| 138 | ? | 37 | lokal fertig |
-| 139 | ? | 37 | lokal fertig |
-| 140 | ? | 37 | lokal fertig |
-| 141 | ? | 37 | lokal fertig |
-| 142 | ? | 37 | lokal fertig |
-| 143 | ? | 37 | lokal fertig |
-| 144 | ? | 37 | lokal fertig |
-| 145 | ? | 37 | lokal fertig |
-| 146 | ? | 38 | lokal fertig |
-| 147 | ? | 38 | lokal fertig |
-| 148 | ? | 38 | lokal fertig |
-| 149 | ? | 38 | lokal fertig |
-| 150 | ? | 38 | lokal fertig |
-| 151 | ? | 38 | lokal fertig |
-| 152 | ? | 38 | lokal fertig |
-| 153 | ? | 38 | lokal fertig |
-| 154 | ? | 38 | lokal fertig |
-| 155 | ? | 38 | lokal fertig |
-| 156 | ? | 39 | lokal fertig |
-| 157 | ? | 39 | lokal fertig |
-| 158 | ? | 39 | lokal fertig |
-| 159 | ? | 39 | lokal fertig |
-| 160 | ? | 39 | lokal fertig |
+| 136 | ? | 37 | erledigt |
+| 137 | ? | 37 | erledigt |
+| 138 | ? | 37 | erledigt |
+| 139 | ? | 37 | erledigt |
+| 140 | ? | 37 | erledigt |
+| 141 | ? | 37 | erledigt |
+| 142 | ? | 37 | erledigt |
+| 143 | ? | 37 | erledigt |
+| 144 | ? | 37 | erledigt |
+| 145 | ? | 37 | erledigt |
+| 146 | ? | 38 | erledigt |
+| 147 | ? | 38 | erledigt |
+| 148 | ? | 38 | erledigt |
+| 149 | ? | 38 | erledigt |
+| 150 | ? | 38 | erledigt |
+| 151 | ? | 38 | erledigt |
+| 152 | ? | 38 | erledigt |
+| 153 | ? | 38 | erledigt |
+| 154 | ? | 38 | erledigt |
+| 155 | ? | 38 | erledigt |
+| 156 | ? | 39 | erledigt |
+| 157 | ? | 39 | erledigt |
+| 158 | ? | 39 | erledigt |
+| 159 | ? | 39 | erledigt |
+| 160 | ? | 39 | erledigt |
 | 161 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
 | 162 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
-| 163 | ? | 39 | lokal fertig |
-| 164 | ? | 39 | lokal fertig |
-| 165 | ? | 39 | lokal fertig |
-| 166 | ? | 39 | lokal fertig |
-| 167 | ? | 39 | lokal fertig |
+| 163 | ? | 39 | erledigt |
+| 164 | ? | 39 | erledigt |
+| 165 | ? | 39 | erledigt |
+| 166 | ? | 39 | erledigt |
+| 167 | ? | 39 | erledigt |
 | 168 | ? | 40 | lokal fertig |
 | 169 | ? | 40 | lokal fertig |
 | 170 | ? | 40 | lokal fertig |
