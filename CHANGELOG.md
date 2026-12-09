@@ -5,6 +5,7 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- `interior()`: the chairs of the kitchen and dining room faced away from the table, now they face it. Furniture, props, vehicles and buildings carry a `front` property (an own model: `ob["front"] = "-Y"`); `inspect` says where the front points and what is ahead; `check` warns `tipped` (tipped over, upside down), `faces-away` (a chair with its back to its table) and `faces-wall` (the front against a wall, room behind).
 - Extensions: `extensions/NAME.py` adds commands (`@command(...)`), `extensions/NAME.blender.py` adds helpers, with `help` entries; more folders by `BLENDER_AI_FIRST_EXTENSIONS`. See [docs/extensions.md](docs/extensions.md).
 - Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
 - `vehicle()`: car, van, truck, bike and boat in their usual sizes, each wheel its own child; `drive()` moves one along its +x or to a point, the wheels rolling without slipping.
