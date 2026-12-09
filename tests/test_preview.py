@@ -80,9 +80,14 @@ def main():
         os.chmod(directory, 0o700)
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, _session = start(blender, directory)
+        # Commands write only into the folder they run in: the pictures go into work/.
+        work = os.path.join(directory, "work")
+        os.makedirs(work)
+        os.chdir(work)
         try:
-            test(directory)
+            test(work)
         finally:
+            os.chdir(HERE)
             stop(process)
     return finish()
 
