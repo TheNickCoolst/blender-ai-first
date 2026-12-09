@@ -169,6 +169,38 @@ def test_background():
     check("hills alone: they are the subject", found == ["Terrain"], str(found))
 
 
+LIGHT = '''clear(1)
+world("#000000", 0)
+add("plane", pbr("Floor", "#808080"), "Ground", size=40)
+add("cube", pbr("Red", "#c04040"), "Lit", loc=(-1.5, 0, 1))
+add("cube", pbr("Blue", "#4040c0"), "Shade", loc=(1.5, 0, 1))
+spot = light("SPOT", "Spot", {energy}, loc=(-1.5, -3, 4), target="Lit")
+spot.data.spot_size = 0.5
+camera((0, -9, 2), (0, 0, 1))
+render_setup(320, 180, samples=16, engine="CYCLES")
+'''
+
+
+def test_light():
+    """The light on each subject: one the light misses, one it burns out."""
+    get(NEW)
+    get(LIGHT.format(energy=20000))
+    code, text = cli("critique")
+    check("a subject in the dark while the rest is lit: named, with a light aimed at it",
+          code == 0 and '- Shade is in the dark (' in text and 'target="Shade"' in text and
+          "Lit is" not in text, text)
+    get('bpy.data.objects["Spot"].data.energy = 300000\n'
+        'light("AREA", "Fill", 300, loc=(2, -3, 3), target="Shade")')
+    code, text = cli("critique")
+    check("one the light burns out: named, how much of it is white",
+          code == 0 and "- Lit burns out: " in text and "% of it clipped white" in text and
+          "Shade is in the dark" not in text, text)
+    get('bpy.data.objects["Spot"].data.energy = 20000')
+    code, text = cli("critique")
+    check("both lit: nothing about the light on them", code == 0 and "in the dark" not in text
+          and "burns out" not in text, text)
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -182,6 +214,7 @@ def main():
             test_scenes()
             test_lines()
             test_background()
+            test_light()
         finally:
             os.chdir(HERE)
             stop(process)
