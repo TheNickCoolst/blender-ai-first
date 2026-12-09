@@ -2885,6 +2885,7 @@ def build_parser():
                      "put the scene back: a try with nothing to undo")
     run.add_argument("file", nargs="?", help="file with Python code, '-' or nothing for stdin")
     commands.add_parser("reset", help="forget your variables, keep bpy and the helpers")
+    commands.add_parser("vars", help="your variables in Blender and what they hold")
     commands.add_parser("undo", help="take back your last N run steps that changed the scene"
                         ).add_argument("steps", nargs="?", type=positive, default=1, metavar="N")
 
@@ -3431,6 +3432,8 @@ def command(args, blender, out, stdin):
         return scene_diff(blender, out, args.diff), 0
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
+    elif name == "vars":
+        out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":
         if args.gray and args.views:
             out("look: --gray or --views, not both", sys.stderr)

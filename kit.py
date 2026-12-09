@@ -23,7 +23,7 @@ replaces or rebuilds what has it, and the scene does not fill up with copies (Bo
 REFERENCE = """\
 `run` code has bpy, math, random, Vector and these helpers. One expression is the result,
 else set `result = ...`; print() works. Paths: from your folder.
-Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
+Colors: "#rrggbb", "#rgb", sRGB (r,g,b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps may rerun. A helper name you
 assign is yours (back: key = _aif["key"]).
   clear(frames=1, fps=24)   remove objects, unused data; frames
@@ -246,7 +246,7 @@ shape, another seed another one. Run again: replaced.
 objects: objects, names or patterns ("Chair*"). scatter and ring run again replace their
 copies.
 ## materials: colors and materials
-  col(color)   linear (r, g, b) for bpy, from "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K"
+  col(color)   linear (r, g, b) for bpy, from "#rrggbb", "#rgb", sRGB (r,g,b) 0-1 or "3200K"
   flat(name, color, strength=1)   material with one unlit color
   toon(name, base, shadow, split=0.35)   two flat colors, lit and shadow; needs a light
   pbr(name, color, roughness=0.5, metallic=0, emission=None, strength=1)   lit material
@@ -653,6 +653,7 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
       delete those of Blenders that are gone (old:NAME), say how much that frees
   restore NAME   back to a checkpoint, your variables follow; old:NAME: of a crashed Blender
   reset   forget your variables, keep bpy and the helpers
+  vars   your variables: what they hold, Blender data by path
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
   report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
@@ -18527,6 +18528,59 @@ def aif_gc():
                                kind.replace("_", " "))
             for kind in kinds if before[kind] > len(getattr(bpy.data, kind))]
     return "removed " + ", ".join(gone) if gone else "nothing unused"
+
+
+def aif_vars(namespace):
+    """The variables of the agent in `namespace` (the run code's globals): name, kind and value
+    in short, one per line; data of Blender by its path, "removed" where it is gone. Not bpy,
+    the modules of the start and the helpers (also not those the agent assigned to)."""
+    import types
+    helpers = namespace.get("_aif") if isinstance(namespace.get("_aif"), dict) else {}
+    paths = helpers["_safe_paths"](namespace) if "_safe_paths" in helpers else {}
+    lines = []
+    for name in sorted(namespace, key=str.lower):
+        value = namespace[name]
+        if (name.startswith("_") or name in ("bpy", "result") or
+                isinstance(value, types.ModuleType) or
+                (name in helpers and helpers[name] is value)):
+            continue
+        if name in paths:
+            text = paths[name]
+            if isinstance(text, list):
+                shown = "[" + ", ".join(_vars_item(item, t) for item, t in zip(value, text))
+                text = (shown[:110] + "...") if len(shown) > 110 else shown + "]"
+            else:
+                text = _vars_item(value, text)
+                if text == "removed":
+                    text = "removed: run it again or set it anew"
+        elif callable(value) and not isinstance(value, type):
+            text = "function" if isinstance(value, types.FunctionType) else type(value).__name__
+        else:
+            try:
+                text = repr(value)
+            except Exception as ex:  # noqa: BLE001 - a repr of the agent's own class
+                text = "<repr failed: {:s}>".format(type(ex).__name__)
+            if len(text) > 110:
+                text = text[:107] + "..."
+        if name in helpers and not name.startswith("_"):
+            text += "  (hides the helper; back: {:s} = _aif[{!r}])".format(name, name)
+        lines.append("{:s} = {:s}".format(name, text.replace("\n", " ")))
+    if not lines:
+        return "no variables of yours (bpy, math, random, Vector and the helpers are there)"
+    return "\n".join(lines[:60] + (["... {:d} more".format(len(lines) - 60)]
+                                   if len(lines) > 60 else []))
+
+
+def _vars_item(value, text):
+    """How vars shows one value: _safe_paths' text for data of Blender ("" or an invalid
+    struct: removed), else its repr in short."""
+    if text is not None and isinstance(value, (bpy.types.bpy_struct, bpy.types.bpy_prop_collection)):
+        return "removed" if not text or text.endswith(" invalid>") else text
+    try:
+        text = repr(value)
+    except Exception as ex:  # noqa: BLE001 - a repr of the agent's own class
+        text = "<repr failed: {:s}>".format(type(ex).__name__)
+    return text if len(text) <= 60 else text[:57] + "..."
 
 
 def _scene_print():
