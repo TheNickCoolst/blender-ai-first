@@ -12,6 +12,9 @@ on a big scene.
 - check under rain: with many instances (rain drops, particles) the rays down that find what an
   object stands on go through a BVH tree per mesh and boxes, not scene.ray_cast (which goes
   through every instance on every ray): the same findings, the time printed.
+- check of what moves: the BVH trees of what stands still near it are built once for all the
+  frames looked at, not in each (a town with a crowd walking 1.36 -> 1.02 s); a tree of a mesh
+  that moved or changed is built again.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
   frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
 - video: waits for the background renders into its folder.
@@ -245,6 +248,35 @@ def test_check_rain():
           str(differ[:4]))
 
 
+TREES = '''
+cache = {}
+depsgraph = bpy.context.evaluated_depsgraph_get()
+tree = _aif["_qc21_tree"]
+wall = bpy.data.objects["Wall"]
+first = tree(wall.evaluated_get(depsgraph), True, cache)
+again = tree(wall.evaluated_get(depsgraph), True, cache) is first
+other = tree(wall.evaluated_get(depsgraph), False, cache) is not first
+wall.location.x += 0.5
+depsgraph = bpy.context.evaluated_depsgraph_get()
+moved = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+wall.location.x -= 0.5
+wall.data.vertices[0].co.z += 0.3
+depsgraph = bpy.context.evaluated_depsgraph_get()
+changed = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+result = [again, other, moved, changed, len(cache)]
+'''
+
+
+def test_check_trees():
+    run(NEW_FILE)
+    run('clear(1)\nadd("cube", None, "Wall", scale=(0.1, 2, 1))')
+    again, other, moved, changed, count = json.loads(run(TREES).splitlines()[-1])
+    check("check: the tree of a mesh that stands still is built once", again)
+    check("... shrunk and not shrunk are two trees", other)
+    check("... built again when it moved", moved)
+    check("... and when its points changed", changed and count == 4, str(count))
+
+
 def test_video_waits():
     """video right after a render that went to the background: it waits for those frames and
     cuts them all, no jobs or wait between."""
@@ -327,6 +359,12 @@ def test_look_cache():
     cli("look", "d.jpg")
     color = apart("c.jpg", "d.jpg")
     check("after a material change too", float(color) > 0.1, color)
+    run('over = pbr("Over", "#22cc33")\nfor layer in bpy.context.scene.view_layers:\n'
+        '    layer.material_override = over')
+    cli("look", "e.jpg")
+    run('for layer in bpy.context.scene.view_layers:\n    layer.material_override = None')
+    override = apart("d.jpg", "e.jpg")
+    check("after a material override of the view layer too", float(override) > 0.1, override)
 
 
 def main():
@@ -342,6 +380,7 @@ def main():
             test_render(work)
             test_check()
             test_check_rain()
+            test_check_trees()
             test_video_waits()
             test_denoise()
             test_look_cache()
