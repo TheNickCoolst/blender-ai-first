@@ -1827,16 +1827,32 @@ def _has_surface(ob):
 
 
 def _subjects(scene, depsgraph):
-    """What frame() fits by default: every object with a surface, except planes (a mesh whose
-    box is under 1 % as thick as it is long) that are longer than every solid object, such as
-    ground, sky and backdrop. A scene of planes only keeps them all."""
-    sides = {ob: sorted(ob.evaluated_get(depsgraph).dimensions) for ob in scene.objects
-             if _has_surface(ob)}
-    flat = {ob for ob, s in sides.items() if ob.type == 'MESH' and s[0] < 0.01 * s[2]}
-    solid = max((s[2] for ob, s in sides.items() if ob not in flat), default=None)
+    """What frame() fits by default: every object with a surface, except the background that is
+    longer than every solid object: planes (a mesh whose box is under 1 % as thick as it is
+    long), such as ground, sky and backdrop; ground of hills (a mesh lying flat, its height
+    under a tenth of its width); a room or a dome the camera is inside. A scene of background
+    only keeps it all."""
+    shown = {ob: ob.evaluated_get(depsgraph) for ob in scene.objects if _has_surface(ob)}
+    sides = {ob: sorted(ev.dimensions) for ob, ev in shown.items()}
+    eye = scene.camera.matrix_world.translation if scene.camera is not None else None
+    back = set()
+    for ob, s in sides.items():
+        if ob.type != 'MESH':
+            continue
+        if s[0] < 0.01 * s[2]:
+            back.add(ob)
+            continue
+        corners = [shown[ob].matrix_world @ Vector(c) for c in shown[ob].bound_box]
+        low = Vector([min(c[i] for c in corners) for i in range(3)])
+        high = Vector([max(c[i] for c in corners) for i in range(3)])
+        size = high - low
+        if size.z < 0.1 * min(size.x, size.y) or (eye is not None and all(
+                low[i] < eye[i] < high[i] for i in range(3))):
+            back.add(ob)
+    solid = max((s[2] for ob, s in sides.items() if ob not in back), default=None)
     if solid is None:
         return list(sides)
-    return [ob for ob, s in sides.items() if ob not in flat or s[2] <= solid]
+    return [ob for ob, s in sides.items() if ob not in back or s[2] <= solid]
 
 
 def _aim(cam):
