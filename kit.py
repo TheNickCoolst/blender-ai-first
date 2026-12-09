@@ -7657,6 +7657,8 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
         raise ValueError("walk_cycle: frames is a whole number, 8 or more, not {!r}".format(
             frames))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     fps = scene.render.fps / scene.render.fps_base
     thigh, shin = arm.data.bones[legs[0]], arm.data.bones[legs[2]]
@@ -7730,7 +7732,7 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
                 curve.modifiers.new('CYCLES')
             cycles.mode_before = cycles.mode_after = 'REPEAT'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return round(2.0 * stride * fps / frames, 3)
 
 
@@ -8980,6 +8982,8 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     if not points:
         raise ValueError("walk_to: points are [(x, y), ...], at least one")
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     anchor = _people_anchor(arm)
     bones = _walk_find(arm)
@@ -9033,7 +9037,7 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     arm.rotation_mode = 'XYZ'
     _people_keys(arm, "location", rows_loc)
     _people_keys(arm, "rotation_euler", rows_rot)
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -9147,6 +9151,8 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
     if side not in ("L", "R"):
         raise ValueError("gesture: side is L or R, not {!r}".format(side))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     fps = scene.render.fps / scene.render.fps_base
     frame = scene.frame_current if frame is None else int(frame)
     length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
@@ -9283,7 +9289,7 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
                     point.interpolation = 'BEZIER'
                     point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -11511,6 +11517,8 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
     arm = _animal_arm(ob)
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start, end = frames or (scene.frame_start, scene.frame_end)
     if not (isinstance(start, int) and isinstance(end, int)) or end <= start:
         raise ValueError("gait: frames (start, end), whole numbers, end after start")
@@ -11563,6 +11571,7 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
         turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
         turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
         turn(bones["tail"], up, 15 * math.sin(phase))
+    scene.frame_set(frame_before)
     return arm
 
 # -----------------------------------------------------------------------------

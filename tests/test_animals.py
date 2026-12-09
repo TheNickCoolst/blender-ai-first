@@ -110,6 +110,31 @@ def test_gait():
     check("neither distance nor to: one line", passed, text)
 
 
+def test_keeps_frame():
+    new_scene()
+    # crowd(motion="walk") left the scene at frame -14 (a walk_cycle start before the first
+    # frame): look, critique and render then showed that frame. gait() too, at its start.
+    found = get('clear(60)\n'
+                'scene = bpy.context.scene\n'
+                'found = {}\n'
+                'def keeps(label, make):\n'
+                '    scene.frame_set(10)\n'
+                '    make()\n'
+                '    found[label] = scene.frame_current\n'
+                'body, arm = figure(name="A", face=False)\n'
+                'keeps("walk_cycle", lambda: walk_cycle(arm, start=-5))\n'
+                'body, arm = figure(name="B", face=False, loc=(3, 0, 0))\n'
+                'keeps("walk_to", lambda: walk_to(arm, [(3, -3)], start=20))\n'
+                'body, arm = figure(name="C", face=False, loc=(6, 0, 0))\n'
+                'keeps("gesture", lambda: gesture(arm, "wave", frame=40))\n'
+                'keeps("crowd", lambda: crowd(3, area=(6, 6), at=(0, 10, 0), motion="walk"))\n'
+                'dog = animal("dog", loc=(0, -5, 0))\n'
+                'keeps("gait", lambda: gait(dog, distance=3, frames=(5, 40)))\n'
+                'result = found')
+    check("walk_cycle, walk_to, gesture, crowd, gait keep the frame the scene is at",
+          isinstance(found, dict) and set(found.values()) == {10}, str(found))
+
+
 def test_surfaces():
     new_scene()
     found = get('out = {}\n'
@@ -152,7 +177,8 @@ def main():
         try:
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
-            for test in (test_sizes, test_options, test_gait, test_surfaces, test_help):
+            for test in (test_sizes, test_options, test_gait, test_keeps_frame, test_surfaces,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)
