@@ -362,7 +362,7 @@ class Reference:
                 line = " "
             line += " " + name
         lines.append(line)
-        lines.append("More: help TOPIC | help NAME (all options)")
+        lines.append("More: help TOPIC|NAME (all options)")
         # Wrapped like the commands: every wave adds a topic, a line has at most WIDTH.
         line = "Topics:"
         for name in self.listed():
@@ -1562,7 +1562,8 @@ def wait_answer(process, timeout=START_TIMEOUT):
                     blender.close()
             except (RuntimeError, OSError, ValueError, KeyError):
                 pass
-        time.sleep(0.05)
+        # Short: start answers that much sooner, on average half of it (a look costs ~10 us).
+        time.sleep(0.01)
     return None
 
 
@@ -1642,6 +1643,8 @@ def start_blender(args, out):
     crash = crash_report()
     if crash:
         out(crash, sys.stderr)
+    with contextlib.suppress(OSError):
+        remove_old_jobs(session_dir())
     state = bring_up(path, args.no_gpu, out, args.sandbox)
     if state is None:
         return 1
@@ -1825,6 +1828,28 @@ def forget(pid, key, checkpoints=True):
     if checkpoints:
         shutil.rmtree(os.path.join(directory, "checkpoints-" + key), ignore_errors=True)
     remove_leftovers(directory)
+    remove_old_jobs(directory)
+
+
+def remove_old_jobs(directory):
+    """The job folders of Blenders that are gone, once no job in them runs: their scripts, output
+    and the copies of the scene the jobs load (one .blend each, left behind by a job that was
+    killed). Nothing reads them after their Blender, they piled up session after session."""
+    import shutil
+    live = {"jobs-" + session_key(session) for session in sessions(named=False)}
+    for name in os.listdir(directory) if os.path.isdir(directory) else []:
+        folder = os.path.join(directory, name)
+        if not name.startswith("jobs-") or name in live:
+            continue
+        running = False
+        with contextlib.suppress(OSError):
+            for entry in os.listdir(folder):
+                if entry.endswith(".pid"):
+                    with contextlib.suppress(OSError, ValueError):
+                        with open(os.path.join(folder, entry), encoding="utf-8") as fh:
+                            running = running or pid_alive(int(fh.read().strip()))
+        if not running:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 # -----------------------------------------------------------------------------
@@ -2830,11 +2855,19 @@ def build_parser():
     importer.add_argument("--at", default="0,0,0", metavar="X,Y,Z")
     importer.add_argument("--name")
     importer.add_argument("--no-ground", action="store_true", help="leave its height as it is")
+    importer.add_argument("--probe", action="store_true", help="only say what the file holds, "
+                          "the scene stays as it is")
+    importer.add_argument("--look", metavar="PICTURE", help="a picture of the model alone")
 
     exporter = commands.add_parser("export", help="objects into a model file, read back")
     exporter.add_argument("file")
     exporter.add_argument("--objects", metavar="PATTERN", help="names, * and ? work")
     exporter.add_argument("--no-modifiers", action="store_true")
+    exporter.add_argument("--from", dest="source", metavar="MODEL", help="convert that model "
+                          "file, the scene stays as it is")
+    exporter.add_argument("--look", metavar="PICTURE", help="a picture of what was read back")
+    exporter.add_argument("--web", action="store_true", help="glb, gltf: a page beside it "
+                          "that shows the model in a browser")
 
     deliver = commands.add_parser("deliver", help="a .blend with all its files packed in")
     deliver.add_argument("file")
@@ -2883,7 +2916,10 @@ def build_parser():
     render.add_argument("--draft", action="store_true",
                         help="half the size, fewer samples, to check the motion; the scene stays")
     render.add_argument("--changed", action="store_true",
-                        help="only the frames whose scene changed since the last render --changed")
+                        help="only the frames whose scene changed since the last render, also "
+                        "where the scene has hair, curves or particles")
+    render.add_argument("--all", action="store_true",
+                        help="every frame, also those whose scene did not change")
 
     jobs = commands.add_parser("jobs", help="renders in the background")
     jobs.add_argument("--cancel", metavar="ID")
@@ -2986,6 +3022,60 @@ def target(path):
     path = os.path.abspath(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     return path
+
+
+def picture_ok(path, out):
+    """True when path is None or ends as a picture look writes (.jpg, .png); else one line."""
+    if path is None or os.path.splitext(path)[1].lower() in (".jpg", ".jpeg", ".png"):
+        return True
+    out("--look writes a .jpg or .png picture, not {:s}".format(path), sys.stderr)
+    return False
+
+
+# The viewer of web_page(): Google's <model-viewer>, a version that stays as it is.
+MODEL_VIEWER = "https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"
+# Larger .glb files are not put into the page: it would load slowly and be hard to send.
+WEB_INLINE_MB = 20
+
+
+def web_page(model):
+    """An HTML page beside a .glb or .gltf file that shows it in a browser, turning with the
+    mouse. A .glb under WEB_INLINE_MB goes into the page, one file to send; else the page
+    names the file next to it. The viewer is loaded from the web when the page opens.
+    Returns the path of the page."""
+    import base64
+    import html
+    page = os.path.splitext(model)[0] + ".html"
+    name = os.path.basename(model)
+    if model.lower().endswith(".glb") and os.path.getsize(model) <= WEB_INLINE_MB * 1e6:
+        with open(model, "rb") as fh:
+            source = "data:model/gltf-binary;base64," + base64.b64encode(fh.read()).decode()
+    else:
+        source = name
+    title = html.escape(os.path.splitext(name)[0])
+    text = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<script type="module" src="{viewer}"></script>
+<style>
+html, body {{ margin: 0; height: 100%; background: #1d1f22; color: #ddd; font: 14px sans-serif; }}
+model-viewer {{ width: 100%; height: calc(100% - 2em); --poster-color: transparent; }}
+p {{ margin: 0; height: 2em; line-height: 2em; text-align: center; }}
+</style>
+</head>
+<body>
+<model-viewer src="{source}" alt="{title}" camera-controls auto-rotate shadow-intensity="1"
+  exposure="1" environment-image="neutral" ar></model-viewer>
+<p>{title} &middot; drag to turn, scroll to zoom</p>
+</body>
+</html>
+""".format(title=title, viewer=MODEL_VIEWER, source=html.escape(source, quote=True))
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return page
 
 
 def duration(seconds):
@@ -3228,14 +3318,46 @@ def command(args, blender, out, stdin):
         if len(at) != 3:
             out("--at is X,Y,Z, like 0,0,0", sys.stderr)
             return 1, 0
-        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r})".format(
-            args.file, args.size, not args.no_ground, at, args.name), kit=True, timeout=0))
+        if not picture_ok(args.look, out):
+            return 1, 0
+        if args.look:
+            target(args.look)
+        if args.probe:
+            out(blender.run("result = _aif['aif_probe']({!r}, {!r})".format(
+                args.file, args.look), kit=True, timeout=0))
+            return 0, 0
+        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
+            args.file, args.size, not args.no_ground, at, args.name, args.look), kit=True,
+            timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
     elif name == "export":
+        ending = os.path.splitext(args.file)[1].lower()
+        if args.web and ending not in (".glb", ".gltf"):
+            out("--web shows a .glb or .gltf file, not {:s}".format(ending or args.file),
+                sys.stderr)
+            return 1, 0
+        if args.source and args.objects:
+            out("--from converts a whole file: --objects picks in the scene", sys.stderr)
+            return 1, 0
+        if not picture_ok(args.look, out):
+            return 1, 0
         target(args.file)
+        if args.look:
+            target(args.look)
         # Relative, as the agent typed it: Blender runs in the agent's directory, and the line
         # it reads back is shorter.
-        out(blender.run("result = _aif['aif_export']({!r}, {!r}, {!r})".format(
-            args.file, args.objects, not args.no_modifiers), kit=True, timeout=0))
+        if args.source:
+            code = "result = _aif['aif_convert']({!r}, {!r}, {!r}, {!r})".format(
+                args.source, args.file, not args.no_modifiers, args.look)
+        else:
+            code = "result = _aif['aif_export']({!r}, {!r}, {!r}, {!r})".format(
+                args.file, args.objects, not args.no_modifiers, args.look)
+        out(blender.run(code, kit=True, timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
+        if args.web:
+            out("page: {:s}".format(web_page(args.file)))
     elif name == "deliver":
         if not args.file.lower().endswith(".blend"):
             out("deliver writes a .blend file", sys.stderr)
@@ -3278,6 +3400,7 @@ def command(args, blender, out, stdin):
         out(text, None if found else sys.stderr)
         return (0 if found else 1), 0
     elif name == "render" and args.detach:
+        args.changed = render_changed(args)
         return detach_render(args, blender, out), 0
     elif name == "jobs":
         return show_jobs(blender, out, args.cancel), 0
@@ -3314,12 +3437,18 @@ def command(args, blender, out, stdin):
         # All frames in one request, without a time limit; unless they would take longer than
         # the agent's tool waits: then the frames so far, and the rest in the background.
         budget = 0.0 if args.wait else render_budget()
+        args.changed = render_changed(args)
         found = blender.run("result = _aif['aif_render']({!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                             "{!r}, {!r})".format(directory, args.start, args.end, args.every,
                                                  args.missing, budget or None, args.draft,
                                                  args.changed), kit=True, timeout=0)
         count, total = found[:2] if budget or args.changed else (found, found)
-        kept = ", {:d} unchanged kept".format(found[2]) if args.changed else ""
+        kept = ", {:d} unchanged kept{:s}".format(
+            found[2], " (render --all: all)" if args.changed == "auto" else "") \
+            if args.changed is True or (args.changed and found[2]) else ""
+        if args.changed == "auto":
+            # What the scene allowed: frames kept by their prints, or all of them.
+            args.changed = bool(found[3])
         seconds = time.monotonic() - time_start
         if count == total:
             out("{:d} frames in {:s}{:s}, {:.0f} s".format(count, args.directory, kept, seconds))
@@ -3340,7 +3469,7 @@ def command(args, blender, out, stdin):
             out(" ".join(said), sys.stderr)
         return code, 0
     elif name == "video":
-        if no_folder(args.directory, out):
+        if no_folder(args.directory, out) or frames_rendering(blender, args.directory, out):
             return 1, 0
         frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r})".format(
             os.path.abspath(args.directory), target(args.file), args.fps, args.quality,
@@ -3412,10 +3541,28 @@ def command(args, blender, out, stdin):
 
 # The second Blender of render --detach: opens the copy of the scene, renders frame after frame,
 # writes how far it is after each, stops when its cancel file appears.
-JOB_SCRIPT = r'''
+# The first lines of a job script (JOB_SCRIPT, SIM_SCRIPT). Windows on ARM, now and then (about
+# 1 start in 100 on CI): the bpy module does not load, "DLL load failed while importing bpy", and
+# the job ended at 0 frames; the next process loads it (start retries the same way). The job runs
+# once more in a process of its own, which this one waits for: the process ID the client keeps
+# stays alive while the job runs, its output goes on in the same file.
+JOB_IMPORT = r'''
 import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+try:
+    import bpy
+except ImportError as ex:
+    _tries = int(os.environ.get("AIF_JOB_TRIES", "0"))
+    if "DLL load failed" not in str(ex) or _tries >= 2:
+        raise
+    import subprocess
+    print("bpy did not load, once more: " + str(ex), flush=True)
+    time.sleep(0.5)
+    sys.exit(subprocess.call([sys.executable] + sys.argv,
+                             env=dict(os.environ, AIF_JOB_TRIES=str(_tries + 1))))
+'''
+
+
+JOB_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 if JOB.get("relative"):
     # On another machine (render --detach A,B): its files are next to this script.
     for name in ("directory", "blend", "state", "here", "cache"):
@@ -3456,6 +3603,9 @@ try:
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
         # The GPU is a preference of Blender, not saved in the file: chosen again here.
         kit["use_gpu"]()
+    # Cycles keeps what stays the same from frame to frame (aif_render): this copy of the
+    # scene ends with the job.
+    scene.render.use_persistent_data = True
     began = time.time()
     with kit["_png"](scene.render.image_settings):
         for frame in JOB["frames"]:
@@ -3638,6 +3788,15 @@ def render_budget():
         return RENDER_BUDGET
 
 
+def render_changed(args):
+    """What render passes to aif_render as `changed`: True with --changed; False with --all or
+    --missing; else "auto": the frames whose scene did not change since they were rendered are
+    kept, where the fingerprint sees all of the scene (kit _print_complete)."""
+    if args.changed:
+        return True
+    return False if args.all or args.missing else "auto"
+
+
 def detach_render(args, blender, out):
     """render --detach: a second Blender renders the scene as it is now. Returns the exit code."""
     import shutil
@@ -3731,10 +3890,7 @@ def detach_render(args, blender, out):
 
 # simulate --detach: a second Blender bakes the simulations of a copy of the scene and saves it
 # baked; simulate --apply loads that file in place of the scene when the scene is as it was.
-SIM_SCRIPT = r'''
-import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+SIM_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 {loader}
 
 def write(**state):
@@ -3945,6 +4101,26 @@ def show_jobs(blender, out, cancel=None):
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
     return 0
+
+
+def frames_rendering(blender, directory, out, timeout=100.0):
+    """Wait for the background renders into directory, at most `timeout` seconds: video right
+    after render cuts all the frames, with no jobs or wait between. True (and says so) where
+    some still render then: the video would miss frames."""
+    where = os.path.realpath(directory)
+    end = time.monotonic() + timeout
+    while True:
+        mine = [s for s in job_states(blender) if s.get("kind", "render") == "render" and
+                s.get("directory") and os.path.realpath(s["directory"]) == where]
+        running = [s for s in mine if s["state"] in ("starting", "running")]
+        if not running or time.monotonic() >= end:
+            break
+        time.sleep(0.25)
+    bad = running
+    if bad:
+        out("frames of {:s} are not all there: {:s}; wait, or render {:s} --missing".format(
+            directory, "; ".join(job_line(s) for s in bad), directory), sys.stderr)
+    return bool(bad)
 
 
 def wait_jobs(blender, out, job_id=None, timeout=100.0):

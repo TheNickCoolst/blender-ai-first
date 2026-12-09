@@ -386,6 +386,31 @@ def main():
             check("Blender's memory grew by less than {:g} MB over a second round of all "
                   "cases".format(RSS_GROWTH_MAX), rss and rss[-1] - rss[0] < RSS_GROWTH_MAX,
                   "{!s} MB, first round {!s} MB".format(rss, fuzz.rss[:first]))
+            before = fuzz.ping_rss()
+            held = ask(session, type="exec", code="import numpy as _np\n_big = _np.ones("
+                       "300 * 1024 * 1024 // 8)\nresult = 1")
+            during = fuzz.ping_rss()
+            ask(session, type="exec", code="del _big")
+            after = fuzz.ping_rss()
+            if sys.platform == "darwin":
+                # macOS's malloc keeps the freed array as used (539 MB after it, even after
+                # malloc_zone_pressure_relief), so it is not asked to fall there; that ping
+                # reads phys_footprint and not getrusage's peak is.
+                mac = ask(session, type="exec", code=(
+                    "import resource, sys\nresult = [sys.modules['__main__']._memory_mb_mac(), "
+                    "resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1048576]"))
+                now, peak = (mac or {}).get("result") or (None, None)
+                check("ping's rss_mb on macOS is the memory now (phys_footprint), not the peak: "
+                      "up by 300 MB while a step holds it",
+                      bool(held and held.get("ok")) and during - before > 250 and
+                      now is not None and abs(now - after) <= 5,
+                      "{} {} {} MB, footprint {} MB, peak {} MB".format(
+                          before, during, after, now, peak))
+            else:
+                check("ping's rss_mb is the memory now, not the peak: up by 300 MB while a step "
+                      "holds it, down again once it is freed",
+                      bool(held and held.get("ok")) and during - before > 250 and
+                      during - after > 250, "{} {} {} MB".format(before, during, after))
         finally:
             harness.stop(process)
             if process.poll() is None:

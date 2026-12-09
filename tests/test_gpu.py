@@ -41,8 +41,13 @@ def test_device():
     check("device CPU, in any case of letters: Cycles on the CPU", found == "CPU", str(found))
     found = get('render_setup(64, 36, engine="CYCLES", device="TPU")')
     check("another device: a ValueError that names the two",
-          isinstance(found, str) and "ValueError: no device 'TPU', use CPU or GPU" in found,
+          isinstance(found, str) and "ValueError: no device 'TPU', use CPU, GPU or AUTO" in found,
           str(found))
+    auto = get('render_setup(64, 36, engine="CYCLES", samples=16)\n'
+               'result = [bpy.context.scene.cycles.device, _aif["_auto_gpu"]()]')
+    check("device AUTO (the default): the GPU where Cycles has an NVIDIA one, else the CPU",
+          isinstance(auto, list) and auto[0] == ("GPU" if auto[1] else "CPU") and
+          auto[1] in (None, "OPTIX", "CUDA"), str(auto))
     devices = get('result = use_gpu()\nbpy.context.scene.cycles.device = "CPU"')
     if devices == "CPU":
         found = get('render_setup(64, 36, engine="CYCLES", device="GPU")')

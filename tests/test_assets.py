@@ -1,5 +1,5 @@
 """Tests for assets (wave 14): load(), the commands import, export and deliver, and the quality
-check external-file.
+check external-file; import --probe, export --from, --look and --web.
 
     python3 tests/test_assets.py /path/to/blender       # or a Python with the bpy module
 
@@ -53,6 +53,93 @@ def test_export():
     code, text = cli("export", "out/table.dae")
     check("a format there is none of: one line with those there are",
           code == 1 and "can not export '.dae'" in text, text.strip()[-90:])
+
+
+# What bpy.data holds, kind by kind, and the frames of the scene: probe, --from and --look
+# must leave both as they were.
+DATA = ('result = [sorted((k, len(getattr(bpy.data, k))) for k in dir(bpy.data) if '
+        'isinstance(getattr(bpy.data, k, None), bpy.types.bpy_prop_collection)), '
+        '[bpy.context.scene.frame_start, bpy.context.scene.frame_end], '
+        'sorted(o.name for o in bpy.data.objects), bpy.context.scene.camera]')
+
+# Width, height and how much the pixels differ of a picture: a model, not an empty picture.
+PICTURE = ('import numpy as np\np = _aif["aif_pixels"]({!r})\n'
+           'result = [p.shape[1], p.shape[0], round(float(np.std(p[:, :, :3])), 3)]')
+
+
+def one(text):
+    """Output as one line of a check: run_all counts the lines of a test's report."""
+    return text.strip().replace("\n", " | ")
+
+
+def test_exchange():
+    """import --probe, export --from, --look and --web, on the table of test_export."""
+    get('s = bpy.context.scene\ns.frame_start, s.frame_end = 1, 48')
+    before = get(DATA)
+    code, text = cli("export", "out/conv.glb", "--from", "out/table.fbx", "--look",
+                     "out/conv.jpg")
+    check("export --from MODEL: converted, read back the same, one line and the picture",
+          code == 0 and text.startswith("out/conv.glb from out/table.fbx: 2 meshes") and
+          "read back the same" in text and "picture: out/conv.jpg" in text and
+          os.path.getsize("out/conv.glb") > 0, one(text))
+    # Absolute, as the kit writes it: Blender on Windows did not read the relative path (CI).
+    found = get(PICTURE.format(os.path.abspath("out/conv.jpg")))
+    check("--look: a 320 x 320 picture with the model in it", os.path.isfile("out/conv.jpg") and
+          isinstance(found, list) and
+          found[:2] == [320, 320] and found[2] > 0.02, str(found))
+    code, text = cli("export", "out/conv.usdc", "--from", "out/conv.glb")
+    check("--from a glb into usdc", code == 0 and "read back the same" in text, one(text))
+    code, text = cli("import", "out/table.glb", "--probe", "--look", "out/probe.png")
+    lines = text.splitlines()
+    check("import --probe: what the file holds, the size hint, the scene as it was",
+          code == 0 and lines[0].startswith("out/table.glb: 2 objects") and "(2 mesh)" in lines[0]
+          and any("m across: made in" in line for line in lines) and
+          "top: Leg, Top" in text and lines[-1] == "the scene is as it was", one(text))
+    code, text = cli("import", "out/conv.usdc", "--probe")
+    check("--probe of a usdc", code == 0 and text.startswith("out/conv.usdc: "), one(text))
+    after = get(DATA)
+    check("probe, --from and --look leave the data, the frames 1-48, the objects and the camera "
+          "as they were", after == before, str([(x, y) for x, y in zip(before, after) if x != y])[:300])
+    code, text = cli("import", "out/conv.usdc", "--name", "U")
+    found = get('result = [bpy.context.scene.frame_start, bpy.context.scene.frame_end]')
+    check("import of a usd: the scene keeps its frames (the reader set them to 0-0)",
+          code == 0 and found == [1, 48], "{} {}".format(one(text), found))
+    get('bpy.data.objects.remove(bpy.data.objects["U"])')
+    os.makedirs("out/skin", exist_ok=True)
+    with open("out/skin/skin.obj", "w") as fh:
+        fh.write("mtllib skin.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+                 "usemtl Skin\nf 1/1 2/2 3/3\n")
+    with open("out/skin/skin.mtl", "w") as fh:
+        fh.write("newmtl Skin\nKd 1 1 1\nmap_Kd skin_diffuse.png\n")
+    code, text = cli("import", "out/skin/skin.obj", "--probe")
+    check("--probe names a texture the file needs and that is not there",
+          code == 0 and "textures: 1; missing: skin_diffuse.png" in text, one(text))
+    get('b = bpy.data.objects["Top"]\nb.keyframe_insert("location", frame=1)\n'
+        'b.location.z += 10\nb.keyframe_insert("location", frame=30)')
+    cli("export", "out/moving.glb")
+    code, text = cli("import", "out/moving.glb", "--probe")
+    check("--probe: the animation and its frames", code == 0 and
+          "animation: 1 actions, frames 1-30" in text, one(text))
+    code, text = cli("export", "out/web.glb", "--web")
+    with open("out/web.html", encoding="utf-8") as fh:
+        page = fh.read()
+    check("export --web: a page beside the glb, the model in it, one file to send",
+          code == 0 and "page: out/web.html" in text and "<model-viewer" in page and
+          "data:model/gltf-binary;base64," in page, one(text))
+    code, text = cli("export", "out/web.gltf", "--web")
+    with open("out/web.html", encoding="utf-8") as fh:
+        page = fh.read()
+    check("--web of a gltf: the page names the file beside it",
+          code == 0 and 'src="web.gltf"' in page, one(text))
+    for args, words in ((("out/x.stl", "--web"), "--web shows a .glb or .gltf"),
+                        (("out/x.stl", "--look", "out/x.gif"), "--look writes a .jpg or .png"),
+                        (("out/conv.glb", "--from", "out/conv.glb"), "are the same"),
+                        (("out/x.glb", "--from", "out/none.fbx"), "no file out/none.fbx"),
+                        (("out/x.glb", "--from", "out/conv.glb", "--objects", "T*"),
+                         "--from converts a whole file")):
+        code, text = cli("export", *args)
+        check("export {:s}: one line".format(" ".join(args)), code == 1 and words in text,
+              text.strip()[-90:])
 
 
 # A model file with one object named Stool.
@@ -140,6 +227,9 @@ def test_help():
     check("help assets: load, import, export, deliver",
           code == 0 and all(w in text for w in ("\n  load(", "\n  import FILE", "\n  export FILE",
                                                  "\n  deliver FILE")), text[:200])
+    check("help assets: --probe, --from, --look, --web",
+          all(w in text for w in ("--probe", "--from MODEL", "--look PIC", "--web")),
+          one(text[:200]))
 
 
 def main():
@@ -152,7 +242,7 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_export, test_import, test_import_named, test_deliver, test_help):
+            for test in (test_export, test_exchange, test_import, test_import_named, test_deliver, test_help):
                 test()
         finally:
             os.chdir(HERE)

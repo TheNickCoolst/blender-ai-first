@@ -39,8 +39,10 @@ key(ball, 1, location=(-1, 0, 1))
 key(ball, 4, location=(1, 0, 1))
 camera((0, -10, 3), (0, 0, 1))
 light("SUN", "Sun", 3, rot=(40, 0, 30))
-render_setup(96, 54, engine="EEVEE")
+render_setup(96, 54, engine="EEVEE", samples=1)
 '''
+# One sample: the job of render --detach below draws EEVEE, on the runners on the CPU
+# (llvmpipe): 14 s a frame at 32 samples.
 
 GPU = 'os.environ.{:s}'
 OFF = GPU.format('__setitem__("BLENDER_AI_FIRST_GPU", "off")')
@@ -146,17 +148,18 @@ def test_start(blender, base):
     saved = os.environ.get("BLENDER_AI_FIRST_DIR")
     os.environ["BLENDER_AI_FIRST_DIR"] = sessions
     try:
-        client.gpu_remember(blender, "Blender ended with code -1073740791: cs_variant")
+        # A code above 0: run_all.py takes "code -N" in the output for a crash of Blender.
+        client.gpu_remember(blender, "Blender ended with code 3221226505: cs_variant")
         remembered = client.gpu_remembered(blender)
     finally:
         os.environ["BLENDER_AI_FIRST_DIR"] = saved
     check("doctor --fix remembers why a Blender cannot draw, by its path",
-          remembered == "Blender ended with code -1073740791: cs_variant", str(remembered))
+          remembered == "Blender ended with code 3221226505: cs_variant", str(remembered))
     code, text = client_process("start", "--blender", blender, environ=environ)
     lines = text.strip().split("\n")
     check("start then keeps it from drawing and says why, in a line on stderr",
           code == 0 and len(lines) == 2 and lines[1] == "no GPU drawing (Blender ended with code "
-          "-1073740791: cs_variant, doctor --fix found it): Cycles on the CPU renders in place "
+          "3221226505: cs_variant, doctor --fix found it): Cycles on the CPU renders in place "
           "of EEVEE and Workbench", text)
     code, text = client_process("run", "-c", "result = os.environ.get('BLENDER_AI_FIRST_GPU')",
                                 environ=environ)
