@@ -392,22 +392,25 @@ def main():
             during = fuzz.ping_rss()
             ask(session, type="exec", code="del _big")
             after = fuzz.ping_rss()
-            relieved = after
             if sys.platform == "darwin":
-                # macOS's malloc may keep a freed block for later, counted as used until
-                # memory gets short: ask it to give it back, as memory pressure would.
-                ask(session, type="exec", code="import ctypes\nctypes.CDLL('/usr/lib/libSystem"
-                    ".B.dylib').malloc_zone_pressure_relief(None, 0)")
-                relieved = fuzz.ping_rss()
-            # What the system says itself, for a failure: getrusage's peak (KB, macOS bytes).
-            seen = ask(session, type="exec", code=(
-                "import resource\nresult = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss")) \
-                if os.name != "nt" else None
-            check("ping's rss_mb is the memory now, not the peak (macOS: phys_footprint): up by "
-                  "300 MB while a step holds it, down again once it is freed",
-                  bool(held and held.get("ok")) and during - before > 250 and
-                  during - min(after, relieved) > 250, "{} {} {} {} MB; peak {}".format(
-                      before, during, after, relieved, seen and seen.get("result")))
+                # macOS's malloc keeps the freed array as used (539 MB after it, even after
+                # malloc_zone_pressure_relief), so it is not asked to fall there; that ping
+                # reads phys_footprint and not getrusage's peak is.
+                mac = ask(session, type="exec", code=(
+                    "import resource, sys\nresult = [sys.modules['__main__']._memory_mb_mac(), "
+                    "resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1048576]"))
+                now, peak = (mac or {}).get("result") or (None, None)
+                check("ping's rss_mb on macOS is the memory now (phys_footprint), not the peak: "
+                      "up by 300 MB while a step holds it",
+                      bool(held and held.get("ok")) and during - before > 250 and
+                      now is not None and abs(now - after) <= 5,
+                      "{} {} {} MB, footprint {} MB, peak {} MB".format(
+                          before, during, after, now, peak))
+            else:
+                check("ping's rss_mb is the memory now, not the peak: up by 300 MB while a step "
+                      "holds it, down again once it is freed",
+                      bool(held and held.get("ok")) and during - before > 250 and
+                      during - after > 250, "{} {} {} MB".format(before, during, after))
         finally:
             harness.stop(process)
             if process.poll() is None:
