@@ -828,6 +828,20 @@ def pbr(name, color, roughness=0.5, metallic=0.0, emission=None, strength=1.0):
 
 
 def _radians(angles):
+    """Degrees to radians. Angles that all look like radians (a part of one not whole, none past
+    6.3) give a warning on the agent's line: rot= is in degrees, 0.35 is no tilt to see."""
+    angles = tuple(angles)
+    turned = [a for a in angles if a]
+    if turned and all(abs(a) < 6.3 for a in turned) and any(a != round(a) for a in turned):
+        import sys
+        import warnings
+        # Only for angles the agent gave a helper (add, light, dup ...) itself: a helper that
+        # calls another (landscape turns its trees by dup) means its own small angles.
+        caller = sys._getframe(2)
+        if caller is None or caller.f_code.co_filename == _radians.__code__.co_filename:
+            return tuple(math.radians(a) for a in angles)
+        warnings.warn("rot= is in degrees, these look like radians (all under 6.3, not whole): "
+                      "math.degrees() them; rot=(90, 0, 0) is a quarter turn", stacklevel=3)
     return tuple(math.radians(a) for a in angles)
 
 

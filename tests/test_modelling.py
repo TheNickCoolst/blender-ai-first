@@ -513,6 +513,14 @@ def test_mesh():
     check("mesh: a face given twice is removed, with a warning about the line of the agent",
           exit_code == 0 and out.strip() == "1" and err.startswith(
               "line 1 of your code: UserWarning: mesh Twice: Blender removed"), short(out + err))
+    exit_code, out, err = cli("run", "--quiet", "-c",
+                              'a = add("cube", "#888888", "Tilted", rot=(0, 0.35, 0))\n'
+                              'b = add("cube", "#888888", "Turned", rot=(90, 0, 12.5))\n'
+                              'result = round(a.rotation_euler.y, 4)')
+    check("rot= that looks like radians (0.35): a warning on that line, degrees none",
+          exit_code == 0 and out.strip() == "0.0061" and err.startswith(
+              "line 1 of your code: UserWarning: rot= is in degrees") and
+          "line 2" not in err, short(out + err))
 
 
 def test_boolean():
