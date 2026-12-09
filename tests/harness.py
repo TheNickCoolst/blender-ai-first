@@ -45,6 +45,38 @@ def check(name, condition, detail=""):
     return condition
 
 
+# A machine whose Blender cannot draw (macOS Intel runners: no GPU at all) runs the tests with
+# BLENDER_AI_FIRST_GPU=off, as start does after doctor --fix: Cycles stands in for EEVEE,
+# Workbench and look. What only drawing gives (Workbench speed, --shading, --views, ink
+# outlines, exact sizes of drawn pictures) is skipped there, not failed.
+NO_GPU = os.environ.get("BLENDER_AI_FIRST_GPU", "").strip().lower() in ("off", "0", "no")
+NO_GPU_WHY = "no GPU drawing here (BLENDER_AI_FIRST_GPU=off), Cycles stands in"
+# The line the kit says on stderr the first time Cycles stands in for an engine.
+STAND_IN_NOTE = re.compile(r"^no GPU drawing in this Blender: Cycles on the CPU renders in "
+                           r"place of .*\n?", re.M)
+
+
+def skip(name, why=NO_GPU_WHY):
+    """A check that cannot run on this machine: a line of its own, neither ok nor failed.
+    run_all counts these lines (`skip  `) and shows the number."""
+    print("skip  " + name + "  [" + why + "]", flush=True)
+    return True
+
+
+def check_drawn(name, condition, detail=""):
+    """check() for what needs real GPU drawing: skipped where the Blender cannot draw (NO_GPU).
+    `condition` may be a function, then it is not even evaluated there."""
+    if NO_GPU:
+        return skip(name)
+    return check(name, condition() if callable(condition) else condition, detail)
+
+
+def plain(text):
+    """What a command printed, without the stand-in note: where nothing draws (NO_GPU) the first
+    look or visible of every Blender says it, which a test that compares lines did not ask for."""
+    return STAND_IN_NOTE.sub("", text) if NO_GPU else text
+
+
 def blender_path(argv=None):
     argv = sys.argv if argv is None else argv
     args = [a for a in argv[1:] if not a.startswith("-")]

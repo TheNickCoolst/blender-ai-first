@@ -14,7 +14,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
+from harness import ROOT, blender_path, check, check_drawn, finish, start, stop  # noqa: E402
 from test_helpers import get, new_scene  # noqa: E402
 from test_qc import cli, gate  # noqa: E402
 
@@ -105,7 +105,8 @@ def test_shading():
         code, text = cli("look", "out/{:s}.jpg".format(mode), "--shading", mode)
         differ[mode] = get(DIFFER.format("out/fast.jpg", "out/{:s}.jpg".format(mode))) \
             if code == 0 else text.strip()
-    check("look --shading MODE: each mode a picture; random, xray, matcap, flat differ from "
+    # The shadings are Workbench's: Cycles standing in (NO_GPU) draws every one alike.
+    check_drawn("look --shading MODE: each mode a picture; random, xray, matcap, flat differ from "
           "--fast", all(isinstance(v, float) for v in differ.values()) and
           all(differ[m] > 0.005 for m in ("random", "xray", "matcap", "flat")), str(differ))
     get('add("sphere", pbr("Hidden", "#20c020"), "Hidden", loc=(-0.2, 0.2, 1), radius=0.6)')
@@ -115,7 +116,7 @@ def test_shading():
              'result = round(float(((px[:, :, 1] > px[:, :, 0] + 0.08) & '
              '(px[:, :, 1] > px[:, :, 2] + 0.08)).mean()), 4)')
     hidden = [get(green.format("out/solid.jpg")), get(green.format("out/through.jpg"))]
-    check("--shading xray shows what the box hides", hidden[0] < 0.0002 and hidden[1] > 0.002,
+    check_drawn("--shading xray shows what the box hides", hidden[0] < 0.0002 and hidden[1] > 0.002,
           str(hidden))
     get('delete("Hidden")')
     code, text = cli("look", "out/x.jpg", "--shading", "toon")
@@ -190,20 +191,32 @@ def test_append():
 
 
 def test_progress(work):
+    # With the timer thread (Blender 4.x on Windows) nothing looks after a step while it runs
+    # but its time limit: no progress lines, no stop when its client left (server.py, _Timer).
+    timer = cli("run", "-c", "import os, signal\nresult = bpy.app.version < (5, 0, 0) and not "
+                "hasattr(signal, 'setitimer') or os.environ.get('BLENDER_AI_FIRST_TIMER', '')"
+                ".strip().lower() == 'thread'")[1].strip() == "true"
     started = time.monotonic()
     code, text = cli("run", "-c", "import time\nfor i in range(12):\n"
                      "    progress(i + 1, 12, 'parts')\n    time.sleep(1)")
     lines = [line for line in text.split("\n") if line.startswith("... ")]
-    check("progress() in a long step: a line after 5 s, one every 10 s at most",
-          code == 0 and 1 <= len(lines) <= 2 and lines[0].startswith("... ") and
-          "/12 parts after 5 s" in lines[0], "{} ({:.0f} s)".format(lines, time.monotonic() -
-                                                                     started))
+    if timer:
+        print("skip  progress() lines while a step runs: not with the timer thread")
+    else:
+        check("progress() in a long step: a line after 5 s, one every 10 s at most",
+              code == 0 and 1 <= len(lines) <= 2 and lines[0].startswith("... ") and
+              "/12 parts after 5 s" in lines[0],
+              "{} ({:.0f} s)".format(lines, time.monotonic() - started))
     code, text = cli("run", "-c", "import time\ntime.sleep(3)\nresult = 1")
     check("a short step: no such line", code == 0 and "..." not in text, text.strip())
     code, text = cli("run", "--timeout", "3", "-c", "import time\nfor i in range(30):\n"
                      "    progress(i + 1, 30, 'steps')\n    time.sleep(0.5)")
     check("a step stopped by its timeout says how far it got",
           code == 1 and "stopped after 3 s at " in text and "/30 steps" in text, text.strip())
+    if timer:
+        print("skip  a client killed by the agent's tool: with the timer thread (Blender 4.x on "
+              "Windows) a step is not stopped when its client left (server.py, _Timer)")
+        return
     environ = dict(os.environ)
     process = subprocess.Popen(
         [sys.executable, os.path.join(ROOT, "client.py"), "run", "-c",

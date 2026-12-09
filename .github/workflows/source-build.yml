@@ -2,6 +2,10 @@
 # files fit into the source tree, does CMake configure with blender_ai.cmake, and do the bl_ai
 # modules compile. No full build (that takes hours). Runs when source-build/ changes and once a
 # week, so a patch that no longer fits shows up here instead of on the next build by hand.
+# A branch of this repository is tested on its push; the checks of that commit show on its pull
+# request as well. pull_request runs only for a pull request from a fork: before, every commit of
+# a pull request ran twice (push and pull_request), and the runners (20 jobs at once, 5 of them
+# macOS) queued for up to an hour.
 name: source-build
 
 on:
@@ -15,7 +19,7 @@ on:
     paths: ["source-build/**", ".github/workflows/source-build.yml"]
 
 concurrency:
-  group: source-build-${{ github.ref }}
+  group: source-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -25,10 +29,11 @@ env:
 jobs:
   configure:
     name: patch, configure, compile
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           path: aif
       - uses: actions/setup-python@v6
@@ -47,7 +52,15 @@ jobs:
           df -h .
       - name: Blender sources (${{ env.BLENDER_TAG }}, shallow)
         run: |
-          git clone --depth 1 --branch "$BLENDER_TAG" https://projects.blender.org/blender/blender.git blender
+          # projects.blender.org breaks off big HTTP/2 transfers (curl 92, "early EOF", twice on
+          # 2026-12-08 after 20 minutes): HTTP/1.1, and up to three tries.
+          for try in 1 2 3; do
+            rm -rf blender
+            git -c http.version=HTTP/1.1 clone --depth 1 --branch "$BLENDER_TAG" \
+              https://projects.blender.org/blender/blender.git blender && break
+            [ "$try" = 3 ] && exit 1
+            echo "::warning::clone failed (try $try), again in 30 s"; sleep 30
+          done
           head=$(git -C blender rev-parse HEAD)
           echo "HEAD $head"
           case "$head" in "$BLENDER_COMMIT"*) ;; *)

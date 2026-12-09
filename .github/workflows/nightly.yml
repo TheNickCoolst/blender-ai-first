@@ -13,8 +13,10 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  # Not on a branch push: the six jobs (macOS Intel, Windows on ARM among them) took runners from
+  # the pull requests. A change to this file runs here after merging, or by hand (workflow_dispatch).
   push:
-    branches: [main, "ccr-*", "claude/**"]
+    branches: [main]
     paths: [".github/workflows/nightly.yml", "tests/daily_build.py"]
 
 concurrency:
@@ -34,7 +36,7 @@ jobs:
           - {os: ubuntu-latest, arch: x86_64, cycle: stable}
           - {os: ubuntu-24.04-arm, arch: arm64, cycle: any}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -74,7 +76,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         id: python
         with:
@@ -144,7 +146,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         id: python
         with:
@@ -179,7 +181,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
