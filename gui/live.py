@@ -38,6 +38,8 @@ import clientlib  # noqa: E402
 PORT = 8737
 # The last steps on the page (it scrolls); the timeline and /step reach every one.
 STEPS_SHOWN = 60
+# The last steps that failed, on the page between the steps.
+STEPS_FAILED = 10
 # Scenes kept for the timeline: at most this many, and this many bytes together.
 KEEP_REVISIONS = 120
 KEEP_BYTES = 200 * 1024 * 1024
@@ -148,6 +150,8 @@ class Live:
         self.busy = False
         self.home = None
         self.picture = None  # {"path", "name", "mtime"}
+        # The agent's last steps that failed: {"code", "time", "error", "text", "after"}.
+        self.failed = []
         # The animation of the scene sent last: first and last frame, frames a second.
         self.frames = None
         # The scene camera and the size of its pictures: {"name", "width", "height"}.
@@ -167,6 +171,7 @@ class Live:
                     "objects": self.objects, "pid": self.pid, "error": self.error,
                     "bytes": len(self.revisions[self.rev]["glb"]) if self.rev in self.revisions
                     else 0, "export_ms": self.export_ms, "busy": self.busy,
+                    "failed": self.failed,
                     "frames": self.frames, "camera": self.camera,
                     "timeline": [[rev, kept["step"], kept["time"], kept["objects"]]
                                  for rev, kept in self.revisions.items()],
@@ -190,6 +195,7 @@ class Live:
 
     def _mark(self):
         return (self.rev, self.state, len(self.steps), self.error, self.busy,
+                len(self.failed), self.failed[-1]["time"] if self.failed else None,
                 self.picture and self.picture["mtime"], self.video and self.video["mtime"],
                 json.dumps(self.jobs))
 
@@ -249,6 +255,7 @@ class Live:
                 # Another Blender: its scenes, steps and objects are not those of the last.
                 self.revisions.clear()
                 self.made = {}
+                self.failed = []
                 self.ended = {}
                 self.key = key
         self.publish(state="connected", pid=pid, home=home)
@@ -378,6 +385,12 @@ class Live:
             jobs = self.job_lines()
             if jobs != self.jobs:
                 self.publish(jobs=jobs)
+            key = self.key
+            if key:
+                failed = [dict(step, code=step.get("code", "")[:4000])
+                          for step in clientlib.failed_steps(key)[-STEPS_FAILED:]]
+                if failed != self.failed:
+                    self.publish(failed=failed)
             time.sleep(1.0)
 
     def job_lines(self):

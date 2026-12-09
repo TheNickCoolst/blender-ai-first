@@ -81,6 +81,20 @@ def test_measure():
     check("a lid over the box: overlap in x and y, the gap in z, the lid above",
           code == 0 and "x overlap 1" in text and "y overlap 1" in text and
           "z gap 0.2 (Lid above)" in text, text.strip())
+    get('bpy.data.objects["Ball"].location = (2, 0, 1)\n'
+        'bpy.data.objects["Lid"].location = (0, 2, 1)\n'
+        'bpy.data.objects["Box"].location = (0, 0, 1)')
+    code, text = cli("measure", "Ball", "Box", "Lid")
+    check("measure A B C: the angle at B between A and C",
+          code == 0 and "angle at Box between Ball and Lid: 90 deg" in text, repr(text.strip()))
+    get('camera((0, -8, 1), (0, 0, 1))')
+    code, text = cli("measure", "Camera", "Box")
+    check("a camera aimed at B: where the camera stands, aims 0 deg off it, on it",
+          code == 0 and "Camera to Box: x overlap 0.5, y gap 7.5, z overlap 0.5; middles 8 apart" in text
+          and "Camera aims 0 deg off Box: on it" in text, repr(text.strip()))
+    code, text = cli("measure", "Camera", "Ball")
+    check("aimed beside it: how many degrees", code == 0 and "Camera aims 14 deg off Ball\n"
+          in text + "\n", repr(text.strip()))
     code, text = cli("measure", "Box", "Bal")
     check("a name that is not there: one line with the names that come close",
           code == 1 and "no object Bal, close: Ball" in text, text.strip()[-60:])

@@ -307,6 +307,19 @@ result = [_aif["_qc36_sims"](bpy.context.scene), bpy.context.scene.rigidbody_wor
               for f in found[0]), str(found))
     found = get('bake()\nresult = _aif["_qc36_sims"](bpy.context.scene)')
     check("baked again: it falls, nothing found", found == [], str(found))
+    found = get('''
+seen = []
+kept = _aif["progress"]
+_aif["progress"] = lambda *line: seen.append(line)
+try:
+    bake()
+finally:
+    _aif["progress"] = kept
+result = [seen[0], max(seen), seen[-1], len(seen)]''')
+    check("bake() says how far it is while it runs: frames baked of all, the time left",
+          isinstance(found, list) and found[0][:2] == [1, 72] and found[1][:2] == [72, 72] and
+          found[1][2] == "frames baked" and found[2][:2] == [72, 72] and found[3] >= 72,
+          str(found))
 
 
 def test_simulate(work):

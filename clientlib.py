@@ -1576,18 +1576,55 @@ def _open_output(path):
         return open(path, "wb")
 
 
-def launch(command, directory, environ=None):
+# Background jobs (render --detach, simulate --detach) run at a lower priority than the Blender
+# the agent works with: while a render takes every core, look and run stay quick (a look took
+# 2.6x as long beside a render at the same priority, 4 cores), and the job loses nothing while
+# the agent waits. BLENDER_AI_FIRST_JOB_PRIORITY=normal: the same priority.
+JOB_NICE = 10
+
+
+def _lower_priority():
+    with contextlib.suppress(OSError):
+        os.nice(JOB_NICE)
+    # Linux with autogroups: a new session is a group of its own, and the kernel shares the CPU
+    # between groups first; a nice inside the group changes nothing against the agent's Blender.
+    # Without root the kernel takes one such change in 100 ms on the whole machine, else EAGAIN
+    # (jobs started together): try again, for a second at most.
+    for _attempt in range(50):
+        try:
+            with open("/proc/self/autogroup", "w") as fh:
+                fh.write(str(JOB_NICE))
+            return
+        except BlockingIOError:
+            time.sleep(0.02)
+        except OSError:
+            return
+
+
+def job_priority():
+    """Keyword arguments for launch(): the priority of a background job."""
+    if os.environ.get("BLENDER_AI_FIRST_JOB_PRIORITY", "low").lower() == "normal":
+        return {}
+    return dict(low=True)
+
+
+def launch(command, directory, environ=None, low=False):
     """Start Blender so that it outlives this client. Returns (process, file of its output).
-    `environ`: its environment, None for that of this client."""
+    `environ`: its environment, None for that of this client. `low`: at a lower priority (its
+    children too)."""
     import subprocess
     os.makedirs(directory, mode=0o700, exist_ok=True)
     # Named after the process ID of Blender once that is known.
     output = os.path.join(directory, "blender-start-{:d}.out".format(os.getpid()))
     if os.name == "nt":
         detach = dict(creationflags=subprocess.DETACHED_PROCESS |
-                      subprocess.CREATE_NEW_PROCESS_GROUP)
+                      subprocess.CREATE_NEW_PROCESS_GROUP |
+                      (subprocess.BELOW_NORMAL_PRIORITY_CLASS if low else 0))
     else:
         detach = dict(start_new_session=True)
+        if low:
+            # In the child before Blender starts: the threads it starts later inherit it.
+            detach["preexec_fn"] = _lower_priority
     try:
         with _open_output(output) as fh:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=fh,
@@ -2508,6 +2545,44 @@ def history_add(blender, code, changed):
                                  "changed": bool(changed)}) + "\n")
 
 
+# The last steps that failed, for the live view of the GUI (gui/live.py): a JSON list of
+# {"code", "time", "error", "text", "after"}: error the line that names it, text all of it,
+# after the steps in the history when it failed.
+FAILED = "failed.json"
+FAILED_KEPT = 20
+
+
+def failed_path(key):
+    return os.path.join(session_dir(), "checkpoints-" + key, FAILED)
+
+
+def failed_steps(key):
+    try:
+        with open(failed_path(key), encoding="utf-8") as fh:
+            steps = json.load(fh)
+        return steps if isinstance(steps, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def failed_add(blender, code, error):
+    """A step that failed, kept for the live view. Never a reason to fail."""
+    key = blender.key()
+    path = failed_path(key)
+    text = str(error).strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    # The line that names the error (NameError: ...), else the last one.
+    named = [line for line in lines if re.search(r"\w(Error|Exception|Interrupt)\b", line)]
+    steps = failed_steps(key)[-(FAILED_KEPT - 1):] + [{
+        "code": code, "time": time.strftime("%H:%M:%S"), "after": len(history_steps(key)),
+        "error": (named or lines or ["failed"])[-1][:300], "text": text[:3000]}]
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(steps, fh)
+        os.replace(path + ".tmp", path)
+
+
 def history_undo(key, count):
     """undo took the last `count` steps that changed the scene back: out of the history with
     them, and the steps after them."""
@@ -3028,6 +3103,8 @@ def build_parser():
     measure = commands.add_parser("measure", help="how two objects stand to each other")
     measure.add_argument("first")
     measure.add_argument("second")
+    measure.add_argument("third", nargs="?",
+                         help="the angle at the second between the first and it")
 
     api = commands.add_parser("api", help="the Python API of this Blender, not as remembered")
     api.add_argument("name", nargs="+", help="TYPE[.PROP], a node type, op MODULE.NAME or "
@@ -3321,6 +3398,8 @@ def command(args, blender, out, stdin):
                                           blender_python(blender.session.get("blender")))
         if problem:
             out(problem, sys.stderr)
+            if code:
+                failed_add(blender, code, problem)
             return 1, extra
         printed, warned = [], []
         blender.output, blender.output_error = printed.append, warned.append
@@ -3334,6 +3413,7 @@ def command(args, blender, out, stdin):
             out(short("".join(printed)))
             out(short("".join(warned)), sys.stderr)
             out(short(trim_error(str(ex))), sys.stderr)
+            failed_add(blender, code, trim_error(str(ex)))
             # Taken back with --atomic, else what the step left of its work.
             for line in (blender.response.get("rollback"), blender.response.get("changes")):
                 if line:
@@ -3606,8 +3686,8 @@ def command(args, blender, out, stdin):
             os.path.abspath(args.first), os.path.abspath(args.second),
             args.out and target(args.out)), kit=True))
     elif name == "measure":
-        out(blender.run("result = _aif['aif_measure']({!r}, {!r})".format(
-            args.first, args.second), kit=True))
+        out(blender.run("result = _aif['aif_measure']({!r}, {!r}, {!r})".format(
+            args.first, args.second, args.third), kit=True))
     elif name == "api":
         # Looked up in the Blender that runs: Blender 5 renamed much that the agent remembers.
         found, text = blender.run("result = _aif['aif_api']({!r}, {!r}, {!r})".format(
@@ -4125,7 +4205,7 @@ def detach_render(args, blender, out):
         with open(state, "w", encoding="utf-8") as fh:
             json.dump(dict(id=job_id, state="starting", done=0, total=len(mine), host=host,
                            directory=args.directory, started=started), fh)
-        process, _output = launch(command, folder, environ)
+        process, _output = launch(command, folder, environ, **job_priority())
         # In a file of its own: the job writes its state file meanwhile.
         with open(os.path.join(folder, job_id + ".pid"), "w", encoding="utf-8") as fh:
             fh.write(str(process.pid))
@@ -4230,7 +4310,7 @@ def detach_simulate(blender, out):
                        sims=info["sims"], directory=""), fh)
     command = [executable, script] if blender.session.get("module") else \
         [executable, "-b", "--factory-startup", "--python", script]
-    process, _output = launch(command, folder)
+    process, _output = launch(command, folder, **job_priority())
     with open(os.path.join(folder, job_id + ".pid"), "w", encoding="utf-8") as fh:
         fh.write(str(process.pid))
     out("{:s}: {:d} simulations over frames {:d}-{:d} baked in the background; go on, then "
