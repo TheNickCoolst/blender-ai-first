@@ -216,12 +216,22 @@ def test_look_cache():
     run(NEW_FILE)
     run(SCENE_ANIMATED)
     code, _text, first = timed("look", "a.jpg")
+    # Counted, not timed: where the render itself is fast (0.46 s on Windows), the rest of a
+    # look is a good part of it, and no factor of the time tells a render from none.
+    run('_aif["speed_renders"] = []\n'
+        'def _speed_renders(scene, *args):\n'
+        '    _aif["speed_renders"].append(scene.name)\n'
+        'bpy.app.handlers.render_pre.append(_speed_renders)')
     code2, _text, again = timed("look", "b.jpg")
+    renders = run('for h in list(bpy.app.handlers.render_pre):\n'
+                  '    if h.__name__ == "_speed_renders":\n'
+                  '        bpy.app.handlers.render_pre.remove(h)\n'
+                  'result = len(_aif.pop("speed_renders"))')
     same = apart("a.jpg", "b.jpg")
     check("the same look twice: the same picture", code == 0 and code2 == 0 and
           float(same) == 0.0, same)
-    check("the second look renders nothing (5x faster)", again * 5 < first,
-          "{:.2f} s then {:.2f} s".format(first, again))
+    check("the second look renders nothing", renders == "0",
+          "{} renders; {:.2f} s then {:.2f} s".format(renders, first, again))
     code, cached, seconds = timed("critique")
     run('_aif["_LOOK_CACHE"].clear()')
     code2, fresh, rendered = timed("critique")
