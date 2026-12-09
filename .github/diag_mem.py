@@ -1,4 +1,5 @@
-import ctypes, sys, os, gc
+import ctypes, sys, os, gc, functools, builtins
+print = functools.partial(builtins.print, flush=True)
 import numpy as np
 def rss():
     with open("/proc/self/statm") as fh:
@@ -10,7 +11,7 @@ with open("/proc/self/maps") as fh:
     libs = sorted({l.split()[-1] for l in fh if ".so" in l})
 print("\n".join(l for l in libs if any(k in l.lower() for k in ("malloc", "tbb", "numpy", "python"))))
 try:
-    print("numpy hugepage", np.core.multiarray._get_madvise_hugepage())
+    print("numpy hugepage", np._core.multiarray._get_madvise_hugepage())
 except Exception as ex:
     print("hugepage?", ex)
 for label in ("ones", "empty", "zeros"):
@@ -27,6 +28,14 @@ before = rss()
 buf = bytearray(300 * 1024 * 1024)
 during = rss(); del buf; after = rss()
 print("bytearray", before, during, after)
+libc.malloc.restype = ctypes.c_void_p
+libc.free.argtypes = [ctypes.c_void_p]
 p = libc.malloc(300 * 1024 * 1024); ctypes.memset(p, 1, 300 * 1024 * 1024)
 during = rss(); libc.free(p); print("libc malloc", during, rss())
 libc.malloc_trim(0); print("after malloc_trim", rss())
+
+# As the server: mallopt first, then numpy inside exec in a fresh namespace
+ns = {}
+exec("import numpy as _np\n_big = _np.ones(300 * 1024 * 1024 // 8)", ns)
+during = rss(); exec("del _big", ns); print("exec ns", during, rss())
+print("mallinfo2/ stats:"); libc.malloc_stats()
