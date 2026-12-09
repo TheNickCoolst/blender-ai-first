@@ -3125,6 +3125,8 @@ def build_parser():
 
     imgstats = commands.add_parser("imgstats", help="numbers of a picture instead of looking")
     imgstats.add_argument("file")
+    imgstats.add_argument("--at", nargs=2, type=int, action="append", metavar=("X", "Y"),
+                          help="the color at pixel X Y, y from the top; again for more")
 
     critique = commands.add_parser("critique", help="the composition judged by rules of thumb")
     critique.add_argument("file", nargs="?", help="a picture of the camera; else a small render")
@@ -3709,8 +3711,8 @@ def command(args, blender, out, stdin):
         if not os.path.isfile(args.file):
             out("No file {:s}".format(args.file), sys.stderr)
             return 1, 0
-        out(blender.run("result = _aif['aif_imgstats']({!r})".format(
-            os.path.abspath(args.file)), kit=True))
+        out(blender.run("result = _aif['aif_imgstats']({!r}, {!r})".format(
+            os.path.abspath(args.file), [tuple(at) for at in args.at or []]), kit=True))
     elif name == "critique":
         if args.file and not os.path.isfile(args.file):
             out("No file {:s}".format(args.file), sys.stderr)

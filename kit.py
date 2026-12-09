@@ -562,24 +562,23 @@ Rain, snow, clouds: help outdoors.
   scene [--diff NAME] [--text FILE]   the scene in short; --diff: changes since checkpoint NAME
       or a --text FILE; --text: a line per object and material, for git
   inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
-  visible [--frame N]   each object's share of the picture (%), what is hidden behind others
-  imgstats FILE   brightness, contrast, % white, % black, saturation, noise
+  visible [--frame N]   each object's share of the picture (%), what hides behind others
+  imgstats FILE [--at X Y]   brightness, contrast, % white, % black, saturation, noise;
+      --at: color at pixel X Y, y from the top
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out:
       the change in red
   measure A B [C]   gap or overlap per axis, which is above, middles apart; camera or light
       A: how far it aims off B; C: angle at B
   look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading M] [--gray]
-      one frame as a small picture; --fast: Workbench in solid colors, the layout, fast;
+      one frame as a small picture; --fast: Workbench, solid colors, the layout;
       --crop: NAME up close; --views: camera | front, side | top, the camera a red cone;
-      --shading: random xray matcap flat texture cavity; --gray: values only, % dark, middle,
-      light
+      --shading: random xray matcap flat texture cavity; --gray: values, % dark, middle, light
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
-  preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
-      picture, as look --fast
-  check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, rendered frames
-      and their video; prints only problems, E must be fixed, W is a hint; --frames: how many
-      there are; --loop: the last frame leads into the first
+  preview FILE [--count 8] [--columns 4] [--width 240]   frames in one picture, as look --fast
+  check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, frames, video;
+      prints only problems: E must be fixed, W a hint; --frames: how many there are; --loop:
+      the last frame leads into the first
 ## assets: import, export, deliver
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
@@ -18353,12 +18352,27 @@ def _critique_light(px, luma, labels, shown, subjects):
     return [line for _key, line in sorted(found, key=lambda f: f[0])[:3]]
 
 
-def aif_imgstats(path):
-    """Numbers of a picture instead of looking at it. Returns one line."""
+def aif_imgstats(path, at=()):
+    """Numbers of a picture instead of looking at it. Returns one line. at: [(x, y), ...]
+    pixels, y from the top: a line each with the color around it, as stored, and its
+    brightness, in place of the numbers of the whole."""
     import numpy as np
     px = aif_pixels(path)
     height, width = px.shape[:2]
     rgb = px[:, :, :3]
+    if at:
+        lines = []
+        for x, y in at:
+            if not (0 <= x < width and 0 <= y < height):
+                raise ValueError("{:d} {:d} is outside the picture, 0-{:d} 0-{:d}".format(
+                    x, y, width - 1, height - 1))
+            # 3x3 around it: one pixel of a JPEG is its noise as much as its color.
+            patch = rgb[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2].reshape(-1, 3).mean(axis=0)
+            patch = np.clip(patch, 0.0, 1.0)
+            lines.append("at {:d} {:d}: #{:s}, brightness {:s}".format(
+                x, y, "".join("{:02x}".format(int(round(v * 255))) for v in patch),
+                _num(float(patch @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)))))
+        return "\n".join(lines)
     luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     low, high = np.percentile(luma, [5, 95])
     saturation = (rgb.max(axis=2) - rgb.min(axis=2)).mean()
