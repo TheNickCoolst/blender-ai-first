@@ -504,18 +504,26 @@ def _hung(scene, depsgraph, name, low, high):
     return False
 
 
+def _in_the_sky(ob):
+    """Whether ob is a layer of the sky and no ground: the plane of clouds(), the sheet rain or
+    snow of weather() fall from. Everything in the scene is under them on purpose."""
+    ob = getattr(ob, "original", ob)
+    return bool(ob.get("aif_sky") or ob.get("aif_weather"))
+
+
 def _ground_over(scene, depsgraph, boxes, name, point, size, closed):
     """The name of the ground the point is under: the first surface straight up from it, not
-    of the object `name`, faces up (the point is below it, not in a room under its ceiling),
-    is of an object at least twice as wide as `size` in x and y and has no inside (closed(G)
-    False: in a table top or a room box the point is inside it, not under it). Else None."""
+    of the object `name` nor of the sky (_in_the_sky), faces up (the point is below it, not in
+    a room under its ceiling), is of an object at least twice as wide as `size` in x and y and
+    has no inside (closed(G) False: in a table top or a room box the point is inside it, not
+    under it). Else None."""
     from mathutils import Vector
     origin, up = Vector(point), Vector((0.0, 0.0, 1.0))
     for _step in range(16):
         hit, where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, origin, up)
         if not hit:
             return None
-        if other.name != name:
+        if other.name != name and not _in_the_sky(other):
             box = boxes.get(other.name)
             if normal.z > 0.5 and box is not None and \
                     ((box[1] - box[0])[:2] >= 2.0 * size[:2]).all() and not closed(other.name):
@@ -790,12 +798,31 @@ def _qc15_inside(point, ob, depsgraph):
     return hits % 2 == 1
 
 
+def _only_volume(ob):
+    """Whether ob is haze and no solid: the box of fog(), the column of smoke(), or a mesh
+    whose materials all have a volume and no surface. Light passes through it."""
+    if ob.get("aif_fog") or ob.get("aif_volume"):
+        return True
+    mats = [slot.material for slot in ob.material_slots if slot.material is not None]
+    if not mats:
+        return False
+    for mat in mats:
+        tree = mat.node_tree
+        out = next((n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL' and
+                    n.is_active_output), None) if tree is not None else None
+        if out is None or out.inputs["Surface"].is_linked or \
+                not out.inputs["Volume"].is_linked:
+            return False
+    return True
+
+
 def _qc15_lights_inside(scene, depsgraph):
-    """Point, spot and area lights inside a closed mesh: their light can not get out."""
+    """Point, spot and area lights inside a closed mesh: their light can not get out. Not
+    inside fog or smoke (_only_volume): that is where a lamp glows."""
     from mathutils import Vector
     found = []
     solids = [ob for ob in scene.objects if ob.type == 'MESH' and not ob.hide_render and
-              min(ob.dimensions) > 0]
+              min(ob.dimensions) > 0 and not _only_volume(ob)]
     for lamp in scene.objects:
         if lamp.type != 'LIGHT' or lamp.hide_render or lamp.data.type == 'SUN':
             continue
@@ -1487,11 +1514,18 @@ def _qc32_through_at(cam, meshes, depsgraph, closed, rooms):
 
 def _qc32_under(scene, depsgraph, eye, closed):
     """The name of the ground the point eye is under: straight up from it the first surface
-    faces up and belongs to an open mesh (a ground plane, a terrain; a closed one is a room or
-    a solid the camera is inside of: camera-inside). Else None."""
+    that is not of the sky (_in_the_sky) faces up and belongs to an open mesh (a ground plane,
+    a terrain; a closed one is a room or a solid the camera is inside of: camera-inside). Else
+    None."""
     from mathutils import Vector
     up = Vector((0.0, 0.0, 1.0))
-    hit, _where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, eye, up)
+    origin = Vector(eye)
+    for _step in range(8):
+        hit, where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, origin, up)
+        # The clouds of clouds() and the sheet rain falls from are over every camera.
+        if not hit or not _in_the_sky(other):
+            break
+        origin = where + up * 1e-4
     if not hit or normal.z <= 0.5 or other.type != 'MESH':
         return None
     if other.name not in closed:

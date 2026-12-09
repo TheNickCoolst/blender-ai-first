@@ -3245,6 +3245,15 @@ def build_parser():
     video.add_argument("--audio", metavar="FILE", help="a sound file underneath")
     video.add_argument("--prores", action="store_true", help=".mov in ProRes (4444 with alpha)")
 
+    concat = commands.add_parser("concat", help="videos one after the other in one film")
+    concat.add_argument("files", nargs="+", metavar="VIDEO",
+                        help="the videos in their order, the last name is the film to write")
+    concat.add_argument("--audio", metavar="FILE", help="a sound file under all of it")
+    concat.add_argument("--fade", type=float, default=0.0, metavar="S",
+                        help="seconds each part fades from and to black")
+    concat.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
+                        default="high")
+
     thumb = commands.add_parser("thumbnail", help="the frame with the most to see, cut to size")
     thumb.add_argument("source", help="a folder of frames or a video")
     thumb.add_argument("file")
@@ -3858,6 +3867,21 @@ def command(args, blender, out, stdin):
                                             os.path.abspath(args.audio), args.prores),
                              kit=True, timeout=0)
         out("{:s}, {:d} frames".format(args.file, frames))
+    elif name == "concat":
+        if len(args.files) < 2:
+            out("concat VIDEO [VIDEO ...] FILE: the videos, then the film to write", sys.stderr)
+            return 1, 0
+        missing = [path for path in args.files[:-1] if not os.path.isfile(path)]
+        if missing:
+            out("no video {:s}".format(", ".join(missing)), sys.stderr)
+            return 1, 0
+        frames, seconds, parts = blender.run(
+            "result = _aif['aif_concat']({!r}, {!r}, {!r}, {!r}, {!r})".format(
+                [os.path.abspath(path) for path in args.files[:-1]], target(args.files[-1]),
+                args.audio and os.path.abspath(args.audio), args.fade, args.quality),
+            kit=True, timeout=0)
+        out("{:s}, {:d} frames, {:s} from {:d} video{:s}".format(
+            args.files[-1], frames, duration(seconds), parts, "" if parts == 1 else "s"))
     elif name == "thumbnail":
         size = re.fullmatch(r"(\d+)x(\d+)", args.size)
         if not size or not all(8 <= int(v) <= 8192 for v in size.groups()):
@@ -4716,13 +4740,29 @@ try:
     import _cycles
     facts["oidn"] = bool(getattr(_cycles, "with_openimagedenoise", False))
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    kinds = [item.identifier for item in prefs.bl_rna.properties["compute_device_type"].enum_items
-             if item.identifier != "NONE"]
+    # The kinds this build has. Blender fills the list as it is asked (get_device_types): read
+    # as an enum of the type it is empty in newer Blenders, a Mac with Metal then had "no GPU
+    # device".
+    try:
+        kinds = [item[0] for item in prefs.get_device_types(bpy.context)]
+    except Exception:
+        kinds = [item.identifier for item in
+                 prefs.bl_rna.properties["compute_device_type"].enum_items]
+    kinds = [kind for kind in kinds if kind != "NONE"] or [
+        "OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"]
+    before = prefs.compute_device_type
     devices = []
     for kind in kinds:
-        prefs.compute_device_type = kind
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
         prefs.get_devices()
         devices += [kind + " " + d.name for d in prefs.devices if d.type == kind]
+    try:
+        prefs.compute_device_type = before
+    except TypeError:
+        pass
     facts["devices"] = sorted(set(devices))
 except Exception as ex:
     facts["cycles"] = "{}: {}".format(type(ex).__name__, ex)

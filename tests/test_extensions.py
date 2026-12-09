@@ -52,7 +52,7 @@ def test_without_blender(more):
     check("without extensions help is as before: no topic extensions",
           code == 0 and "extensions" not in plain.split("Topics:")[1], plain[-200:])
     check("with them: the commands in the line of commands, the topic extensions",
-          code_ext == 0 and " hello hello-here" in extended and
+          code_ext == 0 and " hello hello-here" in " ".join(extended.split()) and
           extended.rstrip().endswith("extensions") and not err_ext, extended[-300:] + err_ext)
     code, out, err = client("help", "hello", "hello_text", extensions=[EXAMPLE])
     check("help NAME: an entry for the command, made from its arguments, and for the helper",
@@ -65,7 +65,9 @@ def test_without_blender(more):
           code == 0 and out.startswith("hello from ") and not err, out + err)
     code, out, err = client("help", extensions=[EXAMPLE, more])
     check("a broken extension and a built-in name: left out, a line each on stderr, the rest works",
-          code == 0 and " hello hello-here second" in out and sorted(err.strip().split("\n")) == [
+          # Wherever the line of the commands wraps: a built-in command more moved it.
+          code == 0 and " hello hello-here second" in " ".join(out.split()) and
+          sorted(err.strip().split("\n")) == [
               "extension broken not loaded: RuntimeError: half written",
               "extension taken: look is a built-in command, left out"], err)
     code, out, err = client("second", extensions=[more])
