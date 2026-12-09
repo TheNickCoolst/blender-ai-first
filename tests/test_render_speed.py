@@ -18,6 +18,12 @@ on a big scene.
 - walk_cycle (crowd, walk_to, idle, gesture): which way a bone swings is worked out from its
   matrix with one scene update, not nine (crowd() 0.75 -> 0.38 s); the same answer as turning
   the bone, also for posed, scaled, moved and constrained bones.
+- check under rain: with many instances (rain drops, particles) the rays down that find what an
+  object stands on go through a BVH tree per mesh and boxes, not scene.ray_cast (which goes
+  through every instance on every ray): the same findings, the time printed.
+- check of what moves: the BVH trees of what stands still near it are built once for all the
+  frames looked at, not in each (a town with a crowd walking 1.36 -> 1.02 s); a tree of a mesh
+  that moved or changed is built again.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
   frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
 - video: waits for the background renders into its folder.
@@ -300,6 +306,24 @@ for bone in bones:
         if max(abs(a - b) for a, b in zip(turned, worked)) > 1e-4:
             differ.append([bone.name, turned, worked])
 result = [count, differ]
+
+
+TREES = '''
+cache = {}
+depsgraph = bpy.context.evaluated_depsgraph_get()
+tree = _aif["_qc21_tree"]
+wall = bpy.data.objects["Wall"]
+first = tree(wall.evaluated_get(depsgraph), True, cache)
+again = tree(wall.evaluated_get(depsgraph), True, cache) is first
+other = tree(wall.evaluated_get(depsgraph), False, cache) is not first
+wall.location.x += 0.5
+depsgraph = bpy.context.evaluated_depsgraph_get()
+moved = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+wall.location.x -= 0.5
+wall.data.vertices[0].co.z += 0.3
+depsgraph = bpy.context.evaluated_depsgraph_get()
+changed = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+result = [again, other, moved, changed, len(cache)]
 '''
 
 
@@ -309,6 +333,12 @@ def test_walk_signs():
     count, differ = json.loads(run(SIGNS).splitlines()[-1])
     check("{:d} bones and ways: the swing worked out as turning the bone finds it".format(count),
           count > 30 and not differ, str(differ[:3]))
+    run('clear(1)\nadd("cube", None, "Wall", scale=(0.1, 2, 1))')
+    again, other, moved, changed, count = json.loads(run(TREES).splitlines()[-1])
+    check("check: the tree of a mesh that stands still is built once", again)
+    check("... shrunk and not shrunk are two trees", other)
+    check("... built again when it moved", moved)
+    check("... and when its points changed", changed and count == 4, str(count))
 
 
 def test_video_waits():
@@ -416,6 +446,8 @@ def main():
             test_check_trees()
             test_check_rain()
             test_walk_signs()
+            test_check_rain()
+            test_check_trees()
             test_video_waits()
             test_denoise()
             test_look_cache()
