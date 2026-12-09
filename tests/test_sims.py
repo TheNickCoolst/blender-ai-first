@@ -176,6 +176,10 @@ result = [s.type, len(system.particles), round(min(r.z for r in roots), 3),
           ok and found[0] == "HAIR" and found[1] == 300 and found[2] >= -0.02 and
           abs(found[3] - 0.08) < 0.01 and found[4] == "CURL" and found[5] == "Ball Hair",
           str(found))
+    # Hair without dynamics stands as grown: check said W sim-unbaked and asked for bake().
+    _code, text = cli("check")
+    check("check: hair that does not move is no simulation to bake", "sim-unbaked" not in text,
+          text.strip().replace("\n", " | ")[:300])
     passed, text = failed('hair("Ball", above=5)', "no point of Ball is above")
     check("hair above everything: one line, how high it reaches", passed, text)
     passed, text = failed('grass(bpy.data.objects["Camera"])', "grass grows on a mesh")

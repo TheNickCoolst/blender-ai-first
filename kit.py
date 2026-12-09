@@ -11585,6 +11585,9 @@ def _phys_caches(scene):
             if cache is not None and mod.show_render:
                 caches.append((ob.name, cache))
         for system in getattr(ob, "particle_systems", ()):
+            # Hair without dynamics (hair(), fur) stands as grown: nothing to simulate or bake.
+            if system.settings.type == 'HAIR' and not system.use_hair_dynamics:
+                continue
             caches.append((ob.name, system.point_cache))
     return caches
 
