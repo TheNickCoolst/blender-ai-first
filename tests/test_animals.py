@@ -48,6 +48,12 @@ def test_sizes():
           ok and all(found[k][5] == LEGS for k in found if k != "fish") and
           found["fish"][5] == ["head", "spine.1", "spine.2", "spine.3"],
           str({k: row[5] for k, row in found.items()} if ok else found)[:400])
+    # Their eyes were #1c120c and a horse's hooves and mane darker than charcoal: check said
+    # albedo for every animal.
+    get('camera((12, -20, 4), (12, 0, 0.8))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: no color of an animal is darker or brighter than real surfaces (albedo)",
+          "albedo" not in text, text.strip().replace("\n", " | ")[:300])
 
 
 def test_options():
