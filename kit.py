@@ -155,16 +155,17 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   room(width=4, depth=4, height=2.6, wall=0.15, doors=(), windows=(), mat=None, floor=True,
       ceiling=False, name="Room", loc=(0,0,0))   walls round width x depth inside, on loc;
       doors [(side, along, w, h)], windows [(side, along, w, h, sill=0.9)]; side N S E W
-      (+y -y +x -x), along: from the wall's middle (x on N S, y on E W); floor, ceiling:
-      True, False or a material; returns the walls, floor and ceiling their children
+      (+y -y +x -x), along: from the wall's middle; floor, ceiling: True, False or a
+      material; returns the walls, floor and ceiling their children
   stairs(steps=10, width=1, rise=0.18, run=0.28, mat=None, name="Stairs", loc=(0,0,0),
       rot_z=0)   solid stairs up along +y from loc, centered on x; the top at steps * rise
   pipe(name, points, radius, mat=None, bend=None, wall=0, flanges=False, segments=16)
       straight runs through the points, round elbows of bend (None: 3 * radius); wall:
       hollow, open ends; flanges: rings at the ends and at each elbow
   furniture(kind=None, mat=None, soft=None, name=None, loc=(0,0,0), rot_z=0, width=None,
-      depth=None, height=None)   table desk chair stool shelf bed sofa cabinet lamp in their
-      usual sizes, front toward -y, on loc; soft: cushions, mattress; furniture(): the sizes
+      depth=None, height=None, lit=None)   table desk chair stool shelf bed sofa cabinet lamp
+      in usual sizes, front toward -y, on loc; soft: cushions, mattress; lit: a lamp on (True,
+      watts); furniture(): sizes
   vehicle(kind=None, paint=None, name=None, loc=(0,0,0), rot_z=0, length=None, width=None,
       height=None)   car van truck bike boat, usual sizes, toward +x, on loc; each wheel a
       child "NAME wheel N"; vehicle(): the sizes
@@ -4096,20 +4097,37 @@ def _furniture_parts(bm, kind, w, d, h):
         _round(bm, (0, 0, h - 0.28), min(w, d) / 2, 0.28, min(w, d) * 0.3, soft=True)
 
 
+def _kind_elsewhere(kind, here):
+    """When a kind one helper has not is one of another's (prop("lamp") for furniture("lamp")):
+    ", a kind of furniture(): furniture("lamp")" for the error, else ""."""
+    tables = (("prop", "PROPS"), ("furniture", "FURNITURE"), ("vehicle", "VEHICLES"))
+    for helper, table in tables:
+        if helper != here and isinstance(kind, str) and kind in globals().get(table, ()):
+            return ", a kind of {0:s}(): {0:s}({1!r})".format(helper, kind).replace("'", '"')
+    return ""
+
+
 def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0, width=None,
-              depth=None, height=None):
+              depth=None, height=None, lit=None):
     """A piece of furniture of its usual size (width x, depth y, height z: FURNITURE), its
     front toward -y, standing on loc, turned by rot_z degrees. kind: table desk chair stool
     shelf bed sofa cabinet lamp; furniture() alone: {kind: size}. width, depth, height: other
     sizes. mat: the hard parts (None: wood), soft: cushions, mattress, shade (None: fabric).
-    One object of closed boxes, edges rounded a little. Returns it."""
+    lit: a lamp that is on, True or the bulb's watts (60): a warm point light under its shade,
+    "NAME bulb", its child, and the shade glowing. One object of closed boxes, edges rounded a
+    little. Returns it."""
     if kind is None:
         return dict(FURNITURE)
     if kind not in FURNITURE:
         import difflib
         close = difflib.get_close_matches(str(kind), FURNITURE, 1)
         raise ValueError("furniture: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(FURNITURE)))
+            kind, _kind_elsewhere(kind, "furniture") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(FURNITURE)))
+    if lit not in (None, False) and kind != "lamp":
+        raise ValueError("furniture: lit is for a lamp, not a {:s}".format(kind))
+    if lit not in (None, False, True) and (not isinstance(lit, (int, float)) or lit <= 0):
+        raise ValueError("furniture: lit is True or the bulb's watts over 0, not {!r}".format(lit))
     import bmesh
     w, d, h = (given if given is not None else usual for given, usual in zip(
         (width, depth, height), FURNITURE[kind]))
@@ -4130,7 +4148,44 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     ob["aif_furniture"] = kind
     if kind not in _ROUND_ALL_AROUND:
         ob["front"] = "-Y"
+    bulb = bpy.data.objects.get(name + " bulb")
+    if bulb is not None and bulb.type == 'LIGHT':
+        # Run again: the bulb of before goes, a new one comes if it is still lit.
+        bpy.data.objects.remove(bulb)
+    if lit not in (None, False):
+        _lamp_on(ob, soft, h, 60.0 if lit is True else float(lit))
     return ob
+
+
+def _lamp_on(ob, soft, height, watts):
+    """A lamp that is on: a warm point light just under its shade and beside its pole (the shade
+    is closed, a light inside it would stay there) and the shade glowing in the bulb's color."""
+    warm = _kelvin_linear(2700)
+    data = bpy.data.lights.get(ob.name + " bulb")
+    if data is None or data.type != 'POINT':
+        data = bpy.data.lights.new(ob.name + " bulb", 'POINT')
+    data.energy = watts
+    data.color = warm
+    data.shadow_soft_size = 0.03
+    bulb = bpy.data.objects.new(ob.name + " bulb", data)
+    for collection in ob.users_collection:
+        collection.objects.link(bulb)
+    bulb.parent = ob
+    # Beside the pole, which runs up the middle into the shade.
+    bulb.location = (0, -0.04, height - 0.32)
+    shade = soft.copy()
+    shade.name = ob.name + " shade lit"
+    old = bpy.data.materials.get(shade.name)
+    if old is not None and old != shade:
+        bpy.data.materials.remove(old)
+        shade.name = ob.name + " shade lit"
+    node = next((n for n in shade.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) \
+        if shade.node_tree else None
+    if node is not None:
+        node.inputs["Emission Color"].default_value = tuple(warm) + (1.0,)
+        node.inputs["Emission Strength"].default_value = 2.0
+    ob.data.materials[1] = shade
+    return bulb
 
 
 # The kinds of vehicle(): length (x), width (y), height (z) in meters, as they are on the road.
@@ -4312,7 +4367,8 @@ def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=Non
         import difflib
         close = difflib.get_close_matches(str(kind), VEHICLES, 1)
         raise ValueError("vehicle: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(VEHICLES)))
+            kind, _kind_elsewhere(kind, "vehicle") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(VEHICLES)))
     import bmesh
     l, w, h = (given if given is not None else usual for given, usual in zip(
         (length, width, height), VEHICLES[kind]))
@@ -11042,7 +11098,8 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
         import difflib
         close = difflib.get_close_matches(str(kind), PROPS, 1)
         raise ValueError("prop: no kind {!r}{:s}; kinds: {:s}".format(
-            kind, " (" + close[0] + "?)" if close else "", " ".join(PROPS)))
+            kind, _kind_elsewhere(kind, "prop") or (" (" + close[0] + "?)" if close else ""),
+            " ".join(PROPS)))
     if height is not None and not (isinstance(height, (int, float)) and 0.001 <= height <= 100):
         raise ValueError("prop: height is meters, 0.001 to 100")
     import bmesh

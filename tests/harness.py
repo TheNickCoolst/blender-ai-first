@@ -251,7 +251,10 @@ def pid_alive(pid):
     # An ended process whose parent has not waited for it yet is gone as well.
     try:
         with open("/proc/{:d}/stat".format(pid), encoding="utf-8") as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+            return fh.read().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except (FileNotFoundError, ProcessLookupError):
+        # Reaped between the kill and the open (as clientlib.pid_alive).
+        return not os.path.isdir("/proc/self")
     except (OSError, IndexError):
         return True
 

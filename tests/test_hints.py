@@ -22,7 +22,7 @@ from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
 import client  # noqa: E402
 
 # The lines an error may get, one each, at most two in all.
-ADDED = ("hint: ", "close: ", "keys: ", "takes: ", "get(", "fix: ")
+ADDED = ("hint: ", "close: ", "keys: ", "takes: ", "get(", "fix: ", "no helper ")
 # Characters of one added line, at most: one line for the agent to read, not a paragraph.
 WIDTH = 140
 
@@ -369,6 +369,34 @@ def test_fix(seen):
           short(text))
 
 
+def test_guessed(seen):
+    """A helper the agent guessed that there is none of: the helpers `help` finds for the word,
+    not one of Python's own functions spelled alike that the call does not fit."""
+    fresh()
+    exit_code, text = cli("run", "--quiet", "-c", "x = 1\nground(size=20)")
+    seen.append(text)
+    lines = added(text)
+    check("ground(size=20): no fix: round(size=20), round takes no size",
+          exit_code == 1 and "fix: " not in text, short(text))
+    check("ground(size=20): the helpers for the word, from help (landscape, shadow_catcher)",
+          len(lines) == 1 and lines[0].startswith("no helper ground(); help: ") and
+          "landscape" in lines[0], short(text))
+    exit_code, text = cli("run", "--quiet", "-c", "sphere(radius=1)")
+    seen.append(text)
+    check("sphere(radius=1): help names add() for it",
+          exit_code == 1 and "no helper sphere(); help: add" in text, short(text))
+    exit_code, text = cli("run", "--quiet", "-c", "x = lenn([1, 2])")
+    check("lenn([1, 2]) fits len(): its fix stays, no help line",
+          exit_code == 1 and text.rstrip("\n").endswith("fix: line 1: x = len([1, 2])") and
+          "no helper" not in text, short(text))
+    exit_code, text = cli("run", "--quiet", "-c", "ball = 1\nx = ground + 1")
+    check("a name that is not called: no help line (a variable, not a helper)",
+          exit_code == 1 and "no helper" not in text, short(text))
+    exit_code, text = cli("run", "--quiet", "-c", "zzqx()")
+    check("a name help knows nothing of: the error alone",
+          exit_code == 1 and not added(text), short(text))
+
+
 def test_short(seen):
     hinted = [text for text in seen if added(text)]
     many = [text for text in hinted if len(added(text)) > 2]
@@ -512,6 +540,7 @@ def main():
             test_fixes(seen)
             test_close(seen)
             test_fix(seen)
+            test_guessed(seen)
             test_polls(seen)
             test_plain()
             test_short(seen)

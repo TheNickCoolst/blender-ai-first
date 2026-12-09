@@ -361,6 +361,11 @@ def test_unknown():
     code, out, err = helped("weld")
     check("a word that is no name: the entries that mention it (help weld: array)",
           code == 1 and err.count("\n") == 1 and "array" in err, err.strip())
+    code, out, err = helped("ground")
+    see = err.split("; see ")[-1].split()
+    check("a word: the entries that say it in what they do come before names spelled alike "
+          "(ground: landscape, not run or undo)", code == 1 and "landscape" in see and
+          "run" not in see and "undo" not in see, err.strip())
     code, out, err = helped("zzzz")
     check("nothing close: the line lists the topics", code == 1 and
           err.count("\n") == 1 and "objects" in err and "materials" in err, err.strip())

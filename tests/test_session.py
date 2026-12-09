@@ -309,6 +309,50 @@ def test_stuck(blender):
     return pid
 
 
+# Processes that end and are waited for at once, as systemd does with an orphan (a Blender
+# whose start has ended): this script is their subreaper and waits for them in a thread. How
+# often pid_alive said alive again after it had said gone, of 100.
+REAPED = r"""
+import ctypes, os, subprocess, sys, threading, time
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import clientlib, harness
+ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+def reap():
+    while True:
+        try:
+            os.waitpid(-1, 0)
+        except ChildProcessError:
+            time.sleep(0.0005)
+threading.Thread(target=reap, daemon=True).start()
+again = {"clientlib": 0, "harness": 0}
+for round in range(100):
+    alive = (clientlib.pid_alive, harness.pid_alive)[round % 2]
+    starter = subprocess.Popen([sys.executable, "-c", "import subprocess; "
+                                "print(subprocess.Popen(['sleep', '0.02']).pid)"],
+                               stdout=subprocess.PIPE, text=True)
+    pid = int(starter.stdout.readline())
+    said_gone, end = 0, time.monotonic() + 1.0
+    while time.monotonic() < end and said_gone < 300:
+        if not alive(pid):
+            said_gone += 1
+        elif said_gone:
+            again[("clientlib", "harness")[round % 2]] += 1
+            break
+print(again)
+"""
+
+
+def test_reaped():
+    """An ended process is gone at once, also the moment its parent waits for it."""
+    if not sys.platform.startswith("linux"):
+        return
+    found = subprocess.run([sys.executable, "-c", REAPED, ROOT, HERE], capture_output=True,
+                           text=True, timeout=120)
+    check("pid_alive while the process is waited for (Z, X, /proc gone): never alive again "
+          "once it said gone", found.stdout.strip() == "{'clientlib': 0, 'harness': 0}",
+          (found.stdout + found.stderr).strip()[-300:])
+
+
 def main():
     blender = blender_path()
     started = []
@@ -316,6 +360,7 @@ def main():
         os.chmod(directory, 0o700)
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         try:
+            test_reaped()
             test_no_blender(directory)
             started.append(test_start(directory, blender))
             test_sessions(directory, started[-1])
