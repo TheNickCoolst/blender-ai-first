@@ -7956,7 +7956,7 @@ def _figure_face(body, arm, name, size, head):
     open. Returns the objects."""
     import bmesh
     parts = []
-    eye_mat = pbr(name + " Eyes", "#151515", roughness=0.15)
+    eye_mat = pbr(name + " Eyes", "#1e1e1e", roughness=0.15)
     brow_mat = pbr(name + " Brows", "#3a2a20", roughness=0.7)
     mouth_mat = pbr(name + " Mouth", "#6e2a2a", roughness=0.5)
     scene = bpy.context.scene
