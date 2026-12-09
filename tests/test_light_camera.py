@@ -288,6 +288,26 @@ def test_reference():
     get("film(transparent=False)")
 
 
+def test_relief():
+    new_scene()
+    get('add("plane", pbr("Back", "#888888"), "Wall", loc=(0, 3, 2), rot=(90, 0, 0), size=10)\n'
+        'camera((0, -6, 1.5), (0, 0, 1.5))')
+    found = get('result = relief()')
+    check("relief: a wall alone is one depth, it says the picture reads flat and what to add",
+          isinstance(found, str) and ": one depth" in found and "reads flat" in found, str(found))
+    get('add("cube", pbr("Red", "#c0392b"), "Box", loc=(0, 0, 1))\n'
+        'add("plane", pbr("Floor", "#888888"), "Floor", size=60)\n'
+        'add("cone", pbr("Green", "#22aa66"), "Tree", loc=(-1.2, -3.5, 0.6))')
+    found = get('result = relief(picture="out/relief.png")')
+    check("a thing in front, the subject, the wall behind: three layers, deep; the picture "
+          "written", isinstance(found, str) and "near (to " in found and
+          "+ 3 layers in depth" in found and os.path.exists("out/relief.png"), str(found))
+    get('for ob in list(bpy.data.objects):\n    if ob.type == "MESH": bpy.data.objects.remove(ob)')
+    found = get('result = relief()')
+    check("nothing in the picture: one line", isinstance(found, str) and
+          found.startswith("nothing in the picture"), str(found))
+
+
 def test_help():
     code, text = cli("help", "camera")
     check("help camera: aim, focus, turntable, follow and frame with frames",
@@ -311,6 +331,7 @@ def main():
         try:
             for test in (test_lights, test_aim_and_focus, test_turntable, test_follow,
                          test_exposure, test_frame_all, test_match_camera, test_reference,
+                         test_relief,
                          test_help):
                 test()
         finally:

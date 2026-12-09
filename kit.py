@@ -375,14 +375,13 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   compose(rule="thirds", target=None, at=None, cam=None)   turn the camera, horizon level,
       so the middle of target (None: the subjects) is on a point of thirds, golden, center;
       at: left right top bottom; returns (x, y) on the picture
-  exposure(target=0.45, width=48, every=None)   set the view exposure so the picture's mean
-      is about target, by small test renders; every=N: keyed every N frames, the
-      brightness kept as the light changes; returns the stops
+  exposure(target=0.45, width=48, every=None)   view exposure so the picture's mean is about
+      target (test renders); every=N: keyed every N frames as the light changes; the stops
   chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
       look=1.0)   the camera follows target from behind, turning with its way lag seconds
       late, looking at it; keyed frame by frame
-Moves go on top of the motion the camera has and add up (chase() keys its own); one aimed
-at a target stays aimed.
+  relief(picture=None, wide=64)   how the picture reads in depth: near, middle, far, sky
+Moves add up on the camera's motion (chase() keys its own); an aimed one stays aimed.
 ## animation: keyframes
   key(ob, frame, *paths, interp="LINEAR", **values)   set values and keyframe them:
       key(ob, 24, location=(0,0,2)); one axis: location_z=2; rot=, rot_z= in degrees;
@@ -6582,6 +6581,80 @@ def _lens_frame(cam, scene):
         return width, height
     depth = -corners[0].z
     return width / depth, height / depth
+
+
+def relief(picture=None, wide=64):
+    """How the camera's picture reads in depth: rays from the camera, `wide` across, give the
+    distance at each point; the hits fall into near, middle and far thirds (on a log scale from
+    the nearest to the farthest), the rest is sky. One depth only reads flat. picture: a gray
+    depth picture, near light, far dark, sky black. Returns lines."""
+    import numpy as np
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    shown = cam.evaluated_get(depsgraph)
+    matrix = shown.matrix_world
+    corners = shown.data.view_frame(scene=scene)
+    xs, ys = [c.x for c in corners], [c.y for c in corners]
+    depth = -corners[0].z
+    render = scene.render
+    wide = max(8, int(wide))
+    tall = max(4, round(wide * render.resolution_y * render.pixel_aspect_y /
+                        (render.resolution_x * render.pixel_aspect_x)))
+    ortho = shown.data.type == 'ORTHO'
+    far = shown.data.clip_end
+    found = np.full((tall, wide), np.inf, dtype=np.float32)
+    for row in range(tall):
+        y = max(ys) - (row + 0.5) / tall * (max(ys) - min(ys))
+        for col in range(wide):
+            x = min(xs) + (col + 0.5) / wide * (max(xs) - min(xs))
+            if ortho:
+                start = matrix @ Vector((x, y, 0.0))
+                way = (matrix.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+            else:
+                start = matrix.translation
+                way = (matrix.to_3x3() @ Vector((x, y, -depth))).normalized()
+            hit, place, _normal, _index, _ob, _m = scene.ray_cast(depsgraph, start, way,
+                                                                  distance=far)
+            if hit:
+                found[row, col] = (place - start).length
+    hits = found[np.isfinite(found)]
+    if not len(hits):
+        return "nothing in the picture: every ray reaches the sky; frame() the objects"
+    near, farthest = float(hits.min()), float(hits.max())
+    total = found.size
+    sky = 1 - len(hits) / total
+    lines = []
+    if farthest / max(near, 1e-6) < 1.5:
+        lines.append("depth {:s} to {:s} m: one depth{:s}".format(
+            _num(near), _num(farthest), ", sky {:.0f}%".format(100 * sky) if sky > 0.005 else ""))
+        lines.append("- the picture reads flat: put something in front (a frame, a branch) or "
+                     "behind (a backdrop, far hills) of the subject")
+    else:
+        low, high = math.log(max(near, 1e-6)), math.log(farthest)
+        cuts = [math.exp(low + (high - low) / 3), math.exp(low + 2 * (high - low) / 3)]
+        shares = [float((hits < cuts[0]).sum()), float(((hits >= cuts[0]) & (hits < cuts[1])).sum()),
+                  float((hits >= cuts[1]).sum())]
+        lines.append("depth {:s} to {:s} m: near (to {:s} m) {:.0f}%, middle {:.0f}%, far (from "
+                     "{:s} m) {:.0f}%{:s}".format(
+                         _num(near), _num(farthest), _num(cuts[0]), 100 * shares[0] / total,
+                         100 * shares[1] / total, _num(cuts[1]), 100 * shares[2] / total,
+                         ", sky {:.0f}%".format(100 * sky) if sky > 0.005 else ""))
+        layers = sum(1 for share in shares if share / total >= 0.05)
+        lines.append("+ {:d} layers in depth: it reads deep".format(layers) if layers >= 2 else
+                     "- most of it at one depth: a second layer in front or behind adds depth")
+    if picture:
+        shade = np.zeros((tall, wide), dtype=np.float32)
+        if farthest > near:
+            shade[np.isfinite(found)] = 1.0 - 0.8 * (np.log(found[np.isfinite(found)]) -
+                                                       math.log(near)) / math.log(farthest / near)
+        else:
+            shade[np.isfinite(found)] = 1.0
+        aif_save_image(np.repeat(shade[:, :, None], 3, axis=2), os.path.abspath(picture))
+        lines.append("{:s}: near light, far dark, sky black".format(picture))
+    return "\n".join(lines)
 
 
 def lens_for(target=None, fill=0.6, cam=None):
