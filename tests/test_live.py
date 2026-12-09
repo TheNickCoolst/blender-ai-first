@@ -106,6 +106,24 @@ def test_live(agent, url):
     check("an earlier scene of the timeline is still served, as it was then", first is not None
           and "Box1" not in first, str(first))
 
+    rev = found["rev"]
+    agent("run", "-c", "scene = bpy.context.scene\nscene.frame_start = 5\nscene.frame_end = 48"
+          "\nscene.render.fps = 30")
+    found = wait_for(url, lambda s: s["rev"] > rev and (s.get("frames") or {}).get("end") == 48)
+    check("the frame range and rate changed: sent again, with them (the page counts in frames)",
+          found.get("frames") == {"start": 5, "end": 48, "fps": 30.0}, str(found.get("frames")))
+
+    rev = found["rev"]
+    agent("run", "-c", "cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam'))\n"
+          "scene.collection.objects.link(cam)\nscene.camera = cam\n"
+          "scene.render.resolution_x, scene.render.resolution_y = 640, 480\n"
+          "scene.render.resolution_percentage = 50")
+    found = wait_for(url, lambda s: s["rev"] > rev and (s.get("camera") or {}).get("name"))
+    check("the scene camera and the size of its pictures (the page frames the view like that)",
+          found.get("camera") == {"name": "Cam", "width": 320, "height": 240,
+                                  "aspect": 1.33333}, str(found.get("camera")))
+    agent("run", "-c", "bpy.data.objects.remove(bpy.data.objects['Cam'])")
+
     worker = threading.Thread(target=agent, args=("run", "-c", "import time\ntime.sleep(3)"))
     worker.start()
     seen_busy = False
