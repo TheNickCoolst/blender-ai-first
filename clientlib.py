@@ -3859,7 +3859,10 @@ try:
     # scene ends with the job.
     scene.render.use_persistent_data = True
     began = time.time()
-    with kit["_png"](scene.render.image_settings):
+    # A draft is a preview: Cycles draws it where only a software GPU would (look, aif_render).
+    import contextlib
+    with kit["_png"](scene.render.image_settings), (
+            kit["_previewing"]() if JOB.get("draft") else contextlib.nullcontext()):
         for frame in JOB["frames"]:
             if os.path.exists(JOB["state"] + ".cancel"):
                 write(state="cancelled", done=done, seconds=time.time() - began)
@@ -4094,7 +4097,8 @@ def detach_render(args, blender, out):
                 shutil.copyfile(first, blend)
             job = dict(id=job_id, frames=mine, directory=directory, shown=args.directory,
                        blend=blend, state=state, here=HERE, started=started, kit=version,
-                       cache=os.path.join(session_dir(), KIT_CACHE))
+                       cache=os.path.join(session_dir(), KIT_CACHE),
+                       draft=bool(getattr(args, "draft", False)))
             with open(script, "w", encoding="utf-8") as fh:
                 fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
             command = [executable, script] if blender.session.get("module") else \
@@ -4108,7 +4112,8 @@ def detach_render(args, blender, out):
             shutil.copyfile(first, os.path.join(stage, "scene.blend"))
             job = dict(id=job_id, frames=mine, directory="frames", shown=args.directory,
                        blend="scene.blend", state="state.json", here=".", started=started,
-                       kit=version, cache=KIT_CACHE, relative=True)
+                       kit=version, cache=KIT_CACHE, relative=True,
+                       draft=bool(getattr(args, "draft", False)))
             with open(os.path.join(stage, "job.py"), "w", encoding="utf-8") as fh:
                 fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
             local = dict(id=job_id, frames=mine, directory=directory, shown=args.directory,
