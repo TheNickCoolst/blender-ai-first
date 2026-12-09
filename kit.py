@@ -500,13 +500,13 @@ Rain, snow, clouds: help outdoors.
       grain 0-1, contrast -1 to 1, aberration color fringes 0-1; post(): none
 ## check: see the scene and find problems
   scene   short summary of the scene
-  inspect NAME   facts about objects (* and ? work), defaults left out
+  inspect NAME [--why]   facts about objects (* and ? work); --why: why it is or is not seen
   visible [--frame N]   how much of the picture each object covers, in %, and what is hidden
       behind others: numbers instead of a picture
   imgstats FILE   brightness, contrast, % white, % black, saturation of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
-  measure A B   how two objects stand: per axis gap or overlap, which is above, middles apart
+  measure A B   how two objects stand: gap or overlap per axis, which is above
   look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading MODE]   one
       frame as a small picture; --fast: Workbench in solid colors, the layout in a fraction
       of the time; --crop: only the part NAME fills, in detail; --views: camera | front,
@@ -13534,6 +13534,140 @@ def aif_visible(frame=None, width=160):
     if hidden:
         line += "; in view but hidden behind others: " + ", ".join(hidden[:6])
     return line
+
+
+def aif_why(name, frame=None):
+    """inspect NAME --why: why the object is or is not seen in the camera's picture, the
+    reasons that hold, most likely first: missing, hidden, no surface, no camera, behind it,
+    outside the frame, past the clip distances, behind another object (which), tiny, dark or
+    see-through. Returns lines."""
+    from bpy_extras.object_utils import world_to_camera_view
+    scene = bpy.context.scene
+    ob = bpy.data.objects.get(name)
+    if ob is None:
+        import difflib
+        near = difflib.get_close_matches(name, bpy.data.objects.keys(), n=3)
+        return ["no object {:s}{:s}".format(name, "; like it: " + ", ".join(near)
+                                            if near else "")]
+    now = scene.frame_current
+    if frame is not None and int(frame) != now:
+        scene.frame_set(int(frame))
+    try:
+        return _why(scene, ob, world_to_camera_view)
+    finally:
+        if scene.frame_current != now:
+            scene.frame_set(now)
+
+
+def _why(scene, ob, to_view):
+    reasons = []
+    if ob.name not in scene.objects:
+        return ["{:s} is not in the scene {:s}: link it, scene.collection.objects.link(ob)"
+                .format(ob.name, scene.name)]
+    if ob.hide_render:
+        reasons.append("hidden from renders: hide_render is on")
+    layer = bpy.context.view_layer
+
+    def excluded(layer_collection):
+        found = []
+        for child in layer_collection.children:
+            if ob.name in child.collection.all_objects:
+                if child.exclude or child.collection.hide_render:
+                    found.append(child.collection.name)
+                found += excluded(child)
+        return found
+    gone = excluded(layer.layer_collection)
+    if gone and ob.name not in scene.collection.objects:
+        reasons.append("its collection is off for renders: {:s} (exclude or hide_render)"
+                       .format(", ".join(gone)))
+    surface = ob.type in _GEOMETRY_TYPES and not _volume_only(ob) and (
+        ob.type != 'MESH' or len(ob.data.polygons) > 0)
+    if not surface:
+        kind = ob.type.lower().replace("_", " ")
+        what = "a mesh without faces" if ob.type == 'MESH' else \
+            ("an " if kind[0] in "aeiou" else "a ") + kind
+        return ["{:s} is never seen: {:s} has no surface to render".format(ob.name, what)]
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    shown = ob.evaluated_get(depsgraph)
+    if surface:
+        size = max(shown.dimensions) if shown.dimensions else 0.0
+        if size < 1e-6:
+            reasons.append("it has no size: dimensions {:s}".format(
+                ",".join(_num(v) for v in shown.dimensions)))
+    camera = scene.camera
+    if camera is None:
+        return ["{:s}: no camera, nothing is seen: camera(...)".format(ob.name)] + \
+            ["- " + r for r in reasons]
+    cam = camera.evaluated_get(depsgraph)
+    corners = [shown.matrix_world @ Vector(c) for c in shown.bound_box]
+    views = [to_view(scene, cam, c) for c in corners]
+    data = camera.data
+    if all(v.z <= 0 for v in views):
+        reasons.append("behind the camera")
+    elif all(v.z > data.clip_end for v in views):
+        reasons.append("past the camera's clip_end ({:s} m): camera.data.clip_end larger"
+                       .format(_num(data.clip_end)))
+    elif all(0 < v.z < data.clip_start for v in views):
+        reasons.append("nearer than the camera's clip_start ({:s} m)".format(
+            _num(data.clip_start)))
+    else:
+        ahead = [v for v in views if v.z > 0]
+        xs, ys = [v.x for v in ahead], [v.y for v in ahead]
+        if max(xs) < 0 or min(xs) > 1 or max(ys) < 0 or min(ys) > 1:
+            side = "left" if max(xs) < 0 else "right" if min(xs) > 1 else \
+                "below" if max(ys) < 0 else "above"
+            reasons.append("outside the picture, {:s} of it: frame() or aim the camera".format(
+                side))
+    cover = None
+    if not reasons:
+        # Its own share of the picture, the others in front of it as they are.
+        line = aif_visible()
+        found = re.search(r"(?:^|, )" + re.escape(ob.name) + r" ([\d.]+)%", line)
+        cover = float(found.group(1)) if found else 0.0
+        if cover == 0.0:
+            # What is in the way: the first surface from the camera to its middle.
+            middle = sum(corners, Vector()) / 8.0
+            start = cam.matrix_world.translation
+            hit = scene.ray_cast(depsgraph, start, (middle - start).normalized(),
+                                 distance=(middle - start).length)
+            blocker = hit[4].name if hit[0] and hit[4] is not None and \
+                hit[4].original.name != ob.name else None
+            if blocker:
+                reasons.append("in view but behind {:s}".format(blocker))
+            else:
+                # Nothing in the way of its middle: too small for a pixel of the count, or
+                # covered around the middle only.
+                reasons.append("tiny or covered: no pixel of a 160 wide picture; nearer, a "
+                               "longer lens or frame(); visible says what covers what")
+        elif cover < 0.05:
+            reasons.append("tiny: {:s}% of the picture; nearer, a longer lens or frame()"
+                           .format(_num(cover)))
+    if not reasons:
+        mats = [slot.material for slot in ob.material_slots if slot.material]
+        for mat in mats:
+            color = list(getattr(mat, "diffuse_color", (1, 1, 1, 1)))
+            if color[3] < 0.05:
+                reasons.append("material {:s} is see-through (alpha {:s})".format(
+                    mat.name, _num(color[3])))
+        lights = [o for o in scene.objects if o.type == 'LIGHT' and not o.hide_render]
+        world = scene.world
+        strength = 0.0
+        if world is not None and world.node_tree is not None:
+            back = next((n for n in world.node_tree.nodes if n.type == 'BACKGROUND'), None)
+            if back is not None:
+                strength = back.inputs["Strength"].default_value * max(
+                    back.inputs["Color"].default_value[:3])
+        emits = any(n.type == 'EMISSION' or (n.type == 'BSDF_PRINCIPLED' and max(
+            n.inputs["Emission Color"].default_value[:3]) *
+            n.inputs["Emission Strength"].default_value > 0)
+            for mat in mats if mat.node_tree for n in mat.node_tree.nodes
+            if n.type in ('EMISSION', 'BSDF_PRINCIPLED'))
+        if not lights and strength < 0.01 and not emits and scene.render.engine != \
+                'BLENDER_WORKBENCH':
+            reasons.append("nothing lights it: no light, a black world; light(...) or world()")
+    if not reasons:
+        return ["{:s} is seen: {:s}% of the picture".format(ob.name, _num(cover))]
+    return ["{:s} is not seen as it should be:".format(ob.name)] + ["- " + r for r in reasons]
 
 
 def _aif_in_view(scene, camera, ob):

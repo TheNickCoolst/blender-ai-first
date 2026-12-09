@@ -2842,6 +2842,8 @@ def build_parser():
 
     inspect = commands.add_parser("inspect", help="facts about objects, defaults left out")
     inspect.add_argument("name", help="object name, * and ? work")
+    inspect.add_argument("--why", action="store_true", help="why it is or is not seen in "
+                         "the camera's picture")
 
     track = commands.add_parser("track", help="where objects are, frame by frame")
     track.add_argument("name", help="object name, * and ? work")
@@ -3330,6 +3332,8 @@ def command(args, blender, out, stdin):
         out.picture(args.file, blender.run(
             "result = _aif['aif_preview']({!r}, {:d}, {:d}, {:d})".format(
                 target(args.file), args.count, args.columns, args.width), kit=True))
+    elif name == "inspect" and args.why:
+        out("\n".join(blender.run("result = _aif['aif_why']({!r})".format(args.name), kit=True)))
     elif name == "inspect":
         found, text = blender.run("result = _aif['aif_inspect']({!r})".format(args.name),
                                   kit=True)
