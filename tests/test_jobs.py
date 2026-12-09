@@ -232,6 +232,14 @@ def test_last_state():
     check("one that ended without a last state: failed, says so", [
         (s["state"], s.get("error")) for s in found] == [
         ("failed", "the render process ended without finishing")], repr(found))
+    output = os.path.join(folder, "blender-{:d}.out".format(base["pid"]))
+    with open(output, "w", encoding="utf-8") as fh:
+        fh.write('Read blend\nAIF-JOB {"state": "running"}\nSegmentation fault (core dumped)\n\n')
+    found = [s for s in clientlib.job_states(blender) if s["id"] == "render-90"]
+    check("with the last line Blender printed: why it ended", [s.get("error") for s in found] ==
+          ["the render process ended without finishing: Segmentation fault (core dumped)"],
+          repr(found))
+    os.remove(output)
     os.remove(path)
     blender.close()
 

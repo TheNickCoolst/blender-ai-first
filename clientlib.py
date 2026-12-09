@@ -371,7 +371,7 @@ class Reference:
                 line = " "
             line += " " + name
         lines.append(line)
-        lines.append("More: help TOPIC|NAME (all options)")
+        lines.append("More: help TOPIC or NAME")
         # Wrapped like the commands: every wave adds a topic, a line has at most WIDTH.
         line = "Topics:"
         for name in self.listed():
@@ -2915,6 +2915,9 @@ def build_parser():
     exporter.add_argument("--look", metavar="PICTURE", help="a picture of what was read back")
     exporter.add_argument("--web", action="store_true", help="glb, gltf: a page beside it "
                           "that shows the model in a browser")
+    exporter.add_argument("--for", dest="engine", choices=("unity", "unreal", "godot", "print"),
+                          help="the settings a game engine or a 3D printer takes, read back, "
+                          "then what to fix first")
 
     deliver = commands.add_parser("deliver", help="a .blend with all its files packed in")
     deliver.add_argument("file")
@@ -2995,6 +2998,25 @@ def build_parser():
     video.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
                        default="high")
     video.add_argument("--audio", metavar="FILE", help="a sound file underneath")
+    video.add_argument("--prores", action="store_true", help=".mov in ProRes (4444 with alpha)")
+
+    thumb = commands.add_parser("thumbnail", help="the frame with the most to see, cut to size")
+    thumb.add_argument("source", help="a folder of frames or a video")
+    thumb.add_argument("file")
+    thumb.add_argument("--frame", type=int, help="this frame, not the best")
+    thumb.add_argument("--title", help="large letters at the bottom left")
+    thumb.add_argument("--size", default="1280x720", help="WIDTHxHEIGHT")
+
+    grade = commands.add_parser("grade", help="pictures through a 3D LUT (.cube)")
+    grade.add_argument("source", help="a folder of frames or a picture")
+    grade.add_argument("out", help="a folder, or a file for one picture")
+    grade.add_argument("--lut", required=True, metavar="FILE.cube")
+    grade.add_argument("--strength", type=float, default=1.0, help="0 to 1")
+
+    tween = commands.add_parser("inbetween", help="frames between rendered frames, by motion")
+    tween.add_argument("directory")
+    tween.add_argument("out")
+    tween.add_argument("--factor", type=int, default=2, help="2 to 8 times the frames")
 
     sheet = commands.add_parser("sheet", help="several frames in one small picture")
     sheet.add_argument("directory")
@@ -3021,6 +3043,8 @@ def build_parser():
     check.add_argument("directory", nargs="?", help="rendered frames")
     check.add_argument("--video", help="video made from the frames")
     check.add_argument("--frames", type=int, help="number of frames there should be")
+    check.add_argument("--loop", action="store_true", help="the film plays round: the last "
+                       "frame leads into the first")
 
     report = commands.add_parser("report", help="what this session made, as Markdown for a "
                                  "person: scene, steps, check, pictures, cost")
@@ -3440,11 +3464,11 @@ def command(args, blender, out, stdin):
         # Relative, as the agent typed it: Blender runs in the agent's directory, and the line
         # it reads back is shorter.
         if args.source:
-            code = "result = _aif['aif_convert']({!r}, {!r}, {!r}, {!r})".format(
-                args.source, args.file, not args.no_modifiers, args.look)
+            code = "result = _aif['aif_convert']({!r}, {!r}, {!r}, {!r}, {!r})".format(
+                args.source, args.file, not args.no_modifiers, args.look, args.engine)
         else:
-            code = "result = _aif['aif_export']({!r}, {!r}, {!r}, {!r})".format(
-                args.file, args.objects, not args.no_modifiers, args.look)
+            code = "result = _aif['aif_export']({!r}, {!r}, {!r}, {!r}, {!r})".format(
+                args.file, args.objects, not args.no_modifiers, args.look, args.engine)
         out(blender.run(code, kit=True, timeout=0))
         if args.look:
             out("picture: {:s}".format(args.look))
@@ -3562,11 +3586,46 @@ def command(args, blender, out, stdin):
     elif name == "video":
         if no_folder(args.directory, out) or frames_rendering(blender, args.directory, out):
             return 1, 0
-        frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r})".format(
-            os.path.abspath(args.directory), target(args.file), args.fps, args.quality,
-            args.audio and os.path.abspath(args.audio)), kit=True, timeout=0)
+        frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r}, "
+                             "{!r})".format(os.path.abspath(args.directory), target(args.file),
+                                            args.fps, args.quality, args.audio and
+                                            os.path.abspath(args.audio), args.prores),
+                             kit=True, timeout=0)
         out("{:s}, {:d} frames".format(args.file, frames))
+    elif name == "thumbnail":
+        size = re.fullmatch(r"(\d+)x(\d+)", args.size)
+        if not size or not all(8 <= int(v) <= 8192 for v in size.groups()):
+            out("--size is WIDTHxHEIGHT, 1280x720, not {:s}".format(args.size), sys.stderr)
+            return 1, 0
+        if not os.path.exists(args.source):
+            out("no folder or video {:s}".format(args.source), sys.stderr)
+            return 1, 0
+        number, width, height = blender.run(
+            "result = _aif['aif_thumbnail']({!r}, {!r}, {!r}, {!r}, {!r})".format(
+                os.path.abspath(args.source), target(args.file), args.frame, args.title,
+                [int(v) for v in size.groups()]), kit=True, timeout=0)
+        out("{:s} {:d}x{:d}, frame {:d}".format(args.file, width, height, number))
+    elif name == "grade":
+        count = blender.run("result = _aif['aif_grade']({!r}, {!r}, {!r}, {!r})".format(
+            os.path.abspath(args.source), target(args.out), os.path.abspath(args.lut),
+            args.strength), kit=True, timeout=0)
+        out("{:s}: {:d} picture{:s} graded".format(args.out, count, "" if count == 1 else "s"))
+    elif name == "inbetween":
+        if no_folder(args.directory, out):
+            return 1, 0
+        count, rate = blender.run("result = _aif['aif_inbetween']({!r}, {!r}, {!r})".format(
+            os.path.abspath(args.directory), os.path.abspath(args.out), args.factor), kit=True,
+            timeout=0)
+        out("{:d} frames in {:s} at {:g} a second: video {:s} FILE".format(
+            count, args.out, rate, args.out))
     elif name == "sheet":
+        if os.path.isfile(args.directory) and os.path.splitext(args.directory)[1].lower() in (
+                ".mp4", ".mov", ".mkv", ".webm", ".gif", ".avi"):
+            out.picture(args.file, blender.run(
+                "result = _aif['aif_sheet_video']({!r}, {!r}, {:d}, {:d}, {:d})".format(
+                    os.path.abspath(args.directory), target(args.file), args.count,
+                    args.columns, args.width), kit=True, timeout=0))
+            return 0, 0
         if no_folder(args.directory, out):
             return 1, 0
         if args.shots:
@@ -3620,9 +3679,12 @@ def command(args, blender, out, stdin):
     elif name == "check":
         if args.directory and no_folder(args.directory, out):
             return 1, 0
-        found = blender.run("result = _aif['qc_run']({!r}, {!r}, {!r})".format(
+        if args.loop and not args.directory:
+            out("check --loop looks at rendered frames: check DIR --loop", sys.stderr)
+            return 1, 0
+        found = blender.run("result = _aif['qc_run']({!r}, {!r}, {!r}, {!r})".format(
             args.directory and os.path.abspath(args.directory),
-            args.video and os.path.abspath(args.video), args.frames), kit=True)
+            args.video and os.path.abspath(args.video), args.frames, args.loop), kit=True)
         # Nothing to say when all is well. Errors first.
         for level, code, text in sorted(found, key=lambda finding: finding[0]):
             out("{:s} {:s}: {:s}".format(level, code, text))
@@ -4135,8 +4197,22 @@ def job_states(blender):
                     state.update(json.load(fh))
             if state.get("state") in ("starting", "running"):
                 state["state"] = "failed"
-                state.setdefault("error", "the render process ended without finishing")
+                state.setdefault("error", "the render process ended without finishing" +
+                                 job_output_end(folder, state["pid"]))
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
+
+
+def job_output_end(folder, pid):
+    """The last line Blender printed before a job's process ended, as ": LINE" (a crash says
+    why there: Segmentation fault, Killed, an error), else ""."""
+    try:
+        with open(os.path.join(folder, "blender-{:d}.out".format(pid)), "rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - 4096))
+            lines = [line.strip() for line in fh.read().decode("utf-8", "replace").splitlines()]
+    except OSError:
+        return ""
+    lines = [line for line in lines if line and not line.startswith("AIF-JOB ")]
+    return ": " + lines[-1][:200] if lines else ""
 
 
 def job_line(state):
