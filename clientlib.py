@@ -242,11 +242,19 @@ def _aif_kit_load(version, directory, sources=None, keep=8):
 
 
 def kit_sources():
-    """[(name, text)] of kit.py and qc.py."""
+    """[(name, text)] of kit.py and qc.py, then the Blender side of each extension
+    (extensions/NAME.blender.py): they run after the kit, in its namespace."""
     sources = []
     for name in BLENDER_SIDE:
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
             sources.append((name, fh.read()))
+    for name, path in extension_files(EXTENSION_KIT):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                sources.append(("extensions/" + name + EXTENSION_KIT, fh.read()))
+        except (OSError, UnicodeDecodeError) as ex:
+            print("extension {:s}: {:s}".format(name, getattr(ex, "strerror", None) or str(ex)),
+                  file=sys.stderr)
     return sources
 
 
@@ -290,12 +298,12 @@ def reference():
     # Only the string, up to the next three quotes: parsing all of kit.py took 100 ms.
     start = source.find('\nREFERENCE = """') + len("\nREFERENCE = ")
     end = source.find('"""', start + 3)
-    if start >= len("\nREFERENCE = ") and end > 0:
-        return Reference(ast.literal_eval(source[start:end + 3]))
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REFERENCE":
-            return Reference(node.value.value)
-    raise RuntimeError("kit.py has no REFERENCE")
+    if not (start >= len("\nREFERENCE = ") and end > 0):
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REFERENCE":
+                return Reference(node.value.value + extension_reference())
+        raise RuntimeError("kit.py has no REFERENCE")
+    return Reference(ast.literal_eval(source[start:end + 3]) + extension_reference())
 
 
 class Reference:
@@ -1077,6 +1085,8 @@ def trim_error(error, shift=0):
         match = re.match(r'  File "(.*?)", line (\d+)(?:, in (.*))?$', line)
         if match:
             name, number, function = match.groups()
+            if name.startswith("<extensions/"):
+                files[name] = name[1:-1]
             keep = name in files
             if keep:
                 number = int(number) - (shift if name == "<ai-first>" else 0)
@@ -1091,7 +1101,7 @@ def command_error(error):
     """What went wrong in a command other than `run`. The agent wrote none of its code, so the
     lines of that code and of kit.py would only mislead it: the message is all it gets."""
     return "\n".join(line for line in trim_error(error).split("\n")
-                     if not re.match(r"line \d+ of (your code|kit\.py|qc\.py)", line))
+                     if not re.match(r"line \d+ of (your code|kit\.py|qc\.py|extensions/)", line))
 
 
 def blender_python(version):
@@ -2357,6 +2367,105 @@ def history_text(steps, pid):
     return "\n".join(parts)
 
 
+# Files a report shows or links, found in its folder: pictures inline, the rest as links.
+REPORT_PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+REPORT_LINKED = (".mp4", ".webm", ".mov", ".mkv", ".blend", ".glb", ".gltf", ".fbx", ".obj",
+                 ".stl", ".usdz", ".py")
+
+
+def report_files(folder, report, limit=12):
+    """What the folder of a report holds: [(name, kind, size, mtime)] of its files, newest first
+    (kind "picture", "file"), and [(name, count)] of its folders of rendered frames."""
+    files, folders = [], []
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return files, folders
+    for entry in entries:
+        name = entry.name
+        if entry.is_dir():
+            with contextlib.suppress(OSError):
+                count = sum(1 for inner in os.scandir(entry.path)
+                            if inner.name.lower().endswith(REPORT_PICTURES))
+                if count:
+                    folders.append((name, count))
+            continue
+        lower = name.lower()
+        if os.path.abspath(entry.path) == report or not lower.endswith(
+                REPORT_PICTURES + REPORT_LINKED):
+            continue
+        with contextlib.suppress(OSError):
+            info = entry.stat()
+            files.append((name, "picture" if lower.endswith(REPORT_PICTURES) else "file",
+                          info.st_size, info.st_mtime))
+    files.sort(key=lambda item: -item[3])
+    pictures = [item for item in files if item[1] == "picture"][:limit]
+    return pictures + [item for item in files if item[1] == "file"], sorted(folders)
+
+
+def report_text(path, summary, steps, found, usage, state, args):
+    """The Markdown of `report`: for a person who wants to see in a minute what the agent did."""
+    folder = os.path.dirname(path)
+
+    def size(count):
+        return ("{:.1f} MB".format(count / 1e6) if count >= 1e6 else
+                "{:.0f} KB".format(count / 1e3))
+
+    def link(name):
+        return name.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+    errors = [item for item in found if item[0] == "E"]
+    times = [step.get("time", "") for step in steps if step.get("time")]
+    changed = sum(bool(step.get("changed")) for step in steps)
+    lines = ["# Report: {:s}".format(os.path.splitext(os.path.basename(path))[0]), "",
+             "{:s}, Blender {:s}, up {:s}.".format(
+                 time.strftime("%Y-%m-%d %H:%M"), str(state.get("blender", "?")),
+                 duration(float(state.get("up_s", 0) or 0))), ""]
+    lines.append("**{:s}.** {:d} steps ({:d} changed the scene){:s}; check: {:s}.".format(
+        "Ready" if not errors else "Not ready", len(steps), changed,
+        ", {:s} to {:s}".format(times[0], times[-1]) if times else "",
+        "no problems" if not found else "{:d} error{:s}, {:d} warning{:s}".format(
+            len(errors), "s" * (len(errors) != 1), len(found) - len(errors),
+            "s" * (len(found) - len(errors) != 1))))
+    files, folders = report_files(folder, path)
+    pictures = [item for item in files if item[1] == "picture"]
+    if pictures or folders or len(files) > len(pictures):
+        lines += ["", "## Output", ""]
+        for name, _kind, count, _mtime in pictures:
+            lines += ["![{:s}]({:s})".format(name, link(name)), "",
+                      "`{:s}`, {:s}".format(name, size(count)), ""]
+        for name, kind, count, _mtime in files:
+            if kind == "file":
+                lines.append("- [{:s}]({:s}), {:s}".format(name, link(name), size(count)))
+        for name, count in folders:
+            lines.append("- `{:s}/`: {:d} frames".format(name, count))
+    lines += ["", "## Check", ""]
+    if args.frames or args.video:
+        lines.append("Of the scene{:s}{:s}.".format(
+            ", the frames in `{:s}`".format(args.frames) if args.frames else "",
+            ", the video `{:s}`".format(args.video) if args.video else ""))
+        lines.append("")
+    lines += ["- {:s} `{:s}`: {:s}".format(level, code, text)
+              for level, code, text in sorted(found, key=lambda item: item[0])] or [
+        "No problems found."]
+    lines += ["", "## Scene", "", "```", summary.rstrip(), "```", "", "## Steps", ""]
+    if steps:
+        shown = list(enumerate(steps, 1))[-max(1, args.steps):]
+        if len(shown) < len(steps):
+            lines.append("The last {:d} of {:d}; `history --save FILE` keeps all.".format(
+                len(shown), len(steps)))
+            lines.append("")
+        lines += ["| # | time | | first line |", "|---|---|---|---|"]
+        lines += ["| {:d} | {:s} | {:s} | `{:s}` |".format(
+            number, step.get("time", ""), "~" if step.get("changed") else "",
+            first_line(step["code"]).replace("|", "\\|").replace("`", "'"))
+            for number, step in shown]
+    else:
+        lines.append("No steps in the history.")
+    lines += ["", "## Cost", "", usage + ".", ""]
+    return "\n".join(lines)
+
+
 def replay_steps(text):
     """The steps of a file for replay: the code between its "# step" lines; a file without
     them is one step. Comments before the first one are no step."""
@@ -2416,12 +2525,166 @@ def detach_spec(text):
     return hosts
 
 
+# Extensions: new commands and helpers without editing clientlib.py or kit.py. Each file
+# extensions/NAME.py (and each in the folders of BLENDER_AI_FIRST_EXTENSIONS, separated by
+# os.pathsep) runs here when a command starts, with `command` and `clientlib` given:
+#
+#     @command("hello", help="say hello", arguments=[("who", dict(nargs="?", default="you"))])
+#     def hello(args, blender, out):
+#         out(blender.run("result = hello_text({!r})".format(args.who), kit=True))
+#
+# extensions/NAME.blender.py runs in Blender after kit.py and qc.py, in their namespace: its
+# public functions are helpers in `run` like add() or camera(). docs/extensions.md has it all.
+EXTENSION_KIT = ".blender.py"
+# name: Extension, filled by load_extensions().
+EXTENSIONS = {}
+_EXTENSIONS_LOADED = []
+# The extension being loaded: what its @command calls are filed under.
+_EXTENSION_LOADING = []
+
+
+def extension_dirs():
+    """The folders extensions come from: extensions/ next to this file, then those of
+    BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts."""
+    dirs = [os.path.join(HERE, "extensions")]
+    dirs += [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
+             if path.strip()]
+    return dirs
+
+
+def extension_files(suffix=".py"):
+    """[(name, path)] of the extension files ending in `suffix`, sorted by name. ".py": the
+    client side (not NAME.blender.py); EXTENSION_KIT: the Blender side. Names starting with _
+    are left out (a place for code the extensions share)."""
+    found = {}
+    for directory in extension_dirs():
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for file_name in names:
+            if not file_name.endswith(suffix) or file_name.startswith(("_", ".")):
+                continue
+            if suffix != EXTENSION_KIT and file_name.endswith(EXTENSION_KIT):
+                continue
+            found.setdefault(file_name[:-len(suffix)], os.path.join(directory, file_name))
+    return sorted(found.items())
+
+
+class Extension:
+    """A command an extension adds: its function(args, blender, out), the help line, the
+    arguments as argparse takes them, whether it needs a running Blender, and its entry for
+    `help NAME` (made from the arguments when the extension gives none)."""
+
+    def __init__(self, name, function, help, arguments, blender, reference, origin):
+        self.name = name
+        self.function = function
+        self.help = help or (function.__doc__ or "").strip().split("\n")[0]
+        self.arguments = []
+        for flags, options in arguments:
+            self.arguments.append(((flags,) if isinstance(flags, str) else tuple(flags),
+                                   dict(options)))
+        self.blender = blender
+        self.reference = reference
+        self.origin = origin
+        # The REFERENCE of its file: lines for `help`, the helpers of its Blender side.
+        self.notes = None
+
+    def synopsis(self):
+        """hello WHO [--loud]: as the entries of the built-in commands begin."""
+        words = [self.name]
+        for flags, options in self.arguments:
+            if flags[0].startswith("-"):
+                words.append("[{:s}]".format(flags[0]))
+            else:
+                word = options.get("metavar") or flags[0].upper()
+                words.append("[{:s}]".format(word) if options.get("nargs") in ("?", "*")
+                             else word)
+        return " ".join(words)
+
+    def call(self, args, blender, out):
+        """Run it. Returns (exit code, characters of code read from a file), as command()."""
+        done = self.function(args, blender, out)
+        if isinstance(done, tuple):
+            return done
+        return (0 if done is None else int(done)), 0
+
+
+def extension_command(name, help="", arguments=(), blender=True, reference=None):
+    """`command` in an extension: files the function under `name` as a client.py command.
+    arguments: [(flags, options)], flags "who" or ("-l", "--loud"), options as for argparse's
+    add_argument. blender=False: it runs without a Blender (then its `blender` is None).
+    reference: the lines of `help NAME` after the first, each indented by 4 spaces."""
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
+        raise ValueError("a command name has only a-z 0-9 -: {!r}".format(name))
+
+    def register(function):
+        origin = _EXTENSION_LOADING[-1] if _EXTENSION_LOADING else "?"
+        if name in EXTENSIONS:
+            raise ValueError("{:s} is a command of the extension {:s} already".format(
+                name, EXTENSIONS[name].origin))
+        EXTENSIONS[name] = Extension(name, function, help, arguments, blender, reference,
+                                     origin)
+        return function
+    return register
+
+
+def load_extensions():
+    """Run the client side of every extension once: {name: Extension} of the commands they
+    add. One that fails is left out with a line on stderr; the rest and the tool go on."""
+    if _EXTENSIONS_LOADED:
+        return EXTENSIONS
+    _EXTENSIONS_LOADED.append(True)
+    module = sys.modules[__name__]
+    for name, path in extension_files():
+        namespace = {"__name__": "aif_extension_" + name.replace("-", "_"), "__file__": path,
+                     "command": extension_command, "clientlib": module}
+        before = dict(EXTENSIONS)
+        _EXTENSION_LOADING.append(name)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                code = compile(fh.read(), path, "exec")
+            exec(code, namespace)
+        except Exception as ex:  # noqa: BLE001, an extension must not break the tool
+            EXTENSIONS.clear()
+            EXTENSIONS.update(before)
+            print("extension {:s} not loaded: {:s}: {:s}".format(name, type(ex).__name__, str(ex)),
+                  file=sys.stderr)
+        finally:
+            _EXTENSION_LOADING.pop()
+        for added in set(EXTENSIONS) - set(before):
+            EXTENSIONS[added].notes = namespace.get("REFERENCE")
+    return EXTENSIONS
+
+
+def extension_reference():
+    """The topic `extensions` of `help`: an entry for each command the extensions add, and the
+    lines an extension gives in its REFERENCE (its helpers). Empty without extensions."""
+    extensions = load_extensions()
+    if not extensions:
+        return ""
+    lines, notes = [], []
+    for extension in extensions.values():
+        lines.append("  {:s}   {:s}".format(extension.synopsis(), extension.help))
+        for line in (extension.reference or "").strip("\n").split("\n"):
+            if line.strip():
+                lines.append("      " + line.strip())
+        text = getattr(extension, "notes", None)
+        if text and text not in notes:
+            notes.append(text)
+    for text in notes:
+        lines += [line for line in text.strip("\n").split("\n") if line.strip()]
+    return "\n## extensions: commands and helpers of extensions/ (docs/extensions.md)\n" + \
+        "\n".join(lines) + "\n"
+
+
 def build_parser():
     parser = Parser(prog="client.py", description=__doc__.split("\n")[0])
     parser.add_argument("--pid", type=int, help="process ID of the Blender to talk to")
     parser.add_argument("--name", dest="blender_name", metavar="NAME",
                         help="the Blender of that name, start --name starts it: several at once")
     commands = parser.add_subparsers(dest="command", required=True)
+    built_in = commands
     start = commands.add_parser("start", help="start a headless Blender, unless one runs")
     start.add_argument("--blender", help="the Blender to start, or a Python with bpy")
     start.add_argument("--no-gpu", action="store_true", help="never draw: Cycles on the CPU in "
@@ -2647,9 +2910,28 @@ def build_parser():
     check.add_argument("--video", help="video made from the frames")
     check.add_argument("--frames", type=int, help="number of frames there should be")
 
+    report = commands.add_parser("report", help="what this session made, as Markdown for a "
+                                 "person: scene, steps, check, pictures, cost")
+    report.add_argument("file", help="the .md file, pictures linked from its folder")
+    report.add_argument("--frames", metavar="DIR", help="rendered frames, checked too")
+    report.add_argument("--video", metavar="FILE", help="the video of them, checked too")
+    report.add_argument("--steps", type=int, default=30, metavar="N",
+                        help="the last N steps listed (%(default)s), all counted")
+
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
+    # The commands of the extensions (extensions/NAME.py), after the built-in ones: a name
+    # that is taken already is refused when the extension loads.
+    for name, extension in list(load_extensions().items()):
+        if name in built_in.choices:
+            print("extension {:s}: {:s} is a built-in command, left out".format(
+                extension.origin, name), file=sys.stderr)
+            del EXTENSIONS[name]
+            continue
+        sub = built_in.add_parser(name, help=extension.help)
+        for flags, options in extension.arguments:
+            sub.add_argument(*flags, **options)
     return parser
 
 
@@ -2764,6 +3046,8 @@ def command(args, blender, out, stdin):
         # render said "0 frames in DIR" and ended well: the agent took it for done.
         out("--start {:d} comes after --end {:d}".format(args.start, args.end), sys.stderr)
         return 2, 0
+    if name in EXTENSIONS:
+        return EXTENSIONS[name].call(args, blender, out)
     if name in ("help", "recipe"):
         # Printed already, Blender or not: here it is only counted.
         return args.help_exit, 0
@@ -3152,6 +3436,22 @@ def command(args, blender, out, stdin):
             target(args.file), args.width, args.columns), kit=True)
         out.picture(args.file, size)
         out("\n".join(lines))
+    elif name == "report":
+        if args.frames and no_folder(args.frames, out):
+            return 1, 0
+        path = target(args.file)
+        found = blender.run("result = _aif['qc_run']({!r}, {!r}, None)".format(
+            args.frames and os.path.abspath(args.frames),
+            args.video and os.path.abspath(args.video)), kit=True)
+        text = report_text(path, blender.run("result = _aif['aif_summary']()", kit=True),
+                           history_steps(blender.key()), found, Usage(blender).text(),
+                           blender.ping().get("result") or {}, args)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        errors = sum(level == "E" for level, _code, _text in found)
+        out("wrote {:s}: {:d} steps, {:d} problems{:s}, {:d} pictures".format(
+            args.file, len(history_steps(blender.key())), len(found),
+            " ({:d} E)".format(errors) if errors else "", text.count("\n![")))
     elif name == "check":
         if args.directory and no_folder(args.directory, out):
             return 1, 0
@@ -3167,10 +3467,28 @@ def command(args, blender, out, stdin):
 
 # The second Blender of render --detach: opens the copy of the scene, renders frame after frame,
 # writes how far it is after each, stops when its cancel file appears.
-JOB_SCRIPT = r'''
+# The first lines of a job script (JOB_SCRIPT, SIM_SCRIPT). Windows on ARM, now and then (about
+# 1 start in 100 on CI): the bpy module does not load, "DLL load failed while importing bpy", and
+# the job ended at 0 frames; the next process loads it (start retries the same way). The job runs
+# once more in a process of its own, which this one waits for: the process ID the client keeps
+# stays alive while the job runs, its output goes on in the same file.
+JOB_IMPORT = r'''
 import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+try:
+    import bpy
+except ImportError as ex:
+    _tries = int(os.environ.get("AIF_JOB_TRIES", "0"))
+    if "DLL load failed" not in str(ex) or _tries >= 2:
+        raise
+    import subprocess
+    print("bpy did not load, once more: " + str(ex), flush=True)
+    time.sleep(0.5)
+    sys.exit(subprocess.call([sys.executable] + sys.argv,
+                             env=dict(os.environ, AIF_JOB_TRIES=str(_tries + 1))))
+'''
+
+
+JOB_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 if JOB.get("relative"):
     # On another machine (render --detach A,B): its files are next to this script.
     for name in ("directory", "blend", "state", "here", "cache"):
@@ -3486,10 +3804,7 @@ def detach_render(args, blender, out):
 
 # simulate --detach: a second Blender bakes the simulations of a copy of the scene and saves it
 # baked; simulate --apply loads that file in place of the scene when the scene is as it was.
-SIM_SCRIPT = r'''
-import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+SIM_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 {loader}
 
 def write(**state):
@@ -3635,11 +3950,16 @@ def job_states(blender):
             with contextlib.suppress(OSError, ValueError):
                 with open(os.path.join(folder, state["id"] + ".pid"), encoding="utf-8") as fh:
                     state["pid"] = int(fh.read())
-        # A job whose process ended without saying so has died.
+        # A job whose process ended without saying so has died. Read once more first: its last
+        # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            state["state"] = "failed"
-            state.setdefault("error", "the render process ended without finishing")
+            with contextlib.suppress(OSError, ValueError):
+                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
+                    state.update(json.load(fh))
+            if state.get("state") in ("starting", "running"):
+                state["state"] = "failed"
+                state.setdefault("error", "the render process ended without finishing")
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
 
 
@@ -4285,6 +4605,8 @@ def main(argv=None, stdin=None):
         args.help_exit = show_help(args.names, out)
     if args.command == "recipe":
         args.help_exit = show_recipe(args.name, args.to, out)
+    if args.command in EXTENSIONS and not EXTENSIONS[args.command].blender:
+        return EXTENSIONS[args.command].call(args, None, out)[0]
     try:
         blender = Blender(pid=args.pid)
     except (RuntimeError, OSError) as ex:

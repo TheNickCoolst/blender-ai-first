@@ -148,19 +148,23 @@ def test_stuck(agent, pid):
 
 def test_memory(agent):
     """--name, the memory note and gc, in a Blender of its own that may use 1.6 times what it
-    uses after start (Blender 5.3 starts in 175 MB on Windows, 300 MB on Linux: a fixed limit
-    is past half on one and not on the other)."""
+    uses (Blender 5.3 starts in 175 MB on Windows, 300 MB on Linux: a fixed limit is past half
+    on one and not on the other). The limit is set in that Blender, from what it uses then: on
+    macOS one Blender started in 349 MB and the next in 241, below half of a limit taken from
+    the first."""
     code, out, err = agent("--name", "a b", "ping")
     check("--name: letters, digits, _ and - only, in one line", code == 2 and err.strip() ==
           "A name of a Blender has only A-Z a-z 0-9 _ -", err)
     code, out, err = agent("--name", "mem", "start", "--blender", blender_path())
     check("--name mem start: a Blender of that name", code == 0, out + err)
     try:
+        agent("--name", "mem", "run", "-c", "x = 0")
+        code, out, err = agent("--name", "mem", "ping")
         limit = round(json.loads(out)["rss_mb"] * 1.6)
-        agent("--name", "mem", "stop")
-        agent.env["BLENDER_AI_FIRST_MEMORY_MB"] = str(limit)
-        agent("--name", "mem", "start", "--blender", blender_path())
-        code, out, err = agent("--name", "mem", "run", "-c", "x = 1")
+        # Read by Blender after every step: the step that sets it is told already.
+        code, out, err = agent("--name", "mem", "run", "-c",
+                               "import os\nos.environ['BLENDER_AI_FIRST_MEMORY_MB'] = "
+                               "'{:d}'".format(limit))
         check("past half the memory it may use: the step says so, with what to do",
               code == 0 and "memory: Blender uses " in err and "%% of the %.1f GB it may use: "
               "gc frees data nothing uses" % (limit / 1024) in err, err)

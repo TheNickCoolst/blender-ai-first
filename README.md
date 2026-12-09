@@ -46,6 +46,10 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 - Nach dem Start rendert der Kanal in der ersten Pause ein winziges Bild, damit das erste
   `look` schnell ist (ab Blender 5; `BLENDER_AI_FIRST_WARM=0` schaltet das ab, unter Windows
   nur mit `1`, unter Linux nicht ohne libEGL).
+- Zeichnet nur eine Software-GPU (llvmpipe), rendert Cycles auf der CPU die Vorschau von
+  `look` und `critique` statt EEVEE: 0,9 s statt 24 s für den Standardwürfel in 480 x 270.
+  `render` und `still` bleiben bei EEVEE; Toon-Materialien und
+  `BLENDER_AI_FIRST_PREVIEW=eevee` behalten EEVEE auch für die Vorschau.
 - `render DIR --draft` rendert halb so groß mit weniger Samples, `render DIR --changed` nur
   die Bilder, deren Szene sich geändert hat; `render --estimate` lernt aus früheren Renders
   (`renders.jsonl` im Sitzungsordner).
@@ -64,6 +68,7 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 | `server.py` | der Kanal in Blender (`blender -b --python server.py` oder `python3 server.py` mit `bpy`) |
 | `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
+| `extensions/` | eigene Befehle und Hilfsfunktionen, ohne die Dateien oben zu ändern ([docs/extensions.md](docs/extensions.md)) |
 | `ROADMAP.md` | was in welcher Welle dazukam |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Änderungen je Welle; wie man an diesem Ordner mitarbeitet |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |
