@@ -9,6 +9,11 @@ come from its summary. Item numbers refer to the list of ideas.
 - Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
 - `vehicle()`: car, van, truck, bike and boat in their usual sizes, each wheel its own child; `drive()` moves one along its +x or to a point, the wheels rolling without slipping.
 - `report FILE`: what a session made, as Markdown for the person who asked: ready or not, the pictures and files of the folder, check, scene, steps, cost.
+- `walk_to()`: a figure walks through points at the speed of its steps (feet planted), turns at corners, then stands.
+- `idle()` (breathing, weight shift, looped) and `gesture()` (wave, point, cheer, nod, shake).
+- `crowd()`: many `figure()`s of a few shared bodies, spaced, idle, walking or standing.
+- `chase()`: a camera that follows a moving subject from behind, turning with it.
+- Help topic `people`; `tests/test_people.py`.
 
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).
