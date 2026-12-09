@@ -131,13 +131,18 @@ def test_look():
     before = value(SETTINGS)
     cli("look", "warm.jpg", "--width", "240")
     # A look of the unchanged frame comes from look's cache: rendered anew here.
-    run('_aif["_LOOK_CACHE"].clear()')
-    start_time = time.monotonic()
-    code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")
-    slow = time.monotonic() - start_time
-    start_time = time.monotonic()
-    code_fast, text_fast = cli("look", "fast.jpg", "--width", "240", "--fast")
-    fast = time.monotonic() - start_time
+    # The best of three of each, taken in turns: a CI runner that shares its cores slowed one
+    # look by half a second now and then (bpy 4.5 Linux: 3.61 s against 3.10 s).
+    slow = fast = float("inf")
+    for _ in range(3):
+        run('_aif["_LOOK_CACHE"].clear()')
+        start_time = time.monotonic()
+        code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")
+        slow = min(slow, time.monotonic() - start_time)
+        run('_aif["_LOOK_CACHE"].clear()')
+        start_time = time.monotonic()
+        code_fast, text_fast = cli("look", "fast.jpg", "--width", "240", "--fast")
+        fast = min(fast, time.monotonic() - start_time)
     # Without drawing Cycles renders both (NO_GPU): --fast is then no faster.
     check_drawn("look --fast is faster than look",
           code_slow == code_fast == 0 and fast < slow,
