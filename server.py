@@ -2430,10 +2430,43 @@ def _hint_line(exc, code, message, suggested, hints):
         return None
     if wrong == right or len(re.findall(pattern, line)) != 1:
         return None
+    if isinstance(exc, NameError) and not _takes_call(right, wrong, line):
+        return None  # ground(size=20) is no round(): a helper the agent guessed, see `help`.
     fixed = re.sub(pattern, by, line).strip()
     if len(fixed) > HINT_WIDTH:
         return None
     return "fix: line {:d}: {:s}".format(number, fixed)
+
+
+def _takes_call(right, wrong, line):
+    """
+    False when ``right`` is one of Python's own functions that the call of ``wrong`` in
+    ``line`` can not be made to: its keywords or its count of arguments do not fit. True
+    when it fits, or when that can not be told.
+    """
+    import ast
+    import builtins
+    import inspect
+
+    function = getattr(builtins, right, None)
+    if not callable(function) or (_state is not None and right in _state.namespace):
+        return True
+    try:
+        signature = inspect.signature(function)
+        tree = ast.parse(line.strip())
+    except (TypeError, ValueError, SyntaxError):
+        return True
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and
+                node.func.id == wrong):
+            if any(isinstance(a, ast.Starred) for a in node.args) or any(
+                    k.arg is None for k in node.keywords):
+                return True
+            try:
+                signature.bind(*node.args, **{k.arg: k.value for k in node.keywords})
+            except TypeError:
+                return False
+    return True
 
 
 def _hint_shadowed(exc, kind, code):
