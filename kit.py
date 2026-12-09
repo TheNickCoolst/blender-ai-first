@@ -23,7 +23,7 @@ replaces or rebuilds what has it, and the scene does not fill up with copies (Bo
 REFERENCE = """\
 `run` code has bpy, math, random, Vector and these helpers. One expression is the result,
 else set `result = ...`; print() works. Paths: from your folder.
-Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
+Colors: "#rrggbb", "#rgb", sRGB (r,g,b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps may rerun. A helper name you
 assign is yours (back: key = _aif["key"]).
   clear(frames=1, fps=24)   remove objects, unused data; frames
@@ -171,12 +171,13 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
       point, facing it) over frames, the wheels rolling
 Run again: replaced.
-## props: small things of a room (mugs, books, a laptop, plants), whole furnished rooms
+## props: small things of a room (mugs, books, a laptop, plants) and a street, furnished rooms
   prop(kind=None, mat=None, name=None, loc=(0,0,0), rot_z=0, height=None, on=None, seed=0)
       mug cup glass wine_glass bottle plate bowl vase book books laptop phone monitor tv
-      plant candle clock frame rug crate barrel box pillow, their usual sizes, front toward
-      -y, on loc; on: an object it stands on at loc's x, y (a table); height: scaled to it;
-      mat: the main material, the rest (coffee, screen) kept; prop(): the sizes
+      plant candle clock frame rug crate barrel box pillow; outside: bench lamp_post mailbox
+      trash_can hydrant planter bollard fence; usual sizes, front toward -y, on loc; on: an
+      object it stands on at loc's x, y; height: scaled to it; mat: the main material, the
+      rest kept; prop(): the sizes
   interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
       seed=0, cam=True, lamp=True, name="Interior", loc=(0,0,0))   a furnished room: living
       bedroom office kitchen dining; room() with windows and a door, furniture() and props
@@ -246,7 +247,7 @@ shape, another seed another one. Run again: replaced.
 objects: objects, names or patterns ("Chair*"). scatter and ring run again replace their
 copies.
 ## materials: colors and materials
-  col(color)   linear (r, g, b) for bpy, from "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K"
+  col(color)   linear (r, g, b) for bpy, from "#rrggbb", "#rgb", sRGB (r,g,b) 0-1 or "3200K"
   flat(name, color, strength=1)   material with one unlit color
   toon(name, base, shadow, split=0.35)   two flat colors, lit and shadow; needs a light
   pbr(name, color, roughness=0.5, metallic=0, emission=None, strength=1)   lit material
@@ -455,8 +456,8 @@ Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of the
   gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
       from frame on, back to how it stood; returns the frame it ends at
   crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
-      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
-      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+      variants=3, spacing=0.9, facing=None, on=None)   people of figure() spread over the
+      area, motion idle walk stand, each its own rhythm; on: a ground they stand and walk on
 Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
@@ -476,7 +477,8 @@ Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
       Blender, in the background (jobs, wait ID); --apply: load what it baked if the scene
       is as it was (--force: anyway, the changes are dropped)
 Unbaked, a frame jumped to (look --frame, render --every) shows the start: bake() first.
-Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through a collider).
+Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through a collider);
+E sim-stale: a body made after the bake hangs still, bake() again.
 ## effects: particles, smoke, fire, water, grass, hair
   emit(ob, count=200, frames=None, lifetime=48, speed=2.0, size=0.05, shape=None,
       gravity=True, bounce=(), seed=0)   particles from ob's surface, falling, bouncing off
@@ -554,7 +556,7 @@ Rain, snow, clouds: help outdoors.
       through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
   scene [--diff NAME]   the scene in short; --diff: what changed since checkpoint NAME
-  inspect NAME   facts about objects (* and ? work), defaults left out
+  inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
   visible [--frame N]   how much of the picture each object covers (%), what is hidden
       behind others
   imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
@@ -623,9 +625,8 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   build FILE [--add] [--code] [--to F] [--timeout S] [--plan]   a new scene (--add: into this
       one) from YAML or JSON: frames fps render world hdri sky materials objects camera steps
       shots frame post bake accept, in that order with the helpers; materials {Red: "#c0392b"};
-      objects [{add: cube, name: Box, mat: Red, loc: [0, 0, 1], rigid: {mass: 2}, key: [{frame:
-      1, ...}]}]; steps [{turntable: [Box], height: 0.3}]; --code, --to: the code it ran, to go
-      on from; --plan: a dry run
+      objects [{add: cube, name: Box, mat: Red, rigid: {mass: 2}, key: [{frame: 1, ...}]},
+      {prop: mug}]; steps [{turntable: [Box]}]; --code, --to: the code it ran; --plan: dry run
   build_scene(spec)   build as a helper: spec a dict as in the file; returns the code it ran
   recipe [NAME] [--to FILE]   tested code to start a common scene from: turntable drop wave
       night product title cloth fence chain lamps path; brief: a scene file with shots and
@@ -641,8 +642,9 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
       from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
-      visible hidden moves still; NAME fills 10%+; NAME left of NAME; length 5 s; shots 3;
-      no E, no W, no CODE; WHEN after them: in shot 2, at 24, 1-48, start, end
+      visible hidden moves still; NAME fills 10%+ (width or height; visible: area); NAME
+      left of NAME; length 5 s; shots 3; no E, no W, no CODE; WHEN after them: in shot 2,
+      at 24, 1-48, start, end
   criteria [LINE ...] [--clear]   accept() as a command; no LINE: the criteria there are
   shotlist   the shot list of the scene: frames, camera, lens, what it shows most, the move
   storyboard FILE [--width 240] [--columns 4]   the middle of each shot, fast, in a picture
@@ -653,6 +655,7 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
       delete those of Blenders that are gone (old:NAME), say how much that frees
   restore NAME   back to a checkpoint, your variables follow; old:NAME: of a crashed Blender
   reset   forget your variables, keep bpy and the helpers
+  vars   your variables: what they hold, Blender data by path
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
   report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
@@ -929,11 +932,21 @@ def _object_mode():
 
 
 def _aim_point(target):
-    """(x, y, z) of a point, or where an object is in the world."""
+    """(x, y, z) of a point, or of an object in the world: the middle of its box when it has a
+    shape (a mug, a figure, a lathe() turned from its base: their origin is at the bottom, a
+    camera aimed there had the subject above the middle of the picture, and frame() could only
+    back away), else where it is (an empty, a light)."""
     if isinstance(target, str):
         target = _object_of(target, "target")
     if isinstance(target, bpy.types.Object):
         bpy.context.view_layer.update()
+        if target.type not in {'EMPTY', 'LIGHT', 'CAMERA', 'SPEAKER', 'LIGHT_PROBE',
+                               'ARMATURE', 'LATTICE'}:
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            shown = target.evaluated_get(depsgraph)
+            corners = [shown.matrix_world @ Vector(c) for c in shown.bound_box]
+            if max((c - corners[0]).length for c in corners) > 1e-6:
+                return sum(corners, Vector()) / len(corners)
         return target.matrix_world.translation.copy()
     return Vector(target)
 
@@ -1842,16 +1855,32 @@ def _has_surface(ob):
 
 
 def _subjects(scene, depsgraph):
-    """What frame() fits by default: every object with a surface, except planes (a mesh whose
-    box is under 1 % as thick as it is long) that are longer than every solid object, such as
-    ground, sky and backdrop. A scene of planes only keeps them all."""
-    sides = {ob: sorted(ob.evaluated_get(depsgraph).dimensions) for ob in scene.objects
-             if _has_surface(ob)}
-    flat = {ob for ob, s in sides.items() if ob.type == 'MESH' and s[0] < 0.01 * s[2]}
-    solid = max((s[2] for ob, s in sides.items() if ob not in flat), default=None)
+    """What frame() fits by default: every object with a surface, except the background that is
+    longer than every solid object: planes (a mesh whose box is under 1 % as thick as it is
+    long), such as ground, sky and backdrop; ground of hills (a mesh lying flat, its height
+    under a tenth of its width); a room or a dome the camera is inside. A scene of background
+    only keeps it all."""
+    shown = {ob: ob.evaluated_get(depsgraph) for ob in scene.objects if _has_surface(ob)}
+    sides = {ob: sorted(ev.dimensions) for ob, ev in shown.items()}
+    eye = scene.camera.matrix_world.translation if scene.camera is not None else None
+    back = set()
+    for ob, s in sides.items():
+        if ob.type != 'MESH':
+            continue
+        if s[0] < 0.01 * s[2]:
+            back.add(ob)
+            continue
+        corners = [shown[ob].matrix_world @ Vector(c) for c in shown[ob].bound_box]
+        low = Vector([min(c[i] for c in corners) for i in range(3)])
+        high = Vector([max(c[i] for c in corners) for i in range(3)])
+        size = high - low
+        if size.z < 0.1 * min(size.x, size.y) or (eye is not None and all(
+                low[i] < eye[i] < high[i] for i in range(3))):
+            back.add(ob)
+    solid = max((s[2] for ob, s in sides.items() if ob not in back), default=None)
     if solid is None:
         return list(sides)
-    return [ob for ob, s in sides.items() if ob not in flat or s[2] <= solid]
+    return [ob for ob, s in sides.items() if ob not in back or s[2] <= solid]
 
 
 def _aim(cam):
@@ -7583,11 +7612,36 @@ def _walk_sign(arm, name, axis, want):
     return moved / (bone.length or 1.0)
 
 
+def _walk_signs(arm, name, want):
+    """_walk_sign of the three axes with one scene update, not nine: the bone's matrix is its
+    parents' and rest's (P) times its own basis, so its tail at any rotation is P @ basis @ (0,
+    length, 0), the bone itself not turned (each update evaluates the whole scene: a crowd of
+    12 walkers spent 0.45 s in them). A bone with constraints: _walk_sign."""
+    from mathutils import Matrix, Vector
+    bone = arm.pose.bones[name]
+    if bone.constraints:
+        return [_walk_sign(arm, name, axis, want) for axis in (0, 1, 2)]
+    base = _walk_base(arm, name)
+    bpy.context.view_layer.update()
+    parents = bone.matrix @ bone.matrix_basis.inverted_safe()
+    # The rest length: the matrix scales it (bone.length is the posed one).
+    tip = Vector((0.0, bone.bone.length, 0.0))
+
+    def tail(euler):
+        return parents @ Matrix.LocRotScale(bone.location, euler, bone.scale) @ tip
+    before = tail(base)
+    moved = []
+    for axis in (0, 1, 2):
+        turn = base.copy()
+        turn[axis] += math.radians(10.0)
+        moved.append((tail(turn) - before).dot(want) / (bone.length or 1.0))
+    return moved
+
+
 def _walk_axis(arm, name, want):
     """(axis, sign) of the Euler angle of the bone that swings its tail most along want: X or Z
     at rest, Y too for a bone turned already (an arm hanging down)."""
-    axis, moved = max(((axis, _walk_sign(arm, name, axis, want)) for axis in (0, 1, 2)),
-                      key=lambda pair: abs(pair[1]))
+    axis, moved = max(enumerate(_walk_signs(arm, name, want)), key=lambda pair: abs(pair[1]))
     return (axis, 1 if moved >= 0 else -1) if abs(moved) > 0.02 else (0, 1)
 
 
@@ -7614,6 +7668,8 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
         raise ValueError("walk_cycle: frames is a whole number, 8 or more, not {!r}".format(
             frames))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     fps = scene.render.fps / scene.render.fps_base
     thigh, shin = arm.data.bones[legs[0]], arm.data.bones[legs[2]]
@@ -7687,7 +7743,7 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
                 curve.modifiers.new('CYCLES')
             cycles.mode_before = cycles.mode_after = 'REPEAT'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return round(2.0 * stride * fps / frames, 3)
 
 
@@ -8937,6 +8993,8 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     if not points:
         raise ValueError("walk_to: points are [(x, y), ...], at least one")
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     anchor = _people_anchor(arm)
     bones = _walk_find(arm)
@@ -8990,7 +9048,7 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     arm.rotation_mode = 'XYZ'
     _people_keys(arm, "location", rows_loc)
     _people_keys(arm, "rotation_euler", rows_rot)
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -9104,6 +9162,8 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
     if side not in ("L", "R"):
         raise ValueError("gesture: side is L or R, not {!r}".format(side))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     fps = scene.render.fps / scene.render.fps_base
     frame = scene.frame_current if frame is None else int(frame)
     length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
@@ -9240,7 +9300,7 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
                     point.interpolation = 'BEZIER'
                     point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -9249,13 +9309,14 @@ _CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21
 
 
 def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
-          variants=3, spacing=0.9, facing=None):
+          variants=3, spacing=0.9, facing=None, on=None):
     """count people of figure() on the ground in an area (x, y) around at, none closer than
     spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
     their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
     way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
-    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
-    with the name: replaced. Returns their armatures."""
+    ahead over the scene's frames, each its own pace and step), stand. on: a ground
+    (terrain()) they stand and walk on, else at's height. Without faces. Again with the name:
+    replaced. Returns their armatures."""
     import random as _random
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
         raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
@@ -9268,6 +9329,9 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
     rng = _random.Random(seed)
     scene = bpy.context.scene
+    ground = _object_of(on, "ground") if on is not None else None
+    if ground is not None and ground.get("aif_crowd") == name:
+        raise ValueError("crowd: on is the ground they stand on, not one of them")
     _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
     for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
         bpy.data.meshes.remove(mesh)
@@ -9318,6 +9382,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         anchor = _people_anchor(arm)
         arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
         rigs.append(arm)
+    depsgraph = bpy.context.evaluated_depsgraph_get() if ground is not None else None
+
+    def stand_on(arm, x, y, reach=0.15):
+        # No foot in the ground: the highest ground about the feet under (x, y) (reach m: a
+        # step for one who walks), so on a slope the lower foot is a little over it; off its
+        # edge at's height.
+        heights = [_env_ground(ground, x + dx * reach, y + dy * reach, depsgraph)
+                   for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))]
+        heights = [z for z in heights if z is not None]
+        return max(heights) if heights else at[2]
+    if ground is not None:
+        for arm, spot in zip(rigs, spots):
+            arm.location.z = stand_on(arm, *spot)
     bpy.context.view_layer.update()
     first, last = scene.frame_start, scene.frame_end
     fps = scene.render.fps / scene.render.fps_base
@@ -9334,8 +9411,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
             ahead.normalize()
             begin = arm.location.copy()
             _unkey(arm, "location", -1e9, 1e9)
-            _people_keys(arm, "location", [
-                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            way = ahead * speed * (last - first) / fps
+            if ground is None:
+                rows = [(first, begin), (last, begin + way)]
+            else:
+                # Up and down the hills: a key each half meter at most.
+                steps = max(1, int(math.ceil(way.length / 0.5)))
+                anchor_off = Vector(spots[i]) - begin.xy
+                rows = []
+                for s in range(steps + 1):
+                    p = begin + way * (s / steps)
+                    p.z = stand_on(arm, *(p.xy + anchor_off), reach=0.3)
+                    rows.append((first + (last - first) * s / steps, p))
+            _people_keys(arm, "location", rows)
             for curve in _fcurves(arm):
                 if curve.data_path == "location":
                     curve.extrapolation = 'LINEAR'
@@ -9536,6 +9624,10 @@ def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1
         bmesh.ops.inset_individual(bm, faces=windows, thickness=0.0, depth=-0.12)
     if doors:
         bmesh.ops.inset_region(bm, faces=doors, thickness=0.0, depth=-0.15)
+        # A step up to the door: the floor of its opening is no face on the ground under the
+        # building, which would flicker with it.
+        for vert in {vert for face in doors for vert in face.verts if vert.co.z < 1e-4}:
+            vert.co.z = 0.03
     for face in windows:
         face.material_index = 1
     for face in roofs:
@@ -10127,7 +10219,11 @@ PROPS = {
     "monitor": (0.6, 0.2, 0.48), "tv": (1.25, 0.3, 0.8), "plant": (0.4, 0.4, 0.7),
     "candle": (0.06, 0.06, 0.16), "clock": (0.3, 0.04, 0.3), "frame": (0.5, 0.03, 0.4),
     "rug": (2.0, 1.4, 0.012), "crate": (0.5, 0.4, 0.35), "barrel": (0.6, 0.6, 0.9),
-    "box": (0.4, 0.3, 0.3), "pillow": (0.5, 0.15, 0.45)}
+    "box": (0.4, 0.3, 0.3), "pillow": (0.5, 0.15, 0.45),
+    # Outside: a park, a street, a garden.
+    "bench": (1.6, 0.6, 0.8), "lamp_post": (0.4, 0.35, 3.5), "mailbox": (0.4, 0.3, 1.3),
+    "trash_can": (0.5, 0.5, 0.9), "hydrant": (0.4, 0.3, 0.8), "planter": (0.8, 0.8, 1.0),
+    "bollard": (0.2, 0.2, 0.9), "fence": (2.0, 0.06, 1.0)}
 
 # The default materials: (name, maker); made once, kept when there (a change of yours stays).
 _PROP_LOOKS = {
@@ -10158,6 +10254,15 @@ _PROP_LOOKS = {
     "cardboard": ("Cardboard", lambda: pbr("Cardboard", "#b88c5a", 0.9)),
     "tape": ("Tape", lambda: pbr("Tape", "#d9c49a", 0.3)),
     "cushion": ("Cushion", lambda: fabric("Cushion", "#c9b28a")),
+    "lamp_glass": ("Lamp glass", lambda: pbr("Lamp glass", "#fff1d6", 0.15,
+                                             emission="#ffd8a0", strength=1.5)),
+    "yellow": ("Yellow paint", lambda: plastic("Yellow paint", "#e0a810", 0.35)),
+    "green": ("Green paint", lambda: plastic("Green paint", "#2f5a3a", 0.45)),
+    "red": ("Red paint", lambda: plastic("Red paint", "#b0221c", 0.4)),
+    "white": ("White paint", lambda: plastic("White paint", "#ecebe6", 0.5)),
+    "concrete": ("Concrete", lambda: pbr("Concrete", "#9a9894", 0.85)),
+    "dark_metal": ("Dark metal", lambda: plastic("Dark metal", "#3a3d40", 0.45)),
+    "reflector": ("Reflector", lambda: pbr("Reflector", "#e9e7df", 0.3)),
 }
 _PROP_MATS = {
     "mug": ("ceramic", "coffee"), "cup": ("ceramic", "coffee"), "glass": ("glass",),
@@ -10168,7 +10273,10 @@ _PROP_MATS = {
     "plant": ("terracotta", "soil", "leaves"), "candle": ("wax", "flame", "black"),
     "clock": ("wood", "dial", "black"), "frame": ("wood", "picture"), "rug": ("rug",),
     "crate": ("wood",), "barrel": ("wood", "iron"), "box": ("cardboard", "tape"),
-    "pillow": ("cushion",)}
+    "pillow": ("cushion",), "bench": ("wood", "iron"), "lamp_post": ("dark_metal", "lamp_glass"),
+    "mailbox": ("yellow", "dark_metal", "black"), "trash_can": ("green", "dark_metal", "black"),
+    "hydrant": ("red", "dark_metal"), "planter": ("concrete", "soil", "leaves"),
+    "bollard": ("dark_metal", "reflector"), "fence": ("white",)}
 
 
 def _spin(bm, profile, index=0, segments=32, smooth=True):
@@ -10418,6 +10526,132 @@ def _prop_parts(bm, kind, w, d, h, rng):
             vert.co = Vector((x * w, y * d * (0.15 + 0.85 * puff), (z + 0.5) * h))
         for face in bm.faces:
             face.smooth = True
+    elif kind == "bench":
+        # A park bench: wooden slats on two iron sides; the back leans back toward +y.
+        for x in (-w / 2 + 0.15, w / 2 - 0.15):
+            start = len(bm.verts)
+            _block(bm, (x - 0.025, -d / 2 + 0.03, 0.0), (x + 0.025, -d / 2 + 0.08, 0.42))
+            _block(bm, (x - 0.025, -d / 2 + 0.03, 0.39), (x + 0.025, d / 2 - 0.12, 0.43))
+            _faces_from(bm, start, 1)
+            _vrod(bm, (x, d / 2 - 0.2, 0.005), (x, d / 2 - 0.05, h - 0.005), 0.022, 1)
+        for i in range(5):
+            y0 = -d / 2 + i * 0.09
+            _block(bm, (-w / 2, y0, 0.43), (w / 2, y0 + 0.075, 0.46))
+        lean = math.atan2(0.15, h - 0.02)
+        for i in range(3):
+            start = len(bm.verts)
+            z0 = 0.5 + i * 0.1
+            _block(bm, (-w / 2, -0.012, z0), (w / 2, 0.012, z0 + 0.075))
+            bm.verts.ensure_lookup_table()
+            for vert in bm.verts[start:]:
+                rise = vert.co.z
+                vert.co.y += d / 2 - 0.2 + rise * math.tan(lean) + 0.035
+        for face in bm.faces:
+            face.smooth = False
+    elif kind == "lamp_post":
+        # A street lamp: a stepped foot, a pole getting thinner, a glass lantern, a cap.
+        _spin(bm, [(0.0, 0.0), (0.12, 0.0), (0.12, 0.08), (0.09, 0.12), (0.09, 0.3),
+                   (0.05, 0.36), (0.035, h - 0.4), (0.05, h - 0.38), (0.0, h - 0.38)], 0, 24)
+        _spin(bm, [(0.0, h - 0.379), (w / 2 * 0.6, h - 0.379), (w / 2 * 0.8, h - 0.1),
+                   (0.0, h - 0.1)], 1, 6, smooth=False)
+        _spin(bm, [(0.0, h - 0.4), (0.07, h - 0.4), (0.07, h - 0.37), (0.0, h - 0.37)], 0, 6,
+              smooth=False)
+        _spin(bm, [(0.0, h - 0.11), (w / 2, h - 0.11), (w / 2, h - 0.08), (0.03, h - 0.01),
+                   (0.03, h), (0.0, h)], 0, 6, smooth=False)
+    elif kind == "mailbox":
+        # A post box on a post: a box with a round top and a slot in front.
+        import bmesh
+        start = len(bm.verts)
+        _block(bm, (-0.04, -0.04, 0.0), (0.04, 0.04, 0.8))
+        _faces_from(bm, start, 1)
+        _block(bm, (-w / 2, -d / 2, 0.75), (w / 2, d / 2, h - d / 2))
+        # The round top: a cylinder along x, half in the box.
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=d / 2,
+                                     radius2=d / 2, depth=w)
+        for vert in made["verts"]:
+            vert.co = Vector((vert.co.z, vert.co.y, vert.co.x + h - d / 2))
+        bmesh.ops.recalc_face_normals(bm, faces=list({face for vert in made["verts"]
+                                                      for face in vert.link_faces}))
+        start = len(bm.verts)
+        _block(bm, (-0.1, -d / 2 - 0.002, h - d / 2 - 0.2), (0.1, -d / 2 + 0.01,
+                                                              h - d / 2 - 0.17))
+        _faces_from(bm, start, 2)
+        for face in bm.faces:
+            face.smooth = False
+    elif kind == "trash_can":
+        # A round bin: a painted body, iron bands, a lid with a dark opening.
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r - 0.03, 0.0), (r - 0.02, 0.02), (r - 0.01, h - 0.06),
+                   (r - 0.012, h - 0.05), (0.0, h - 0.05)], 0, 32)
+        for t in (0.1, 0.5):
+            z = h * t
+            rr = r - 0.03 + 0.02 * (z - 0.02) / (h - 0.08) + 0.006
+            _spin(bm, [(0.0, z), (rr, z), (rr, z + 0.03), (0.0, z + 0.03)], 1, 32)
+        _spin(bm, [(0.0, h - 0.06), (r, h - 0.06), (r, h - 0.025), (r * 0.6, h), (0.0, h)],
+              1, 32)
+        _spin(bm, [(0.0, h - 0.01), (r * 0.35, h - 0.01), (r * 0.35, h + 0.0005),
+                   (0.0, h + 0.0005)], 2, 32)
+    elif kind == "hydrant":
+        # A fire hydrant: a red body on a flange, a domed cap, two side outlets and a big one
+        # in front, each with an iron cap.
+        _spin(bm, [(0.0, 0.0), (d / 2, 0.0), (d / 2, 0.05), (0.11, 0.07), (0.11, h * 0.75),
+                   (0.13, h * 0.77), (0.13, h * 0.82), (0.1, h * 0.84), (0.07, h * 0.95),
+                   (0.025, h * 0.96), (0.025, h), (0.0, h)], 0, 32)
+        z = h * 0.55
+        for side in (-1, 1):
+            _vrod(bm, (side * 0.1, 0.0, z), (side * (w / 2 - 0.03), 0.0, z), 0.045, 0)
+            _vrod(bm, (side * (w / 2 - 0.035), 0.0, z), (side * w / 2, 0.0, z), 0.05, 1)
+        _vrod(bm, (0.0, -0.1, z - 0.06), (0.0, -d / 2 + 0.03, z - 0.06), 0.06, 0)
+        _vrod(bm, (0.0, -d / 2 + 0.035, z - 0.06), (0.0, -d / 2, z - 0.06), 0.065, 1)
+    elif kind == "planter":
+        # A concrete trough with soil and a round shrub in it, the shrub up to h.
+        side, tall, wall = w / 2, 0.45, 0.05
+        _block(bm, (-side, -side, 0.0), (side, side, 0.06))
+        for low, high in (((-side, -side), (side, -side + wall)), ((-side, side - wall),
+                          (side, side)), ((-side, -side + wall), (-side + wall, side - wall)),
+                          ((side - wall, -side + wall), (side, side - wall))):
+            _block(bm, (low[0], low[1], 0.0), (high[0], high[1], tall))
+        start = len(bm.verts)
+        _block(bm, (-side + wall, -side + wall, 0.06), (side - wall, side - wall, tall - 0.04))
+        _faces_from(bm, start, 1)
+        start = len(bm.verts)
+        offset = Vector([rng.uniform(0.0, 100.0) for _axis in range(3)])
+        _blob(bm, (0.0, 0.0, tall + 0.22), side * 0.75, rng, offset)
+        for _clump in range(4):
+            angle = rng.uniform(0.0, 2 * math.pi)
+            _blob(bm, (math.cos(angle) * side * 0.4, math.sin(angle) * side * 0.4,
+                       tall + 0.12), side * rng.uniform(0.35, 0.45), rng, offset)
+        verts = _faces_from(bm, start, 2)
+        low = tall - 0.06
+        top = max(vert.co.z for vert in verts)
+        for vert in verts:
+            vert.co.x = max(-side + 0.01, min(side - 0.01, vert.co.x))
+            vert.co.y = max(-side + 0.01, min(side - 0.01, vert.co.y))
+            vert.co.z = low + (vert.co.z - low) * (h - low) / (top - low)
+    elif kind == "bollard":
+        # A street bollard: a dark post with a domed top and a light band.
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r * 0.85, 0.03), (r * 0.85, h - 0.08),
+                   (r * 0.7, h - 0.03), (r * 0.35, h), (0.0, h)], 0, 32)
+        _spin(bm, [(0.0, h - 0.2), (r * 0.85 + 0.003, h - 0.2), (r * 0.85 + 0.003, h - 0.15),
+                   (0.0, h - 0.15)], 1, 32)
+    elif kind == "fence":
+        # A picket fence: two posts, two rails behind, pointed pickets in front.
+        _block(bm, (-w / 2, -d / 2, 0.0), (-w / 2 + 0.08, d / 2, h - 0.05))
+        _block(bm, (w / 2 - 0.08, -d / 2, 0.0), (w / 2, d / 2, h - 0.05))
+        for z in (0.2, 0.7):
+            _block(bm, (-w / 2 + 0.08, 0.005, z), (w / 2 - 0.08, 0.025, z + 0.07))
+        count = int((w - 0.2) / 0.12)
+        for i in range(count):
+            x = -w / 2 + 0.1 + (w - 0.2) * (i + 0.5) / count
+            front = [bm.verts.new((x + dx, -0.015, z)) for dx, z in (
+                (-0.035, 0.05), (0.035, 0.05), (0.035, h - 0.06), (0.0, h), (-0.035, h - 0.06))]
+            back = [bm.verts.new((v.co.x, 0.005, v.co.z)) for v in front]
+            bm.faces.new(front[::-1])
+            bm.faces.new(back)
+            for k in range(5):
+                k1 = (k + 1) % 5
+                bm.faces.new((front[k], front[k1], back[k1], back[k]))
 
 
 def _leaf(bm, base, angle, length, width, rise, reach, index):
@@ -10489,7 +10723,7 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
     """A small thing of its usual size (PROPS: width x, depth y, height z), standing on loc,
     turned by rot_z degrees, its front toward -y. kind: mug cup glass wine_glass bottle plate
     bowl vase book books laptop phone monitor tv plant candle clock frame rug crate barrel box
-    pillow; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
+    pillow, outside bench lamp_post mailbox trash_can hydrant planter bollard fence; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
     a shelf board) it stands on at loc's x and y. mat: its main material (None: one that fits;
     the others, like the coffee or the screen, stay). seed: books and plants differ. One
     object; returns it."""
@@ -10589,7 +10823,7 @@ def _interior_plan(kind, w, d, rng):
         add_("prop", "candle", -0.08, 0.0, 0, on="night table 2")
         add_("prop", "book", 0.1, 0.02, 15, on="night table 2")
         add_("prop", "rug", 0.0, back - 2.4, 0, height=0.012)
-        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.3, height=0.55)
+        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.3, height=0.45)
         shelf_of_books(right - 0.17, -0.6, -90, "shelf")
         add_("prop", "plant", left + 0.35, -d / 2 + 0.6, 0, height=0.9)
     elif kind == "office":
@@ -10637,17 +10871,128 @@ def _interior_plan(kind, w, d, rng):
         add_("furniture", "cabinet", left + 0.25, 0.0, 90, label="sideboard", width=1.6,
              depth=0.45, height=0.8)
         add_("prop", "bowl", 0.4, 0.0, 0, on="sideboard")
-        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.35, height=0.7)
+        add_("prop", "frame", right - 0.002, 0.0, -90, z=1.3, height=0.7)
         add_("prop", "plant", right - 0.42, back - 0.42, 0, height=1.1)
     return plan
+
+def _interior_trim(name, w, d, height, windows, door, curtains):
+    """The finish of an interior(): skirting along the walls, frames, crosses and sills in the
+    windows, a casing round the door (one object "NAME trim"), and curtains beside each
+    window ("NAME curtains"). windows: [(x, width, height, sill)] on the N wall, door: (x,
+    width, height) on the S wall. Returns the objects."""
+    import bmesh
+    bm = bmesh.new()
+    back, front, skirt = d / 2, -d / 2, 0.08
+    # Skirting boards, the door left open.
+    door_x, door_w, door_h = door
+    for x0, x1 in ((-w / 2, door_x - door_w / 2 - 0.07), (door_x + door_w / 2 + 0.07, w / 2)):
+        if x1 > x0:
+            _block(bm, (x0, front, 0.0), (x1, front + 0.015, skirt))
+    _block(bm, (-w / 2, back - 0.015, 0.0), (w / 2, back, skirt))
+    for sx in (-1, 1):
+        x = sx * w / 2
+        _block(bm, (min(x, x - sx * 0.015), front + 0.015, 0.0),
+               (max(x, x - sx * 0.015), back - 0.015, skirt))
+    # The door's casing, standing out of the wall a little.
+    for x0, x1 in ((door_x - door_w / 2 - 0.07, door_x - door_w / 2),
+                   (door_x + door_w / 2, door_x + door_w / 2 + 0.07)):
+        _block(bm, (x0, front, 0.0), (x1, front + 0.02, door_h + 0.07))
+    _block(bm, (door_x - door_w / 2, front, door_h), (door_x + door_w / 2, front + 0.02,
+                                                       door_h + 0.07))
+    # Windows: a frame in the middle of the wall, a cross of bars, a sill inside.
+    rod = []
+    for x, wide, high, sill in windows:
+        y0, y1 = back + 0.05, back + 0.1
+        bar = 0.05
+        left, right, low, top = x - wide / 2, x + wide / 2, sill, sill + high
+        for lo, hi in (((left, y0, low), (left + bar, y1, top)),
+                       ((right - bar, y0, low), (right, y1, top)),
+                       ((left + bar, y0, low), (right - bar, y1, low + bar)),
+                       ((left + bar, y0, top - bar), (right - bar, y1, top)),
+                       ((x - bar / 2, y0, low + bar), (x + bar / 2, y1, top - bar)),
+                       ((left + bar, y0, low + high * 0.62), (x - bar / 2, y1,
+                                                              low + high * 0.62 + bar * 0.7)),
+                       ((x + bar / 2, y0, low + high * 0.62), (right - bar, y1,
+                                                               low + high * 0.62 + bar * 0.7))):
+            _block(bm, lo, hi)
+        _block(bm, (left - 0.06, back - 0.05, sill - 0.03), (right + 0.06, y0, sill))
+        if curtains:
+            start = len(bm.verts)
+            _vrod(bm, (max(left - 0.45, -w / 2 + 0.02), back - 0.09, top + 0.18),
+                  (min(right + 0.45, w / 2 - 0.02), back - 0.09, top + 0.18), 0.012)
+            rod.append(start)
+            bm.verts.ensure_lookup_table()
+    for start in rod:
+        _faces_from(bm, start, 1)
+    data = bpy.data.meshes.new(name + " trim")
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(bpy.data.materials.get("Trim paint") or plastic("Trim paint",
+                                                                           "#f4f3ef", 0.35))
+    data.materials.append(bpy.data.materials.get("Curtain rod") or metal("Curtain rod",
+                                                                          "steel", 0.3))
+    made = [_shape_object(name + " trim", data, None)]
+    if curtains:
+        bm = bmesh.new()
+        for x, wide, high, sill in windows:
+            top = sill + high + 0.15
+            for x0, x1 in ((x - wide / 2 - 0.42, x - wide / 2 + 0.08),
+                           (x + wide / 2 - 0.08, x + wide / 2 + 0.42)):
+                # Not past the side walls.
+                _curtain(bm, max(x0, -w / 2 + 0.03), min(x1, w / 2 - 0.03), back - 0.09, top,
+                         0.02)
+        data = bpy.data.meshes.new(name + " curtains")
+        bm.to_mesh(data)
+        bm.free()
+        data.materials.append(bpy.data.materials.get("Curtain") or fabric("Curtain",
+                                                                          "#c9bfae", 0.9))
+        ob = _shape_object(name + " curtains", data, None)
+        _smooth(data, True)
+        made.append(ob)
+    return made
+
+
+def _curtain(bm, x0, x1, y, top, bottom, folds=4, depth=0.05, thick=0.004):
+    """A hanging curtain in bm from x0 to x1, its middle on y, top to bottom high: folds
+    in waves along x, deeper near the floor; thin and closed. Its faces."""
+    import bmesh
+    across, down = max(4, folds * 6), 10
+    layers = []
+    for side in (thick / 2, -thick / 2):
+        grid = []
+        for j in range(down + 1):
+            z = top - (top - bottom) * j / down
+            deep = depth * (0.6 + 0.4 * j / down)
+            grid.append([bm.verts.new((x0 + (x1 - x0) * i / across,
+                                       y + deep * math.sin(2 * math.pi * folds * i / across) +
+                                       side, z)) for i in range(across + 1)])
+        layers.append(grid)
+    front, rear = layers
+    faces = []
+    for j in range(down):
+        for i in range(across):
+            faces.append(bm.faces.new((front[j][i], front[j][i + 1], front[j + 1][i + 1],
+                                       front[j + 1][i])))
+            faces.append(bm.faces.new((rear[j + 1][i], rear[j + 1][i + 1], rear[j][i + 1],
+                                       rear[j][i])))
+        for i in (0, across):
+            faces.append(bm.faces.new((front[j][i], front[j + 1][i], rear[j + 1][i],
+                                       rear[j][i])))
+    for j in (0, down):
+        for i in range(across):
+            faces.append(bm.faces.new((front[j][i], front[j][i + 1], rear[j][i + 1],
+                                       rear[j][i])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    return faces
 
 
 def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
              seed=0, cam=True, lamp=True, name="Interior", loc=(0, 0, 0)):
     """A furnished room: room() with a door and two windows, the furniture() and prop()s of
     kind (living bedroom office kitchen dining; interior() alone: {kind: size}) placed as
-    people do; lamp: an area light at the ceiling, cam: the scene camera in a corner looking
-    in. width, depth: other sizes, height the ceiling; wall, floor: materials (floor None:
+    people do, with skirting, window frames, a door casing and curtains; lamp: a light at
+    the ceiling and the sun through the windows (and a sky), cam: the camera in a corner.
+    width, depth: other sizes, height the ceiling; wall, floor: materials (floor None:
     boards). seed: other books. Returns the walls; everything else their children."""
     if kind is None:
         return dict(INTERIORS)
@@ -10672,11 +11017,13 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
         if kind == "kitchen" else bpy.data.materials.get("Floor boards") or stripes(
             pbr("Floor boards", "#a67c52", 0.45), scale=5, colors=("#a97f55", "#9a734d"),
             axis="X"))
-    walls = room(w, d, height, 0.15, doors=[("S", w / 4, 0.9, 2.05)],
-                 windows=[("N", -w / 4, 1.2, 1.3, 0.9), ("N", w / 4, 1.2, 1.3, 0.9)]
-                 if kind != "kitchen" else [("N", 0.0, 1.2, 1.0, 1.05)],
+    windows = ([(-w / 4, 1.2, 1.3, 0.9), (w / 4, 1.2, 1.3, 0.9)] if kind != "kitchen" else
+               [(0.0, 1.2, 1.0, 1.05)])
+    door = (w / 4, 0.9, 2.05)
+    walls = room(w, d, height, 0.15, doors=[("S",) + door],
+                 windows=[("N",) + window for window in windows],
                  mat=_mat(wall), floor=floor_mat, ceiling=True, name=name, loc=(0, 0, 0))
-    made, labelled = [], {}
+    made, labelled = _interior_trim(name, w, d, height, windows, door, kind != "kitchen"), {}
     for what, item, x, y, rot, options in _interior_plan(kind, w, d, random.Random(seed)):
         options = dict(options)
         label = options.pop("label", None)
@@ -10707,8 +11054,13 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
             labelled[label] = ob
         made.append(ob)
     if lamp:
-        made.append(light("AREA", name + " Light", 8.0 * w * d, (0.0, 0.0, height - 0.03),
-                          color=kelvin(4800), size=min(w, d) * 0.4))
+        made.append(light("AREA", name + " Light", 4.0 * w * d, (0.0, 0.0, height - 0.03),
+                          color=kelvin(3500), size=min(w, d) * 0.4))
+        # Daylight: the sun in through the windows, slanting onto the floor; a bright sky.
+        made.append(light("SUN", name + " Sun", 3.5, (w * 0.3, d / 2 + 4.0, height + 2.5),
+                          color=kelvin(5600), target=(0.0, -d / 4, 0.0),
+                          angle=math.radians(2)))
+        world("#d6e4f2", 0.8)
     if cam:
         made.append(camera((-w / 2 + 0.35, -d / 2 + 0.35, min(1.6, height - 0.4)),
                            (w * 0.2, d * 0.25, 0.9), lens=20, name=name + " Camera"))
@@ -10758,7 +11110,7 @@ _ANIMAL_BUILD = {
                   head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
                   legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
                   tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
-                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+                  colors=("#7b4a2a", "#2a201b", "#2e2420")),
     "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
                 rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
                 head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
@@ -11112,18 +11464,25 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
         vert.co = fit @ vert.co
     bones = [(b, tuple(fit @ Vector(head)), tuple(fit @ Vector(tail)), parent)
              for b, head, tail, parent in bones]
+    # Where the skin of two branches meets it can leave faces of no area (check: mesh-health).
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges[:])
     bm.normal_update()
     bm.to_mesh(mesh)
     bm.free()
     for face in mesh.polygons:
         face.use_smooth = True
     looks = [_animal_coat(kind, name, color if color is not None else fur),
-             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#2b1d14", 0.05, coat=1.0),
              fabric(name + " mane", mane or dark, 0.9)]
     for look in looks:
         mesh.materials.append(look)
     body = _shape_object(name + " body", mesh, None)
     arm = rig(body, bones, name=name)
+    # A trotting leg turns its thigh far: linear blending thins the skin there to half (check:
+    # volume-loss), dual quaternions keep it round.
+    for mod in body.modifiers:
+        if mod.type == 'ARMATURE':
+            mod.use_deform_preserve_volume = True
     arm.location = loc
     arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
     arm["aif_animal"] = kind
@@ -11176,6 +11535,8 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
     arm = _animal_arm(ob)
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start, end = frames or (scene.frame_start, scene.frame_end)
     if not (isinstance(start, int) and isinstance(end, int)) or end <= start:
         raise ValueError("gait: frames (start, end), whole numbers, end after start")
@@ -11228,6 +11589,7 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
         turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
         turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
         turn(bones["tail"], up, 15 * math.sin(phase))
+    scene.frame_set(frame_before)
     return arm
 
 # -----------------------------------------------------------------------------
@@ -11585,6 +11947,9 @@ def _phys_caches(scene):
             if cache is not None and mod.show_render:
                 caches.append((ob.name, cache))
         for system in getattr(ob, "particle_systems", ()):
+            # Hair without dynamics (hair(), fur) stands as grown: nothing to simulate or bake.
+            if system.settings.type == 'HAIR' and not system.use_hair_dynamics:
+                continue
             caches.append((ob.name, system.point_cache))
     return caches
 
@@ -12473,6 +12838,10 @@ def _stand_in(scene):
                     (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
+        if _PREVIEW and denoise:
+            # A look: half, as for a Cycles scene (_preview_samples). A room lit from inside
+            # took 7 s at 64 (light bounces between the walls), 3.5 s at 32.
+            samples = max(8, samples // 2)
         changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
                     (cycles, "denoising_prefilter", 'FAST')]
     if slow:
@@ -12854,6 +13223,14 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
     floor = float(low[2])
     if place.z < floor + 0.15:
         place.z = floor + 0.15
+    # Not under the ground either: a subject sunk into it (a ball half in the floor) has its
+    # bottom below the ground, a low shot went under it. Up from there, a surface that faces
+    # up is the ground over the camera (a ceiling faces down).
+    hit, where, normal, _index, other, _matrix = scene.ray_cast(
+        depsgraph, place, Vector((0.0, 0.0, 1.0)))
+    if hit and normal.z > 0.5 and other not in objects and \
+            (where.z - place.z) < max(1.0, 2.0 * radius):
+        place.z = where.z + 0.15
     cam = camera(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
     lens_for(objects, fill=fill, cam=cam)
     cam["aif_shot"] = {"start": start, "end": end, "framing": str(framing), "side": side,
@@ -15726,7 +16103,9 @@ def library(text=None, add=None, kind=None, limit=10):
 _BUILD_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
                 "camera", "steps", "shots", "frame", "post", "bake", "accept")
 # Helpers that make an object: an entry of objects names one with its first argument.
-_BUILD_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light")
+_BUILD_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light",
+                 "prop", "furniture", "vehicle", "building", "plant", "rock", "terrain",
+                 "figure", "interior", "landscape", "town")
 _BUILD_MATERIALS = ("pbr", "flat", "toon", "gradient")
 # Parameters that never name an object, though their value is a string.
 _BUILD_PLAIN = {"name", "mat", "path", "kind", "style", "preset", "body", "shape", "interp",
@@ -15798,6 +16177,15 @@ class _Builder:
             variable = _build_variable(result.name)
             self.objects[result.name] = (result, variable)
             line = "{:s} = {:s}".format(variable, line)
+        elif keep and isinstance(result, tuple) and result and all(
+                isinstance(ob, bpy.types.Object) for ob in result):
+            # figure(): (mesh, armature), each by its name; what follows goes to the first.
+            names = [_build_variable(ob.name) for ob in result]
+            for ob, variable in zip(result, names):
+                self.objects[ob.name] = (ob, variable)
+            line = "{:s} = {:s}".format(", ".join(names), line)
+            self.lines.append(line)
+            return result[0]
         self.lines.append(line)
         return result
 
@@ -15807,8 +16195,12 @@ class _Builder:
             raise ValueError("{:s}: give {{helper: value, ...}}, not {!r}".format(where, entry))
         found = [k for k in entry if k in choices]
         if len(found) != 1:
+            import difflib
+            close = [] if found else [hit for key in entry for hit in difflib.get_close_matches(
+                str(key), choices, 1)]
             raise ValueError("{:s}: name one of {:s}, not {:s}".format(
-                where, " ".join(choices), " ".join(found) if found else "none"))
+                where, " ".join(choices), " and ".join(found) if found else
+                "none" + (" ({:s}?)".format(close[0]) if close else "")))
         rest = {k: v for k, v in entry.items() if k != found[0]}
         return found[0], entry[found[0]], rest
 
@@ -15848,6 +16240,9 @@ class _Builder:
                     param.kind not in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD):
                 break
             args.append(kwargs.pop(param.name))
+        lead = next(iter(params))
+        if not args and lead != "name" and lead in kwargs:
+            args.append(kwargs.pop(lead))  # prop('mug', ...), not prop(..., kind='mug')
         ob = self.call(where, maker, args, kwargs, keep=True)
         for key, value in after:
             values = value if isinstance(value, list) and value and all(
@@ -16792,6 +17187,140 @@ def aif_visible(frame=None, width=160):
     if hidden:
         line += "; in view but hidden behind others: " + ", ".join(hidden[:6])
     return line
+
+
+def aif_why(name, frame=None):
+    """inspect NAME --why: why the object is or is not seen in the camera's picture, the
+    reasons that hold, most likely first: missing, hidden, no surface, no camera, behind it,
+    outside the frame, past the clip distances, behind another object (which), tiny, dark or
+    see-through. Returns lines."""
+    from bpy_extras.object_utils import world_to_camera_view
+    scene = bpy.context.scene
+    ob = bpy.data.objects.get(name)
+    if ob is None:
+        import difflib
+        near = difflib.get_close_matches(name, bpy.data.objects.keys(), n=3)
+        return ["no object {:s}{:s}".format(name, "; like it: " + ", ".join(near)
+                                            if near else "")]
+    now = scene.frame_current
+    if frame is not None and int(frame) != now:
+        scene.frame_set(int(frame))
+    try:
+        return _why(scene, ob, world_to_camera_view)
+    finally:
+        if scene.frame_current != now:
+            scene.frame_set(now)
+
+
+def _why(scene, ob, to_view):
+    reasons = []
+    if ob.name not in scene.objects:
+        return ["{:s} is not in the scene {:s}: link it, scene.collection.objects.link(ob)"
+                .format(ob.name, scene.name)]
+    if ob.hide_render:
+        reasons.append("hidden from renders: hide_render is on")
+    layer = bpy.context.view_layer
+
+    def excluded(layer_collection):
+        found = []
+        for child in layer_collection.children:
+            if ob.name in child.collection.all_objects:
+                if child.exclude or child.collection.hide_render:
+                    found.append(child.collection.name)
+                found += excluded(child)
+        return found
+    gone = excluded(layer.layer_collection)
+    if gone and ob.name not in scene.collection.objects:
+        reasons.append("its collection is off for renders: {:s} (exclude or hide_render)"
+                       .format(", ".join(gone)))
+    surface = ob.type in _GEOMETRY_TYPES and not _volume_only(ob) and (
+        ob.type != 'MESH' or len(ob.data.polygons) > 0)
+    if not surface:
+        kind = ob.type.lower().replace("_", " ")
+        what = "a mesh without faces" if ob.type == 'MESH' else \
+            ("an " if kind[0] in "aeiou" else "a ") + kind
+        return ["{:s} is never seen: {:s} has no surface to render".format(ob.name, what)]
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    shown = ob.evaluated_get(depsgraph)
+    if surface:
+        size = max(shown.dimensions) if shown.dimensions else 0.0
+        if size < 1e-6:
+            reasons.append("it has no size: dimensions {:s}".format(
+                ",".join(_num(v) for v in shown.dimensions)))
+    camera = scene.camera
+    if camera is None:
+        return ["{:s}: no camera, nothing is seen: camera(...)".format(ob.name)] + \
+            ["- " + r for r in reasons]
+    cam = camera.evaluated_get(depsgraph)
+    corners = [shown.matrix_world @ Vector(c) for c in shown.bound_box]
+    views = [to_view(scene, cam, c) for c in corners]
+    data = camera.data
+    if all(v.z <= 0 for v in views):
+        reasons.append("behind the camera")
+    elif all(v.z > data.clip_end for v in views):
+        reasons.append("past the camera's clip_end ({:s} m): camera.data.clip_end larger"
+                       .format(_num(data.clip_end)))
+    elif all(0 < v.z < data.clip_start for v in views):
+        reasons.append("nearer than the camera's clip_start ({:s} m)".format(
+            _num(data.clip_start)))
+    else:
+        ahead = [v for v in views if v.z > 0]
+        xs, ys = [v.x for v in ahead], [v.y for v in ahead]
+        if max(xs) < 0 or min(xs) > 1 or max(ys) < 0 or min(ys) > 1:
+            side = "left" if max(xs) < 0 else "right" if min(xs) > 1 else \
+                "below" if max(ys) < 0 else "above"
+            reasons.append("outside the picture, {:s} of it: frame() or aim the camera".format(
+                side))
+    cover = None
+    if not reasons:
+        # Its own share of the picture, the others in front of it as they are.
+        line = aif_visible()
+        found = re.search(r"(?:^|, )" + re.escape(ob.name) + r" ([\d.]+)%", line)
+        cover = float(found.group(1)) if found else 0.0
+        if cover == 0.0:
+            # What is in the way: the first surface from the camera to its middle.
+            middle = sum(corners, Vector()) / 8.0
+            start = cam.matrix_world.translation
+            hit = scene.ray_cast(depsgraph, start, (middle - start).normalized(),
+                                 distance=(middle - start).length)
+            blocker = hit[4].name if hit[0] and hit[4] is not None and \
+                hit[4].original.name != ob.name else None
+            if blocker:
+                reasons.append("in view but behind {:s}".format(blocker))
+            else:
+                # Nothing in the way of its middle: too small for a pixel of the count, or
+                # covered around the middle only.
+                reasons.append("tiny or covered: no pixel of a 160 wide picture; nearer, a "
+                               "longer lens or frame(); visible says what covers what")
+        elif cover < 0.05:
+            reasons.append("tiny: {:s}% of the picture; nearer, a longer lens or frame()"
+                           .format(_num(cover)))
+    if not reasons:
+        mats = [slot.material for slot in ob.material_slots if slot.material]
+        for mat in mats:
+            color = list(getattr(mat, "diffuse_color", (1, 1, 1, 1)))
+            if color[3] < 0.05:
+                reasons.append("material {:s} is see-through (alpha {:s})".format(
+                    mat.name, _num(color[3])))
+        lights = [o for o in scene.objects if o.type == 'LIGHT' and not o.hide_render]
+        world = scene.world
+        strength = 0.0
+        if world is not None and world.node_tree is not None:
+            back = next((n for n in world.node_tree.nodes if n.type == 'BACKGROUND'), None)
+            if back is not None:
+                strength = back.inputs["Strength"].default_value * max(
+                    back.inputs["Color"].default_value[:3])
+        emits = any(n.type == 'EMISSION' or (n.type == 'BSDF_PRINCIPLED' and max(
+            n.inputs["Emission Color"].default_value[:3]) *
+            n.inputs["Emission Strength"].default_value > 0)
+            for mat in mats if mat.node_tree for n in mat.node_tree.nodes
+            if n.type in ('EMISSION', 'BSDF_PRINCIPLED'))
+        if not lights and strength < 0.01 and not emits and scene.render.engine != \
+                'BLENDER_WORKBENCH':
+            reasons.append("nothing lights it: no light, a black world; light(...) or world()")
+    if not reasons:
+        return ["{:s} is seen: {:s}% of the picture".format(ob.name, _num(cover))]
+    return ["{:s} is not seen as it should be:".format(ob.name)] + ["- " + r for r in reasons]
 
 
 def _reference_mask(path, wide, tall):
@@ -18224,6 +18753,11 @@ def _frame_print(scene, frame):
              _tree_print(scene.world.node_tree if scene.world else None, seen),
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
+    # The view layers: a material that overrides all (material_override), samples, passes.
+    for layer in scene.view_layers:
+        override = layer.material_override
+        parts.append((_rna_values(layer, 0), override and (
+            _rna_values(override, 0), _tree_print(_used_tree(override), seen))))
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
     materials, meshes = {}, set()
     for instance in depsgraph.object_instances:
@@ -18393,6 +18927,59 @@ def aif_gc():
                                kind.replace("_", " "))
             for kind in kinds if before[kind] > len(getattr(bpy.data, kind))]
     return "removed " + ", ".join(gone) if gone else "nothing unused"
+
+
+def aif_vars(namespace):
+    """The variables of the agent in `namespace` (the run code's globals): name, kind and value
+    in short, one per line; data of Blender by its path, "removed" where it is gone. Not bpy,
+    the modules of the start and the helpers (also not those the agent assigned to)."""
+    import types
+    helpers = namespace.get("_aif") if isinstance(namespace.get("_aif"), dict) else {}
+    paths = helpers["_safe_paths"](namespace) if "_safe_paths" in helpers else {}
+    lines = []
+    for name in sorted(namespace, key=str.lower):
+        value = namespace[name]
+        if (name.startswith("_") or name in ("bpy", "result") or
+                isinstance(value, types.ModuleType) or
+                (name in helpers and helpers[name] is value)):
+            continue
+        if name in paths:
+            text = paths[name]
+            if isinstance(text, list):
+                shown = "[" + ", ".join(_vars_item(item, t) for item, t in zip(value, text))
+                text = (shown[:110] + "...") if len(shown) > 110 else shown + "]"
+            else:
+                text = _vars_item(value, text)
+                if text == "removed":
+                    text = "removed: run it again or set it anew"
+        elif callable(value) and not isinstance(value, type):
+            text = "function" if isinstance(value, types.FunctionType) else type(value).__name__
+        else:
+            try:
+                text = repr(value)
+            except Exception as ex:  # noqa: BLE001 - a repr of the agent's own class
+                text = "<repr failed: {:s}>".format(type(ex).__name__)
+            if len(text) > 110:
+                text = text[:107] + "..."
+        if name in helpers and not name.startswith("_"):
+            text += "  (hides the helper; back: {:s} = _aif[{!r}])".format(name, name)
+        lines.append("{:s} = {:s}".format(name, text.replace("\n", " ")))
+    if not lines:
+        return "no variables of yours (bpy, math, random, Vector and the helpers are there)"
+    return "\n".join(lines[:60] + (["... {:d} more".format(len(lines) - 60)]
+                                   if len(lines) > 60 else []))
+
+
+def _vars_item(value, text):
+    """How vars shows one value: _safe_paths' text for data of Blender ("" or an invalid
+    struct: removed), else its repr in short."""
+    if text is not None and isinstance(value, (bpy.types.bpy_struct, bpy.types.bpy_prop_collection)):
+        return "removed" if not text or text.endswith(" invalid>") else text
+    try:
+        text = repr(value)
+    except Exception as ex:  # noqa: BLE001 - a repr of the agent's own class
+        text = "<repr failed: {:s}>".format(type(ex).__name__)
+    return text if len(text) <= 60 else text[:57] + "..."
 
 
 def _scene_print():

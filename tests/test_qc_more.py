@@ -86,6 +86,12 @@ planted("held", lambda n, p: frame("toon", 4) if n in (5, 6) else None)
 planted("still", lambda n, p: frame("toon", 1))
 planted("flicker", lambda n, p: p * (1.15 if n % 2 else 0.87))
 planted("cut", lambda n, p: frame("studio", n) if n >= 5 else None)
+def corner(n, p):
+    p = p.copy()
+    part = p[:p.shape[0] // 8, :p.shape[1] // 8]
+    part[:] = (part + (0.3 if n % 2 else -0.3)).clip(0, 1)
+    return p
+planted("corner", corner)
 '''
 
 # Blender keeps the end of the range at or after its start whenever Python sets one of them.
@@ -231,6 +237,8 @@ def test_frames(work):
     expect("the brightness goes up and down every frame", gate("flicker"), 0, ["W flicker"],
            "2-7")
     expect("a hard cut to another scene is a jump, no flicker", gate("cut"), 0, ["W jump"])
+    expect("one corner goes up and down every frame, the whole hardly: flicker-region, where",
+           gate("corner"), 0, ["W flicker-region"], "top left")
 
 
 def main():

@@ -1831,7 +1831,9 @@ def forget(pid, key, checkpoints=True):
     """
     import shutil
     directory = session_dir()
-    for name in ("session-{:d}.json", "blender-{:d}.out"):
+    # Its kit and usage files too: remove_leftovers takes only those of processes that are gone,
+    # and a Blender that was just told to stop may still be ending (test_e2e saw kit-PID left).
+    for name in ("session-{:d}.json", "blender-{:d}.out", "kit-{:d}", "usage-{:d}.json"):
         with contextlib.suppress(OSError):
             os.remove(os.path.join(directory, name.format(pid)))
     if checkpoints:
@@ -2586,7 +2588,11 @@ def report_text(path, summary, steps, found, usage, state, args):
     errors = [item for item in found if item[0] == "E"]
     times = [step.get("time", "") for step in steps if step.get("time")]
     changed = sum(bool(step.get("changed")) for step in steps)
-    lines = ["# Report: {:s}".format(os.path.splitext(os.path.basename(path))[0]), "",
+    # Named after the saved .blend, else after the file unless that is just "report".
+    title = os.path.splitext(os.path.basename(state.get("file") or path))[0]
+    if title.lower() == "report":
+        title = ""
+    lines = ["# Report" + (": " + title if title else ""), "",
              "{:s}, Blender {:s}, up {:s}.".format(
                  time.strftime("%Y-%m-%d %H:%M"), str(state.get("blender", "?")),
                  duration(float(state.get("up_s", 0) or 0))), ""]
@@ -2923,6 +2929,7 @@ def build_parser():
                      "put the scene back: a try with nothing to undo")
     run.add_argument("file", nargs="?", help="file with Python code, '-' or nothing for stdin")
     commands.add_parser("reset", help="forget your variables, keep bpy and the helpers")
+    commands.add_parser("vars", help="your variables in Blender and what they hold")
     commands.add_parser("undo", help="take back your last N run steps that changed the scene"
                         ).add_argument("steps", nargs="?", type=positive, default=1, metavar="N")
 
@@ -2954,6 +2961,8 @@ def build_parser():
 
     inspect = commands.add_parser("inspect", help="facts about objects, defaults left out")
     inspect.add_argument("name", help="object name, * and ? work")
+    inspect.add_argument("--why", action="store_true", help="why it is or is not seen in "
+                         "the camera's picture")
 
     track = commands.add_parser("track", help="where objects are, frame by frame")
     track.add_argument("name", help="object name, * and ? work")
@@ -3470,6 +3479,8 @@ def command(args, blender, out, stdin):
         return scene_diff(blender, out, args.diff), 0
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
+    elif name == "vars":
+        out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":
         if args.gray and args.views:
             out("look: --gray or --views, not both", sys.stderr)
@@ -3488,6 +3499,8 @@ def command(args, blender, out, stdin):
         out.picture(args.file, blender.run(
             "result = _aif['aif_preview']({!r}, {:d}, {:d}, {:d})".format(
                 target(args.file), args.count, args.columns, args.width), kit=True))
+    elif name == "inspect" and args.why:
+        out("\n".join(blender.run("result = _aif['aif_why']({!r})".format(args.name), kit=True)))
     elif name == "inspect":
         found, text = blender.run("result = _aif['aif_inspect']({!r})".format(args.name),
                                   kit=True)

@@ -8,6 +8,7 @@ as they were.
 """
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -267,11 +268,23 @@ def main():
             test_live(agent, url)
             agent("stop")
             found = wait_for(url, lambda s: s["pid"] is None)
-            check("Blender gone: live.py waits for the next one", found["pid"] is None, str(found))
+            gone = found["pid"] is None
+            if not gone:
+                # What live.py printed tells where it hangs (CI shows nothing else of it),
+                # with the stack of each thread where the system has SIGUSR1.
+                if hasattr(signal, "SIGUSR1"):
+                    live.send_signal(signal.SIGUSR1)
+                    time.sleep(1.0)
+                live.kill()
+                found = "{!s}\nlive.py stderr:\n{:s}".format(
+                    {key: found.get(key) for key in ("state", "pid", "busy", "error")},
+                    live.communicate(timeout=30)[1][-3000:])
+            check("Blender gone: live.py waits for the next one", gone, str(found))
         finally:
             agent("stop")
-            live.kill()
-            live.communicate(timeout=30)
+            if live.poll() is None:
+                live.kill()
+                live.communicate(timeout=30)
     return finish()
 
 
