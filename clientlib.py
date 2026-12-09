@@ -631,6 +631,14 @@ def _plan_frames(value, fps):
 PLAN_ORDER = ("frames", "fps", "render", "world", "hdri", "sky", "materials", "objects",
               "camera", "steps", "shots", "frame", "post", "bake", "accept")
 PLAN_MAKERS = ("add", "text", "lathe", "tube", "curve", "extrude", "mesh", "load", "light")
+# The parts that hold several entries, and how they look (kit.py _BUILD_SHAPES).
+PLAN_SHAPES = {
+    "materials": (dict, "a mapping of names to materials, {Gold: {pbr: gold}}"),
+    "objects": (list, "a list of objects, [{add: cube, name: Box}, ...]"),
+    "steps": (list, "a list of steps, [{helper: value, ...}, ...]"),
+    "shots": (list, "a list of shots, [{name: Wide, for: 2 s, ...}, ...]"),
+    "accept": ((list, str), "a criterion or a list of them, [length 5 s, no E]"),
+}
 
 
 def scene_plan(spec):
@@ -644,14 +652,19 @@ def scene_plan(spec):
         close = difflib.get_close_matches(unknown[0], PLAN_ORDER, 1)
         return "unknown", ["no part {:s} in a scene{:s}; there are: {:s}".format(
             unknown[0], " (" + close[0] + "?)" if close else "", " ".join(PLAN_ORDER))]
+    for part, (kinds, like) in PLAN_SHAPES.items():
+        if spec.get(part) is not None and not isinstance(spec[part], kinds):
+            return part, ["{:s}: {:s}, not {!r}".format(part, like, spec[part])]
     fps = spec.get("fps", 24)
+    if isinstance(fps, bool) or not isinstance(fps, (int, float)) or fps <= 0:
+        return "fps", ["fps: frames a second, a number above 0, not {!r}".format(fps)]
     lines = []
     for part in PLAN_ORDER:
         if part not in spec:
             continue
         value = spec[part]
         if part == "materials":
-            lines.append("materials: " + ", ".join(value))
+            lines.append("materials: " + ", ".join(str(name) for name in value or ()))
         elif part == "objects":
             names = []
             for entry in value or []:
@@ -746,10 +759,15 @@ _HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?=$|[\s,\]}])")
 def _yaml_uncomment(line):
     """The line without its comment: # at its start or after a space, outside quotes, and not
     a color."""
-    quote = None
+    quote, escaped = None, False
     for at, char in enumerate(line):
         if quote:
-            if char == quote:
+            # In double quotes a backslash escapes the next character: "say \"hi\"".
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
                 quote = None
         elif char in "\"'":
             quote = char
@@ -767,31 +785,45 @@ def _yaml_plain(token):
         return True
     if token in ("false", "False", "FALSE"):
         return False
-    for kind in (int, float):
-        try:
-            return kind(token)
-        except ValueError:
-            pass
+    # Only what looks like a number: float() also takes nan, inf, Infinity and 1_000, which in
+    # a scene are names ("name: Infinity").
+    if _YAML_INT.fullmatch(token):
+        return int(token)
+    if _YAML_FLOAT.fullmatch(token):
+        return float(token.replace(".inf", "inf").replace(".Inf", "inf").replace(".INF", "inf")
+                     .replace(".nan", "nan").replace(".NaN", "nan").replace(".NAN", "nan"))
     return token
+
+
+_YAML_INT = re.compile(r"[-+]?\d+")
+_YAML_FLOAT = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)")
 
 
 def _yaml_quoted(text, at, where):
     quote = text[at]
     end = at + 1
     while True:
-        end = text.find(quote, end)
-        if end < 0:
+        if end >= len(text):
             raise SceneFileError("{:s}: a quote that does not end".format(where))
-        if quote == "'" and text[end + 1:end + 2] == "'":
+        char = text[end]
+        if quote == '"' and char == "\\":
             end += 2
             continue
-        if quote == '"' and text[end - 1] == "\\" and text[end - 2:end] != "\\\\":
-            end += 1
-            continue
-        break
+        if char == quote:
+            if quote == "'" and text[end + 1:end + 2] == "'":
+                end += 2
+                continue
+            break
+        end += 1
     body = text[at:end + 1]
-    value = json.loads(body) if quote == '"' else body[1:-1].replace("''", "'")
-    return value, end + 1
+    if quote == "'":
+        return body[1:-1].replace("''", "'"), end + 1
+    try:
+        # Escapes as in JSON (YAML has a few more: \x41, \e; they are rare in a scene).
+        return json.loads(body, strict=False), end + 1
+    except ValueError as ex:
+        raise SceneFileError("{:s}: {:s} in {:s}".format(where, getattr(ex, "msg", str(ex)),
+                                                           body[:40]))
 
 
 def _yaml_flow(text, at, where, key=False):
@@ -835,7 +867,8 @@ def _yaml_flow(text, at, where, key=False):
     stops = ",]}:" if key else ",]}"
     while end < len(text) and text[end] not in stops:
         end += 1
-    return _yaml_plain(text[at:end]), end
+    # A key stays the text it is: {null: 1} has the key "null", not "None".
+    return (text[at:end].strip() if key else _yaml_plain(text[at:end])), end
 
 
 def _yaml_value(text, where):
@@ -930,10 +963,14 @@ def _parse_scene_text(text, source):
 
 def _yaml_open(text):
     """How many brackets stay open at the end of text, outside quotes."""
-    depth, quote = 0, None
+    depth, quote, escaped = 0, None, False
     for char in text:
         if quote:
-            if char == quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
                 quote = None
         elif char in "\"'":
             quote = char
@@ -2708,6 +2745,8 @@ def build_parser():
     parser.add_argument("--pid", type=int, help="process ID of the Blender to talk to")
     parser.add_argument("--name", dest="blender_name", metavar="NAME",
                         help="the Blender of that name, start --name starts it: several at once")
+    parser.add_argument("--allow-outside", action="store_true",
+                        help="commands may write outside this folder (else only in it, out/)")
     commands = parser.add_subparsers(dest="command", required=True)
     built_in = commands
     start = commands.add_parser("start", help="start a headless Blender, unless one runs")
@@ -2879,7 +2918,10 @@ def build_parser():
     render.add_argument("--draft", action="store_true",
                         help="half the size, fewer samples, to check the motion; the scene stays")
     render.add_argument("--changed", action="store_true",
-                        help="only the frames whose scene changed since the last render --changed")
+                        help="only the frames whose scene changed since the last render, also "
+                        "where the scene has hair, curves or particles")
+    render.add_argument("--all", action="store_true",
+                        help="every frame, also those whose scene did not change")
 
     jobs = commands.add_parser("jobs", help="renders in the background")
     jobs.add_argument("--cancel", metavar="ID")
@@ -2977,10 +3019,44 @@ def agent_code(args, stdin, python=BLENDER_PYTHON):
     return code, len(code), syntax_error(code, python)
 
 
-def target(path):
-    """The absolute path of a file that a command writes. Its folder is made when missing."""
+# Commands write into the folder they run in (the agent's project, out/ in it) and nowhere
+# else: `save /tmp/../etc/x.blend` wrote to /etc. --allow-outside or this variable lifts it.
+WRITE_ANYWHERE = "BLENDER_AI_FIRST_WRITE_ANYWHERE"
+
+
+class OutsideFolder(RuntimeError):
+    """A command was to write outside the folder it runs in."""
+
+
+def inside_folder(path):
+    """The path, absolute; raises OutsideFolder if it is not in the current folder (links
+    followed, .. resolved), unless writing anywhere is allowed."""
     path = os.path.abspath(path)
+    if os.environ.get(WRITE_ANYWHERE, "").strip() not in ("", "0"):
+        return path
+    here = os.path.realpath(os.getcwd())
+    real = os.path.realpath(path)
+    if os.path.normcase(real) != os.path.normcase(here) and not os.path.normcase(real).startswith(
+            os.path.normcase(os.path.join(here, ""))):
+        raise OutsideFolder(
+            "{:s} is outside this folder ({:s}): commands write here, into out/. To write "
+            "there anyway: python3 client.py --allow-outside COMMAND ..., or set {:s}=1".format(
+                path, here, WRITE_ANYWHERE))
+    return path
+
+
+def target(path):
+    """The absolute path of a file that a command writes. Its folder is made when missing.
+    Raises OutsideFolder for a path outside the current folder."""
+    path = inside_folder(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
+def target_folder(path):
+    """target() for a folder that a command writes into (render): made when missing."""
+    path = inside_folder(path)
+    os.makedirs(path, exist_ok=True)
     return path
 
 
@@ -3044,7 +3120,9 @@ def duration(seconds):
         return "{:.2g} s".format(seconds) if seconds < 10 else "{:.0f} s".format(seconds)
     if seconds < 3600:
         return "{:.2g} min".format(seconds / 60)
-    return "{:.2g} h".format(seconds / 3600)
+    hours = seconds / 3600
+    # .2g would write 480 hours as 4.8e+02.
+    return "{:.2g} h".format(hours) if hours < 10 else "{:.0f} h".format(hours)
 
 
 def no_folder(path, out):
@@ -3358,6 +3436,7 @@ def command(args, blender, out, stdin):
         out(text, None if found else sys.stderr)
         return (0 if found else 1), 0
     elif name == "render" and args.detach:
+        args.changed = render_changed(args)
         return detach_render(args, blender, out), 0
     elif name == "jobs":
         return show_jobs(blender, out, args.cancel), 0
@@ -3388,18 +3467,23 @@ def command(args, blender, out, stdin):
         # A picture to deliver: the agent need not read it, it is not counted as one.
         out("{:s} {:d}x{:d}".format(args.file, width, height))
     elif name == "render":
-        directory = os.path.abspath(args.directory)
-        os.makedirs(directory, exist_ok=True)
+        directory = target_folder(args.directory)
         time_start = time.monotonic()
         # All frames in one request, without a time limit; unless they would take longer than
         # the agent's tool waits: then the frames so far, and the rest in the background.
         budget = 0.0 if args.wait else render_budget()
+        args.changed = render_changed(args)
         found = blender.run("result = _aif['aif_render']({!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                             "{!r}, {!r})".format(directory, args.start, args.end, args.every,
                                                  args.missing, budget or None, args.draft,
                                                  args.changed), kit=True, timeout=0)
         count, total = found[:2] if budget or args.changed else (found, found)
-        kept = ", {:d} unchanged kept".format(found[2]) if args.changed else ""
+        kept = ", {:d} unchanged kept{:s}".format(
+            found[2], " (render --all: all)" if args.changed == "auto" else "") \
+            if args.changed is True or (args.changed and found[2]) else ""
+        if args.changed == "auto":
+            # What the scene allowed: frames kept by their prints, or all of them.
+            args.changed = bool(found[3])
         seconds = time.monotonic() - time_start
         if count == total:
             out("{:d} frames in {:s}{:s}, {:.0f} s".format(count, args.directory, kept, seconds))
@@ -3420,7 +3504,7 @@ def command(args, blender, out, stdin):
             out(" ".join(said), sys.stderr)
         return code, 0
     elif name == "video":
-        if no_folder(args.directory, out):
+        if no_folder(args.directory, out) or frames_rendering(blender, args.directory, out):
             return 1, 0
         frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r})".format(
             os.path.abspath(args.directory), target(args.file), args.fps, args.quality,
@@ -3554,6 +3638,9 @@ try:
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
         # The GPU is a preference of Blender, not saved in the file: chosen again here.
         kit["use_gpu"]()
+    # Cycles keeps what stays the same from frame to frame (aif_render): this copy of the
+    # scene ends with the job.
+    scene.render.use_persistent_data = True
     began = time.time()
     with kit["_png"](scene.render.image_settings):
         for frame in JOB["frames"]:
@@ -3736,6 +3823,15 @@ def render_budget():
         return RENDER_BUDGET
 
 
+def render_changed(args):
+    """What render passes to aif_render as `changed`: True with --changed; False with --all or
+    --missing; else "auto": the frames whose scene did not change since they were rendered are
+    kept, where the fingerprint sees all of the scene (kit _print_complete)."""
+    if args.changed:
+        return True
+    return False if args.all or args.missing else "auto"
+
+
 def detach_render(args, blender, out):
     """render --detach: a second Blender renders the scene as it is now. Returns the exit code."""
     import shutil
@@ -3749,8 +3845,7 @@ def detach_render(args, blender, out):
     os.makedirs(folder, mode=0o700, exist_ok=True)
     number = 1 + max([int(m.group(1)) for m in (re.match(r"render-(\d+)\.json$", n)
                                                  for n in os.listdir(folder)) if m] or [0])
-    directory = os.path.abspath(args.directory)
-    os.makedirs(directory, exist_ok=True)
+    directory = target_folder(args.directory)
     first = os.path.join(folder, "render-{:d}.blend".format(number))
     frames = blender.run("result = _aif['aif_detach']({!r}, {!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                          "{!r})".format(directory, first, args.start, args.end, args.every,
@@ -4040,6 +4135,26 @@ def show_jobs(blender, out, cancel=None):
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
     return 0
+
+
+def frames_rendering(blender, directory, out, timeout=100.0):
+    """Wait for the background renders into directory, at most `timeout` seconds: video right
+    after render cuts all the frames, with no jobs or wait between. True (and says so) where
+    some still render then: the video would miss frames."""
+    where = os.path.realpath(directory)
+    end = time.monotonic() + timeout
+    while True:
+        mine = [s for s in job_states(blender) if s.get("kind", "render") == "render" and
+                s.get("directory") and os.path.realpath(s["directory"]) == where]
+        running = [s for s in mine if s["state"] in ("starting", "running")]
+        if not running or time.monotonic() >= end:
+            break
+        time.sleep(0.25)
+    bad = running
+    if bad:
+        out("frames of {:s} are not all there: {:s}; wait, or render {:s} --missing".format(
+            directory, "; ".join(job_line(s) for s in bad), directory), sys.stderr)
+    return bool(bad)
 
 
 def wait_jobs(blender, out, job_id=None, timeout=100.0):
@@ -4546,18 +4661,31 @@ def doctor(args, out):
 
 
 def batch_parts(text):
-    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command."""
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";")
-    lexer.whitespace_split = True
-    parts, words = [], []
-    for token in lexer:
-        if token == ";" or set(token) == {";"}:
-            parts.append(words)
-            words = []
-        else:
-            words.append(token)
-    parts.append(words)
-    return [words for words in parts if words]
+    """The commands of `do`, split at the ; outside quotes: run -c "a; b" stays one command,
+    and so does run -c ';' (shlex gives a quoted ; as the same token as a bare one)."""
+    parts, start, quote, at = [], 0, None, 0
+    while at < len(text):
+        char = text[at]
+        if quote:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                at += 1
+        elif char in "\"'":
+            quote = char
+        elif char == "\\":
+            at += 1
+        elif char == ";":
+            parts.append(text[start:at])
+            start = at + 1
+        at += 1
+    parts.append(text[start:])
+    found = []
+    for part in parts:
+        words = shlex.split(part, posix=True)
+        if words:
+            found.append(words)
+    return found
 
 
 def run_batch(args, blender, out, stdin):
@@ -4592,6 +4720,9 @@ def run_batch(args, blender, out, stdin):
             except BlenderError as ex:
                 out(command_error(str(ex)), sys.stderr)
                 code, more = 1, 0
+            except OutsideFolder as ex:
+                out(str(ex), sys.stderr)
+                code, more = 2, 0
         extra += more
         if code:
             return code, extra
@@ -4607,7 +4738,18 @@ def main(argv=None, stdin=None):
             return 2
         # Read by sessions(), and passed on to the Blender that start brings up.
         os.environ["BLENDER_AI_FIRST_NAME"] = args.blender_name
+    if args.allow_outside:
+        # Read by inside_folder(), also for the commands of `do`.
+        os.environ[WRITE_ANYWHERE] = "1"
     out = Output(getattr(args, "full", None))
+    try:
+        return main_command(args, argv, out, stdin)
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+        return 2
+
+
+def main_command(args, argv, out, stdin):
     if args.command not in ("help", "recipe", "doctor", "init"):
         restart_wait()
     note = watch_note()
@@ -4657,6 +4799,9 @@ def main(argv=None, stdin=None):
     except BlenderError as ex:
         out(command_error(str(ex)), sys.stderr)
         code = 1
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+        code = 2
     counts = dict(commands=1, written=len(COMMAND_PREFIX + shlex.join(argv)) + extra,
                   read=out.read, pictures=out.pictures, pixels=out.pixels,
                   requests=blender.requests)

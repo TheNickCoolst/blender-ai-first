@@ -32,7 +32,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
-TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", "test_session.py",
+TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", "test_properties.py", "test_helper_fuzz.py", "test_session.py",
          "test_recovery.py", "test_agent_bench.py", "test_animation.py", "test_api.py",
          "test_assets.py", "test_bench.py", "test_extensions.py", "test_build.py", "test_commands.py",
          "test_compositing.py", "test_critique.py", "test_doctor.py", "test_gpu.py",
@@ -41,15 +41,14 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
          "test_nogpu.py", "test_output.py", "test_package.py", "test_parallel.py",
          "test_parts.py", "test_arrange.py", "test_surfaces.py", "test_lookdev.py",
          "test_shots.py", "test_motion.py", "test_animate.py", "test_characters.py",
-         "test_people.py", "test_script.py", "test_sims.py", "test_outdoors.py",
+         "test_people.py", "test_script.py", "test_sims.py", "test_outdoors.py", "test_encode.py",
          "test_physics.py", "test_qc.py", "test_qc_fixes.py", "test_qc_more.py",
          "test_recipes.py", "test_rigging.py", "test_roadmap.py", "test_shapes.py",
          "test_speed.py", "test_textures.py", "test_tokens.py", "test_undo.py", "test_verify.py",
-         "test_visual.py", "test_watch.py", "test_history.py",
+         "test_visual.py", "test_watch.py", "test_history.py", "test_live.py",
          "test_sandbox.py", "test_sandbox_escape.py", "test_perf.py", "test_e2e.py",
-         "test_unused.py", "test_longrun.py", "test_explore.py", "test_vehicles.py",
-         "test_report.py",
-         "test_run_all.py", "test_preview.py",
+         "test_unused.py", "test_longrun.py", "test_explore.py", "test_vehicles.py", "test_props.py",
+         "test_report.py", "test_run_all.py", "test_preview.py", "test_render_speed.py",
          "test_source_build_parity.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several

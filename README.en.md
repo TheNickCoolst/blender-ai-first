@@ -50,8 +50,8 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
   and `critique` in place of EEVEE: 0.9 s instead of 24 s for the default cube at 480 x 270.
   `render` and `still` keep EEVEE; toon materials and `BLENDER_AI_FIRST_PREVIEW=eevee` keep
   EEVEE for the preview too.
-- `render DIR --draft` renders at half size with fewer samples, `render DIR --changed` only
-  the frames whose scene changed; `render --estimate` learns from earlier renders
+- `render DIR --draft` renders at half size with fewer samples, a second `render DIR` only
+  the frames whose scene changed (`--all`: all); `render --estimate` learns from earlier renders
   (`renders.jsonl` in the session folder).
 - `render DIR --detach A,B` renders on other machines: scene, job and helper files go there
   by `scp`, Blender runs there by `ssh`, the frames come back; `here` is this machine. There
@@ -75,6 +75,20 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
 | `CLAUDE.md`, `.claude/settings.json` | instructions and permissions for Claude Code |
 | `tests/` | all tests, headless |
 | `source-build/` | optional: patch, build configuration and scripts for a self-built Blender 5.2.5 |
+| `gui/` | optional: a GUI based on T3 Code, the scene live in 3D on the right (`gui/README.md`) |
+
+## GUI
+
+The agents run in [T3 Code](https://github.com/pingdotgg/t3code) (with your own
+subscription), a **3D** tab on the right shows the scene of Blender, anew after every step:
+
+```sh
+python3 gui/t3code.py setup     # once
+python3 gui/t3code.py run
+python3 gui/live.py --open      # the 3D view alone, in a browser
+```
+
+An unofficial build, not by T3 Tools Inc.; license and trademarks: `gui/README.md`.
 
 ## Testing
 

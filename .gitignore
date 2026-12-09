@@ -5,3 +5,4 @@ out/
 tests/refs/failed/
 build/
 *.egg-info/
+gui/t3code-app/

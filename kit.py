@@ -33,7 +33,7 @@ assign is yours (back: key = _aif["key"]).
       materials: unlit; lit and shadow color, needs a light; lit
   light(kind, name, energy, loc=(0,0,0), target=None)   kind: SUN POINT SPOT AREA
   world(color, strength=1)   background color
-  camera(loc, target, lens=35)   scene camera, looks at target; frame() fits all
+  camera(loc, target, lens=35)   camera, looks at target; frame() fits all
   key(ob, frame, location=(0,0,2), rot_z=90, interp="LINEAR")   set values, keyframe them
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE on a GPU, else CYCLES
 ## session: the Blender, your code, files
@@ -52,6 +52,7 @@ assign is yours (back: key = _aif["key"]).
       not as remembered: TYPE[.PROP] (Scene.eevee), a node type's inputs, an op's parameters;
       find: where a name is (properties, sockets, ops); enum items that really work
 --pid N or --name NAME before a command talks to that Blender (start --name NAME: several).
+Commands write only into this folder (out/); --allow-outside before a command writes elsewhere.
 Warnings about your code come on stderr: fix them, they mean deprecated or wrong API.
 ## objects: make, copy, place and remove objects
   clear(frames=1, fps=24)   remove all objects and unused data, set frames 1 to `frames`
@@ -168,6 +169,19 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
       point, facing it) over frames, the wheels rolling
 Run again: replaced.
+## props: small things of a room (mugs, books, a laptop, plants), whole furnished rooms
+  prop(kind=None, mat=None, name=None, loc=(0,0,0), rot_z=0, height=None, on=None, seed=0)
+      mug cup glass wine_glass bottle plate bowl vase book books laptop phone monitor tv
+      plant candle clock frame rug crate barrel box pillow, their usual sizes, front toward
+      -y, on loc; on: an object it stands on at loc's x, y (a table); height: scaled to it;
+      mat: the main material, the rest (coffee, screen) kept; prop(): the sizes
+  interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
+      seed=0, cam=True, lamp=True, name="Interior", loc=(0,0,0))   a furnished room: living
+      bedroom office kitchen dining; room() with windows and a door, furniture() and props
+      placed, a ceiling light (lamp), the camera in a corner (cam); returns the walls, the
+      rest their children; interior(): the sizes
+A clock or frame has its back at loc: loc on the face of a wall, rot_z to face the room. Run
+again: replaced. A picture in the frames: texture("Picture", "a.png", projection="BOX").
 ## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
   building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
       bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
@@ -463,14 +477,14 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
 Rain, snow, clouds: help outdoors.
 ## render: settings and output
   render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-      device="CPU", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
-      EEVEE, CYCLES (denoised) or WORKBENCH; device GPU: Cycles on the GPU or an error; sizes
+      device="AUTO", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
+      EEVEE, CYCLES (denoised) or WORKBENCH; device AUTO: an NVIDIA GPU if any; sizes
       even (video); flat_colors: no tone mapping; quality draft: half size, 8 samples
-  render DIR [--start --end --every N --missing --changed --draft --estimate --detach N --wait]
-      frames DIR/0001.png ...; --start/--end N: from, to; --every N: every Nth; --missing:
-      those without a file; --changed: those whose scene changed; --draft: half size, fewer
-      samples; --estimate: the time; --detach N: in N more Blenders, --detach A,B: on these
-      machines (ssh); over 80 s: the first frames here, the rest in the background (--wait: all)
+  render DIR --start --end --every --missing --all --changed --draft --estimate --detach --wait
+      (all optional)   frames DIR/0001.png ...; unchanged ones kept (--all: all; --changed:
+      even with hair, particles); --every N: every Nth; --missing: those without a file;
+      --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
+      A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
@@ -633,6 +647,7 @@ def _nodes(owner):
 def material(name):
     """A material with an empty node tree. The material of that name is reused if there is one:
     the objects that have it keep it, and a step that runs again makes no Name.001."""
+    _name_text(name, "material", "Gold")
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     tree = _nodes(mat)
     tree.nodes.clear()
@@ -753,6 +768,7 @@ def _ink_material(color):
 def ink(ob, width=0.03):
     """Ink outline: a second, slightly larger hull that is only visible from the inside. An
     outline the object has already gets the new width, a second one would only cost time."""
+    ob = _named(ob)
     mat = bpy.data.materials.get("Ink")
     if mat is None or "Backfacing" not in [n.name for n in _nodes(mat).nodes]:
         mat = _ink_material("#1c1626")
@@ -780,6 +796,7 @@ def _remove(objects):
 def _replace(name, ob):
     """Give the new object `ob` the name. An object that has the name already is removed, and
     what pointed to it (a child, a constraint, the scene camera) points to `ob` instead."""
+    _name_text(name, "", "Box")
     old = bpy.data.objects.get(name)
     if old is not None and old != ob:
         # `ob` takes the place of the old object in its collections, not a second one there.
@@ -828,6 +845,8 @@ def _object_mode():
 
 def _aim_point(target):
     """(x, y, z) of a point, or where an object is in the world."""
+    if isinstance(target, str):
+        target = _object_of(target, "target")
     if isinstance(target, bpy.types.Object):
         bpy.context.view_layer.update()
         return target.matrix_world.translation.copy()
@@ -1059,6 +1078,7 @@ def key(ob, frame, *paths, interp="LINEAR", **values):
 
     Blender 5 gives keys made from Python a Bezier curve, whatever the preferences say, so the
     interpolation is always set here."""
+    ob = _named(ob)
     interp = (interp or "LINEAR").upper()
     kinds = bpy.types.Keyframe.bl_rna.properties["interpolation"].enum_items.keys()
     if interp not in kinds and interp not in _EASE:
@@ -1141,6 +1161,9 @@ def _purge():
 
 def _set_fps(render, fps):
     """A frame rate such as 24 or 29.97: Blender keeps it as fps / fps_base."""
+    if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps < 10000:
+        raise ValueError("fps: frames a second, a number above 0 like 24 or 29.97, not {!r}"
+                         .format(fps))
     render.fps = max(1, round(fps))
     render.fps_base = render.fps / fps
 
@@ -1217,6 +1240,8 @@ def delete(pattern):
 
 def parent(child, parent):
     """Parent the child, or unparent it with None. It stays where it is in the world."""
+    child = _named(child, "child")
+    parent = _named(parent, "parent")
     bpy.context.view_layer.update()
     world = child.matrix_world.copy()
     child.parent = parent
@@ -1464,6 +1489,7 @@ def _random_float(nodes, low, high, seed):
 def ring(ob, count, radius, center=(0, 0), face=True):
     """ob and count - 1 linked copies on a circle around center, at the height of ob unless
     center has a z. With face, each is turned by its angle on the circle (+X points out)."""
+    ob = _named(ob)
     turn = ob.rotation_euler.z
     height = center[2] if len(center) > 2 else ob.location.z
     copies = _copies(ob, count)
@@ -1700,6 +1726,7 @@ def bisect(ob, point=(0, 0, 0), normal=(0, 0, 1), keep="below", fill=True, other
 def modifier(ob, kind, name=None, **settings):
     """Add a modifier and set its settings. The one of that name is set again instead, so that
     running a step again does not stack a second one."""
+    ob = _named(ob)
     kind = kind.upper().replace(" ", "_")
     kinds = bpy.types.Modifier.bl_rna.properties["type"].enum_items
     # The names Blender shows work too: "Subdivision Surface" is SUBSURF, "Geometry Nodes" NODES.
@@ -1860,13 +1887,73 @@ def _engine(scene, engine, samples):
         scene.cycles.samples = samples
         import _cycles
         scene.cycles.use_denoising = bool(getattr(_cycles, "with_openimagedenoise", False))
+        # The albedo and normal passes that guide the denoiser, cleaned the fast way: at the
+        # samples of an agent's render as good as ACCURATE (PSNR 55 dB), a frame twice as fast
+        # (640x360, 16 samples, 4 cores: 1.8 -> 0.9 s). film(denoise="accurate") goes back.
+        scene.cycles.denoising_prefilter = 'FAST'
+
+
+# The GPU Cycles renders on with device="AUTO", found once: (kind, names) or None.
+_AUTO_GPU = []
+# Kinds whose kernels come ready to run: HIP, Metal and oneAPI build theirs at the first render,
+# minutes, so AUTO leaves them to device="GPU".
+_AUTO_GPU_KINDS = ("OPTIX", "CUDA")
+
+
+def _nvidia_driver():
+    """True where an NVIDIA driver is installed (Linux: /proc/driver/nvidia, Windows: nvcuda.dll):
+    elsewhere device="AUTO" asks Cycles for no GPU at all, which costs nothing and starts no
+    GPU library in a machine that has none (CI runners, macOS)."""
+    import sys
+    if sys.platform.startswith("linux"):
+        return os.path.exists("/proc/driver/nvidia/version")
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return os.path.exists(os.path.join(root, "System32", "nvcuda.dll"))
+    return False
+
+
+def _auto_gpu():
+    """A real GPU for Cycles, with ready kernels (_AUTO_GPU_KINDS): its kind, else None. Not a
+    virtual machine's (Apple Paravirtual device: a render there never ends), not with
+    BLENDER_AI_FIRST_GPU=off. Asked once a session."""
+    if not _AUTO_GPU:
+        found = None
+        addon = bpy.context.preferences.addons.get("cycles")
+        if addon is not None and not _gpu_off() and _nvidia_driver():
+            prefs = addon.preferences
+            before = prefs.compute_device_type
+            for kind in _AUTO_GPU_KINDS:
+                try:
+                    prefs.compute_device_type = kind
+                except TypeError:
+                    continue
+                # Only this kind: asking all of them starts HIP, oneAPI and Metal too.
+                prefs.get_devices_for_type(kind)
+                devices = [d for d in prefs.devices if d.type == kind and
+                           "paravirtual" not in d.name.lower()]
+                if devices:
+                    found = kind
+                    for device in prefs.devices:
+                        device.use = device in devices
+                    break
+            if found is None:
+                with contextlib.suppress(TypeError):
+                    prefs.compute_device_type = before
+        _AUTO_GPU.append(found)
+    return _AUTO_GPU[0]
 
 
 def _device(scene, device):
-    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is)."""
+    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is);
+    AUTO: on a GPU with ready kernels where there is one (_auto_gpu), else the CPU."""
     kind = str(device).upper()
+    if kind == "AUTO":
+        if hasattr(scene, "cycles"):
+            scene.cycles.device = 'GPU' if _auto_gpu() else 'CPU'
+        return
     if kind not in ("CPU", "GPU"):
-        raise ValueError("no device {!r}, use CPU or GPU".format(device))
+        raise ValueError("no device {!r}, use CPU, GPU or AUTO".format(device))
     if kind == "GPU" and use_gpu() == "CPU":
         raise RuntimeError("no GPU for Cycles in this Blender (doctor lists its devices): "
                            "render_setup(..., device=\"CPU\")")
@@ -1880,7 +1967,7 @@ _DRAFT_SUBDIVISION = 1
 
 
 def render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-                 device="CPU", quality="final"):
+                 device="AUTO", quality="final"):
     scene = bpy.context.scene
     kind = str(quality).lower()
     if kind not in ("final", "draft"):
@@ -1968,6 +2055,21 @@ def _alive(item):
         return False
 
 
+def _name_text(name, helper, example):
+    """name, when it is a text: bpy.data.objects.get(None) is a SystemError, not a word on what
+    was wrong."""
+    if not isinstance(name, str) or not name:
+        raise TypeError("{:s}name is a text like \"{:s}\", not {!r}".format(
+            helper + ": " if helper else "", example, name))
+    return name
+
+
+def _named(item, what="object"):
+    """The object of a name, anything else as it is: for helpers whose ob may also be a scene,
+    a material or None. So aim("Cam", ...) works as aim(cam, ...) does, as in most helpers."""
+    return _object_of(item, what) if isinstance(item, str) else item
+
+
 def _object_of(item, what="object"):
     """The object of a name, or the object itself."""
     if isinstance(item, bpy.types.Object):
@@ -1989,6 +2091,8 @@ def _objects_of(objects):
         return None
     if isinstance(objects, (str, bpy.types.Object)):
         objects = [objects]
+    if not isinstance(objects, (list, tuple, set, frozenset)) and not hasattr(objects, "__iter__"):
+        raise TypeError("{!r} is no object, name of one or list of them".format(objects))
     return list(dict.fromkeys(_object_of(item) for item in objects))
 
 
@@ -2282,6 +2386,8 @@ def uv(ob, method="smart", **params):
 def join(objects, name=None):
     """Join the objects into the first one. A name replaces the object that has it, as add()."""
     obs = _objects_of(objects)
+    if name is not None:
+        _name_text(name, "join", "Table")
     if not obs:
         raise ValueError("join: no objects")
     first = obs[0]
@@ -2569,6 +2675,9 @@ def dup(ob, loc=None, rot=None, scale=None, linked=True, name=None):
     """A copy of the object in its collections, placed as given. linked: it shares the mesh, as
     scatter() copies do, so editing one edits all."""
     ob = _object_of(ob)
+    if name is not None:
+        # Before the copy is made: a wrong name leaves no copy behind.
+        _name_text(name, "dup", "Box 2")
     if name is not None and name == ob.name:
         raise ValueError("dup: name {:s} is the original's own".format(name))
     copy = ob.copy()
@@ -3436,6 +3545,11 @@ def room(width=4.0, depth=4.0, height=2.6, wall=0.15, doors=(), windows=(), mat=
                                       _box_mesh("{:s} Cut {:d}".format(name, number), low, high))
         bpy.context.collection.objects.link(cutter)
         boolean(walls, cutter, apply=True)
+    # The faces of the holes came with the cutter's empty slot: the wall's material on them.
+    if cuts and len(walls.data.materials) > 1 and walls.data.materials[-1] is None:
+        for poly in walls.data.polygons:
+            poly.material_index = 0
+        walls.data.materials.pop()
     walls.location = loc
     for part, given, z in (("Floor", floor, (-0.05, 0.0)), ("Ceiling", ceiling,
                                                             (height, height + 0.05))):
@@ -6157,6 +6271,7 @@ def _cam_bounds(objects):
 def aim(ob, target):
     """Turn ob (camera, light, anything) so it looks at target, a point or an object: its -Z
     axis, as cameras and lights look. A tracking constraint moves its target instead."""
+    ob = _named(ob)
     point = _aim_point(target)
     for con in ob.constraints:
         if con.type in {'TRACK_TO', 'DAMPED_TRACK'} and con.target and not con.mute:
@@ -6439,8 +6554,9 @@ def follow(ob, path, frames=None, turn=True):
     """ob goes along the curve path (an object or name) from its start to its end over the
     frames (start, end), the scene's range by default, at even speed; turn: its Y axis points
     where it goes, Z up. Returns ob."""
+    ob = _named(ob)
     scene = bpy.context.scene
-    path = bpy.data.objects[path] if isinstance(path, str) else path
+    path = _named(path, "path")
     if path.type != 'CURVE':
         raise ValueError("{:s} is no curve: make one with curve(...)".format(path.name))
     start, end = frames or (scene.frame_start, scene.frame_end)
@@ -6838,6 +6954,7 @@ def _anim_owner(ob, path):
 def fcurves(ob, path=None):
     """The F-curves of ob (and of ob.data for paths "data.x"), Blender 5 slotted actions
     included; path filters them: "location", "rotation_euler", "data.energy". Returns a list."""
+    ob = _named(ob)
     import re
     # "location[2]" is one curve: its path and its index.
     match = re.fullmatch(r"(.+)\[(\d+)\]", path or "")
@@ -6854,6 +6971,7 @@ def fcurves(ob, path=None):
 
 
 def _anim_curves(ob, path, need_keys=True):
+    ob = _named(ob)
     curves = fcurves(ob, path)
     if not curves and need_keys:
         raise ValueError("{:s} has no keys{:s}: key it first, key(ob, frame, ...)".format(
@@ -6880,6 +6998,7 @@ def shake(ob, strength=0.1, scale=8.0, path="location", seed=0):
     """Random shaking on top of ob's motion: a camera in the hand, a rumble. strength in the
     units of path (meters, or degrees for rotation_euler), scale: frames between turns. Keys
     the current value first if path has none. Again: the shake is set anew. Returns the curves."""
+    ob = _named(ob)
     curves = fcurves(ob, path)
     if not curves:
         owner, name = _anim_owner(ob, path)
@@ -7685,6 +7804,7 @@ def figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0, 0, 0),
     T-pose (its rest), posed with the arms down; walk_cycle(), ik() and pose() work on it.
     face: eyes, brows and a mouth on the head for expression() and lipsync(). build: 0.8
     slim, 1.3 stout. Again: replaced. Returns (mesh, armature)."""
+    _name_text(name, "figure", "Ada")
     if not 0.3 <= height <= 5.0 or not 0.5 <= build <= 2.0:
         raise ValueError("figure: height 0.3 to 5 m and build 0.5 to 2, not {!r}, {!r}".format(
             height, build))
@@ -8412,6 +8532,7 @@ def smoke(name="Smoke", at=(0, 0, 0), size=1.0, color="#9a9a9a", density=1.0, ri
     in wisps, thinning to nothing at its edges; fire=True: it glows hot at the bottom (flames).
     No simulation: Cycles and EEVEE render it (EEVEE in finer volume tiles), any frame on its
     own. Again: replaced. Returns the object."""
+    _name_text(name, "smoke", "Smoke")
     if size <= 0 or density <= 0:
         raise ValueError("smoke: size and density are over 0, not {!r}, {!r}".format(
             size, density))
@@ -8470,6 +8591,11 @@ Output(Volume=volume)
     # EEVEE's volume tiles of 8 pixels blur the wisps away.
     if scene.eevee.volumetric_tile_size == '8':
         scene.eevee.volumetric_tile_size = '4'
+    # Cycles 5 builds a grid of the density of every volume before it renders, 7 s an object
+    # on a CPU whatever the size or samples, for each frame: marched as before 5 it renders in
+    # a tenth of a second and looks the same.
+    if hasattr(scene, "cycles") and hasattr(scene.cycles, "volume_biased"):
+        scene.cycles.volume_biased = True
     return ob
 
 
@@ -8479,6 +8605,7 @@ def water(name="Water", size=20.0, waves=1.0, choppy=1.0, color="#1d4f6e", at=(0
     its own), waves meters high about, choppy 0 round to 2 sharp crests, moving speed times
     real time (keyed over the frame range, on past it), and a clear blue-green water
     material. Again: replaced. Returns the object."""
+    _name_text(name, "water", "Water")
     if size <= 0 or waves < 0 or not 0 <= choppy <= 3 or speed < 0:
         raise ValueError("water: size over 0, waves 0 or more, choppy 0 to 3, speed 0 or more, "
                          "not {!r}, {!r}, {!r}, {!r}".format(size, waves, choppy, speed))
@@ -9537,7 +9664,7 @@ def weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0, 0, 0), wind=
     if area <= 0 or amount <= 0 or height <= 0:
         raise ValueError("weather: area, amount and height over 0, not {!r}, {!r}, {!r}".format(
             area, amount, height))
-    name = name or kind.capitalize()
+    name = _name_text(name or kind.capitalize(), "weather", "Rain")
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     speed, per_square, size = (9.0, 25.0, 0.3) if kind == "rain" else (1.0, 6.0, 0.025)
@@ -9633,6 +9760,7 @@ def clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drif
     if not 0 <= cover <= 1 or height <= 0 or size <= 0 or scale <= 0:
         raise ValueError("clouds: cover 0 to 1, height, size and scale over 0, not {!r}, {!r}, "
                          "{!r}, {!r}".format(cover, height, size, scale))
+    _name_text(name, "clouds", "Clouds")
     _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
     half = size / 2
     data = bpy.data.meshes.new(name)
@@ -9690,6 +9818,7 @@ def terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", s
                          "{!r}".format(heights))
     if not 0 < slope < 90:
         raise ValueError("terrain_mat: slope is 0 to 90 degrees, not {!r}".format(slope))
+    _name_text(name, "terrain_mat", "Ground")
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     h0, h1 = float(heights[0]), float(heights[1])
     span = h1 - h0
@@ -9859,6 +9988,612 @@ def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=9
 
 
 # -----------------------------------------------------------------------------
+# Props: the small things that make a room lived in (a mug, books, a laptop, a plant), each one
+# object of the size it has in a shop, with materials that look like it; and a furnished room in
+# one call. By hand a mug is a lathe profile, a handle along a bent tube and two materials; an
+# agent then forgets the coffee, or sets the mug into the table top.
+
+# The kinds of prop(): width (x), depth (y), height (z) in meters, and their materials (slot 0
+# first: what mat= replaces).
+PROPS = {
+    "mug": (0.12, 0.085, 0.1), "cup": (0.135, 0.115, 0.07), "glass": (0.07, 0.07, 0.12),
+    "wine_glass": (0.08, 0.08, 0.21), "bottle": (0.075, 0.075, 0.3), "plate": (0.26, 0.26, 0.02),
+    "bowl": (0.16, 0.16, 0.07), "vase": (0.13, 0.13, 0.32), "book": (0.17, 0.24, 0.03),
+    "books": (0.4, 0.17, 0.25), "laptop": (0.32, 0.3, 0.23), "phone": (0.075, 0.15, 0.008),
+    "monitor": (0.6, 0.2, 0.48), "tv": (1.25, 0.3, 0.8), "plant": (0.4, 0.4, 0.7),
+    "candle": (0.06, 0.06, 0.16), "clock": (0.3, 0.04, 0.3), "frame": (0.5, 0.03, 0.4),
+    "rug": (2.0, 1.4, 0.012), "crate": (0.5, 0.4, 0.35), "barrel": (0.6, 0.6, 0.9),
+    "box": (0.4, 0.3, 0.3), "pillow": (0.5, 0.15, 0.45)}
+
+# The default materials: (name, maker); made once, kept when there (a change of yours stays).
+_PROP_LOOKS = {
+    "ceramic": ("Ceramic", lambda: plastic("Ceramic", "#f2efe8", 0.15, coat=0.6)),
+    "coffee": ("Coffee", lambda: pbr("Coffee", "#4a2c1a", 0.05)),
+    "glass": ("Glass", lambda: glass("Glass")),
+    "wine": ("Wine", lambda: glass("Wine", "#7a0f1e", 0.0, 1.35)),
+    "bottle": ("Bottle glass", lambda: glass("Bottle glass", "#3f7a4a", 0.02, 1.5)),
+    "label": ("Label", lambda: pbr("Label", "#efe6cf", 0.7)),
+    "cover": ("Book cover", lambda: pbr("Book cover", "#7a2e2a", 0.6)),
+    "cover2": ("Book cover blue", lambda: pbr("Book cover blue", "#2d4a6b", 0.6)),
+    "cover3": ("Book cover green", lambda: pbr("Book cover green", "#3d5a3a", 0.6)),
+    "pages": ("Pages", lambda: pbr("Pages", "#f1ead6", 0.85)),
+    "case": ("Aluminium", lambda: metal("Aluminium", "aluminium", 0.35)),
+    "black": ("Black plastic", lambda: plastic("Black plastic", "#2a2b2e", 0.4)),
+    "screen": ("Screen", lambda: pbr("Screen", "#202329", 0.08, emission="#1b2838", strength=0.6)),
+    "terracotta": ("Terracotta", lambda: pbr("Terracotta", "#b5603a", 0.8)),
+    "soil": ("Soil", lambda: pbr("Soil", "#3a2a1d", 1.0)),
+    "leaves": ("Leaves", lambda: pbr("Leaves", "#3f6f2a", 0.6)),
+    "wax": ("Wax", lambda: pbr("Wax", "#f3ead2", 0.4)),
+    "flame": ("Flame", lambda: flat("Flame", "#ffb347", 1.0)),
+    "dial": ("Dial", lambda: pbr("Dial", "#f7f5ef", 0.5)),
+    "wood": ("Wood", lambda: pbr("Wood", "#8a5a35", roughness=0.55)),
+    "picture": ("Picture", lambda: pbr("Picture", "#6f8fb0", 0.6)),
+    "rug": ("Rug", lambda: fabric("Rug", "#9c4a3a")),
+    "iron": ("Iron", lambda: metal("Iron", "iron", 0.5)),
+    "cardboard": ("Cardboard", lambda: pbr("Cardboard", "#b88c5a", 0.9)),
+    "tape": ("Tape", lambda: pbr("Tape", "#d9c49a", 0.3)),
+    "cushion": ("Cushion", lambda: fabric("Cushion", "#c9b28a")),
+}
+_PROP_MATS = {
+    "mug": ("ceramic", "coffee"), "cup": ("ceramic", "coffee"), "glass": ("glass",),
+    "wine_glass": ("glass", "wine"), "bottle": ("bottle", "label"), "plate": ("ceramic",),
+    "bowl": ("ceramic",), "vase": ("ceramic",), "book": ("cover", "pages"),
+    "books": ("cover", "pages", "cover2", "cover3"), "laptop": ("case", "screen", "black"),
+    "phone": ("black", "screen"), "monitor": ("black", "screen"), "tv": ("black", "screen"),
+    "plant": ("terracotta", "soil", "leaves"), "candle": ("wax", "flame", "black"),
+    "clock": ("wood", "dial", "black"), "frame": ("wood", "picture"), "rug": ("rug",),
+    "crate": ("wood",), "barrel": ("wood", "iron"), "box": ("cardboard", "tape"),
+    "pillow": ("cushion",)}
+
+
+def _spin(bm, profile, index=0, segments=32, smooth=True):
+    """A closed solid in bm: profile [(r, z), ...] turned around Z, from the axis round the
+    outside and back to the axis (r 0 at both ends); its faces, normals out."""
+    import bmesh
+    rings = []
+    for r, z in profile:
+        if r <= 1e-6:
+            rings.append([bm.verts.new((0.0, 0.0, z))])
+        else:
+            rings.append([bm.verts.new((r * math.cos(2 * math.pi * k / segments),
+                                        r * math.sin(2 * math.pi * k / segments), z))
+                          for k in range(segments)])
+    faces = []
+    for low, high in zip(rings, rings[1:]):
+        if len(low) == 1 and len(high) == 1:
+            continue
+        for k in range(segments):
+            k1 = (k + 1) % segments
+            if len(low) == 1:
+                verts = (low[0], high[k], high[k1])
+            elif len(high) == 1:
+                verts = (low[k], low[k1], high[0])
+            else:
+                verts = (low[k], low[k1], high[k1], high[k])
+            faces.append(bm.faces.new(verts))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    for face in faces:
+        face.material_index = index
+        face.smooth = smooth
+    return faces
+
+
+def _cup_profile(radius, height, wall, bottom, flare=1.0, foot=1.0):
+    """The (r, z) profile of an open vessel: outside up, rim, inside down. flare: the top's
+    radius over the bottom's; foot: the outside bottom's radius over the radius."""
+    top = radius * flare
+    inner_top, inner_bottom = top - wall, radius * foot - wall if foot < 1 else radius - wall
+    return [(0.0, 0.0), (radius * foot - wall * 0.5, 0.0), (radius * foot, wall * 0.5),
+            (top, height - wall * 0.5), (top - wall * 0.5, height),
+            (inner_top, height - wall * 0.3), (inner_bottom, bottom), (0.0, bottom)]
+
+
+def _prop_parts(bm, kind, w, d, h, rng):
+    """The parts of a prop in bm, standing on z 0, centered on x and y (wall things: their back
+    on y 0, facing -y)."""
+    if kind in ("mug", "cup"):
+        r = d / 2 if kind == "mug" else d / 2 / 1.15
+        mug = kind == "mug"
+        profile = _cup_profile(r, h, 0.005, 0.008, 1.0 if mug else 1.15, 1.0 if mug else 0.7)
+        _spin(bm, profile)
+        # The coffee: inside the wall, from the bottom up to 0.8 of the height.
+        (r0, z0), (r1, z1) = profile[6], profile[5]
+        level = h * 0.8
+        _spin(bm, [(0.0, z0 + 0.001), (r0 - 0.001, z0 + 0.001),
+                   (r0 + (r1 - r0) * (level - z0) / (z1 - z0) - 0.001, level), (0.0, level)], 1)
+        # The handle: a bent tube from the wall out to +x and back.
+        tube = min(0.007, h * 0.08)
+        reach = (w - d / 2 - r * 0.9 - tube) / 0.95
+        low, span = h * (0.25 if mug else 0.35), h * (0.5 if mug else 0.4)
+        path = [Vector((r * 0.9 + reach * 0.95 * math.sin(math.pi * t / 16), 0.0,
+                        low + span * (1 - math.cos(math.pi * t / 16)) / 2)) for t in range(17)]
+        _taper(bm, path, tube, tube, 12)
+    elif kind == "glass":
+        _spin(bm, _cup_profile(w / 2 / 1.14, h, 0.0025, 0.012, flare=1.14))
+    elif kind == "wine_glass":
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r * 0.85, 0.0), (r * 0.85, 0.003), (0.005, 0.01),
+                   (0.004, h * 0.45), (r * 0.7, h * 0.55), (r, h * 0.75), (r * 0.82, h),
+                   (r * 0.82 - 0.0015, h), (r - 0.0015, h * 0.75), (r * 0.7 - 0.0015, h * 0.56),
+                   (0.0, h * 0.47)])
+        _spin(bm, [(0.0, h * 0.475), (r * 0.7 - 0.002, h * 0.56), (r - 0.002, h * 0.68),
+                   (0.0, h * 0.68)], 1)
+    elif kind == "bottle":
+        r = w / 2
+        neck = r * 0.36
+        _spin(bm, [(0.0, 0.0), (r - 0.004, 0.0), (r, 0.004), (r, h * 0.6), (r * 0.8, h * 0.7),
+                   (neck, h * 0.8), (neck, h * 0.97), (neck * 1.15, h * 0.975),
+                   (neck * 1.15, h), (0.0, h)])
+        _spin(bm, [(0.0, h * 0.2), (r + 0.0006, h * 0.2), (r + 0.0006, h * 0.45),
+                   (0.0, h * 0.45)], 1)
+    elif kind == "plate":
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r * 0.55, 0.0), (r * 0.6, h * 0.4), (r, h), (r - 0.004, h),
+                   (r * 0.6, h * 0.55), (0.0, h * 0.5)])
+    elif kind == "bowl":
+        r = w / 2
+        profile = [(0.0, 0.0), (r * 0.45, 0.0)]
+        profile += [(r * (0.45 + 0.55 * math.sin(math.pi / 2 * t / 6)),
+                     h * (1 - math.cos(math.pi / 2 * t / 6))) for t in range(1, 7)]
+        profile += [(r - 0.004, h)] + [(r * 0.97 * math.sin(math.pi / 2 * t / 6),
+                                        0.006 + (h - 0.006) * (1 - math.cos(math.pi / 2 * t /
+                                                                            6)))
+                                       for t in range(5, -1, -1)]
+        _spin(bm, profile)
+    elif kind == "vase":
+        r = w / 2 / 0.87
+        outer = [(r * (0.55 + 0.45 * math.sin(math.pi * t / 10 * 1.2) ** 2 * (1 - t / 14)),
+                  h * t / 10) for t in range(11)]
+        _spin(bm, [(0.0, 0.0)] + outer + [(outer[-1][0] - 0.005, h),
+                                          (outer[-1][0] - 0.006, h * 0.6), (0.0, 0.01)])
+    elif kind == "book":
+        _block(bm, (-w / 2, -d / 2, 0), (w / 2, d / 2, 0.003))
+        _block(bm, (-w / 2, -d / 2, h - 0.003), (w / 2, d / 2, h))
+        _block(bm, (-w / 2, d / 2 - 0.004, 0.003), (w / 2, d / 2, h - 0.003))
+        _block(bm, (-w / 2 + 0.003, -d / 2 + 0.002, 0.003), (w / 2 - 0.003, d / 2 - 0.004,
+                                                            h - 0.003), soft=True)
+    elif kind == "books":
+        # Upright on a shelf, spines toward -y, side by side along x; heights vary.
+        x = -w / 2
+        while True:
+            thick = rng.uniform(0.018, 0.05)
+            if x + thick > w / 2:
+                break
+            tall = h * rng.uniform(0.78, 1.0)
+            deep = d * rng.uniform(0.85, 1.0)
+            start = len(bm.verts)
+            _block(bm, (x, -d / 2, 0), (x + thick, -d / 2 + deep, tall))
+            _faces_from(bm, start, rng.choice((0, 2, 3)))
+            start = len(bm.verts)
+            _block(bm, (x + 0.002, -d / 2 + 0.004, 0.004), (x + thick - 0.002, -d / 2 + deep +
+                                                            0.0008, tall - 0.004), soft=True)
+            x += thick + 0.001
+    elif kind == "laptop":
+        base = 0.016
+        # The lid open at 110 degrees, hinged at the back edge of the base, leaning back.
+        lid = (h - base) / math.cos(math.radians(20))
+        back = d / 2 - lid * math.sin(math.radians(20))
+        _block(bm, (-w / 2, -d / 2, 0), (w / 2, back, base))
+        start = len(bm.verts)
+        _block(bm, (-w / 2 + 0.02, back - 0.13, base), (w / 2 - 0.02, back - 0.03,
+                                                        base + 0.001))
+        _faces_from(bm, start, 2)
+        hinge = Vector((0.0, back, base))
+        tilt = Matrix.Rotation(math.radians(-20), 3, "X")
+        for low, high, index in (((-w / 2, -0.006, 0.0), (w / 2, 0.0, lid), 0),
+                                 ((-w / 2 + 0.012, -0.0068, 0.012),
+                                  (w / 2 - 0.012, -0.0058, lid - 0.012), 1)):
+            start = len(bm.verts)
+            _block(bm, low, high)
+            for vert in _faces_from(bm, start, index):
+                vert.co = tilt @ vert.co + hinge
+    elif kind == "phone":
+        _block(bm, (-w / 2, -d / 2, 0), (w / 2, d / 2, h - 0.0005))
+        _block(bm, (-w / 2 + 0.003, -d / 2 + 0.004, h - 0.0006), (w / 2 - 0.003, d / 2 - 0.004,
+                                                                  h), soft=True)
+    elif kind in ("monitor", "tv"):
+        panel = 0.03 if kind == "monitor" else 0.05
+        low = h * (0.28 if kind == "monitor" else 0.08)
+        y = 0.0
+        _block(bm, (-w / 2, y - panel / 2, low), (w / 2, y + panel / 2, h))
+        _block(bm, (-w / 2 + 0.012, y - panel / 2 - 0.001, low + 0.012),
+               (w / 2 - 0.012, y - panel / 2 + 0.0005, h - 0.012), soft=True)
+        _block(bm, (-0.025, y + panel / 2, 0.012), (0.025, y + panel / 2 + 0.02, low + h * 0.2))
+        foot = min(d, 0.25) if kind == "monitor" else d
+        fw = w * (0.4 if kind == "monitor" else 0.6)
+        _block(bm, (-fw / 2, -foot / 2, 0), (fw / 2, foot / 2, 0.012))
+    elif kind == "plant":
+        pot_r, pot_h = w * 0.3, h * 0.32
+        _spin(bm, _cup_profile(pot_r * 0.75, pot_h, 0.012, 0.02, flare=1.33))
+        _spin(bm, [(0.0, pot_h * 0.85), (pot_r - 0.014, pot_h * 0.85), (pot_r - 0.014,
+                                                                         pot_h * 0.87),
+                   (0.0, pot_h * 0.87)], 1)
+        # Long leaves out of the soil, arching up and over, the outer ones lower.
+        count = 15
+        for i in range(count):
+            a = 2 * math.pi * i * 0.618 + rng.uniform(-0.2, 0.2)
+            rise = 1.0 - 0.6 * i / count
+            _leaf(bm, Vector((math.cos(a) * pot_r * 0.2, math.sin(a) * pot_r * 0.2,
+                              pot_h * 0.86)), a, (h - pot_h) * rng.uniform(1.0, 1.25),
+                  w * 0.09, rise, w / 2 - pot_r * 0.2, 2)
+    elif kind == "candle":
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r, h * 0.7), (r * 0.9, h * 0.72), (0.0, h * 0.71)])
+        _spin(bm, [(0.0, h * 0.71), (0.0012, h * 0.71), (0.0012, h * 0.76), (0.0, h * 0.76)], 2,
+              8)
+        _spin(bm, [(0.0, h * 0.75), (0.006, h * 0.8), (0.0075, h * 0.85), (0.004, h * 0.92),
+                   (0.0, h)], 1, 12)
+    elif kind == "clock":
+        r = w / 2
+        _spin(bm, [(0.0, 0.0), (r, 0.0), (r, d), (r - 0.012, d), (r - 0.012, d * 0.6),
+                   (0.0, d * 0.6)], 0, 48)
+        _spin(bm, [(0.0, d * 0.58), (r - 0.0125, d * 0.58), (r - 0.0125, d * 0.605),
+                   (0.0, d * 0.605)], 1, 48)
+        for length, angle, thick in ((r * 0.55, 300, 0.008), (r * 0.8, 60, 0.005)):
+            start = len(bm.verts)
+            _block(bm, (-thick / 2, -thick / 2, d * 0.61), (thick / 2, length, d * 0.61 + 0.003))
+            turn = Matrix.Rotation(math.radians(-angle), 3, "Z")
+            for vert in _faces_from(bm, start, 2):
+                vert.co = turn @ vert.co
+        # Standing up, the dial toward -y, the back on y 0 (on a wall), the middle at h / 2.
+        turn = Matrix.Rotation(math.radians(90), 3, "X")
+        for vert in bm.verts:
+            vert.co = turn @ vert.co + Vector((0.0, 0.0, h / 2))
+    elif kind == "frame":
+        border = min(w, h) * 0.08
+        y0, y1 = -d, 0.0
+        _block(bm, (-w / 2, y0, 0), (w / 2, y1, border))
+        _block(bm, (-w / 2, y0, h - border), (w / 2, y1, h))
+        _block(bm, (-w / 2, y0, border), (-w / 2 + border, y1, h - border))
+        _block(bm, (w / 2 - border, y0, border), (w / 2, y1, h - border))
+        _block(bm, (-w / 2 + border, y1 - 0.006, border), (w / 2 - border, y1, h - border),
+               soft=True)
+    elif kind == "rug":
+        _block(bm, (-w / 2, -d / 2, 0), (w / 2, d / 2, h))
+    elif kind == "crate":
+        slat, gap = 0.012, 0.02
+        rows = max(2, int(h / 0.09))
+        tall = (h - gap * (rows - 1)) / rows
+        for i in range(rows):
+            z = i * (tall + gap)
+            for sy in (-1, 1):
+                _block(bm, (-w / 2, sy * d / 2 - (slat if sy > 0 else 0), z),
+                       (w / 2, sy * d / 2 + (slat if sy < 0 else 0), z + tall))
+            for sx in (-1, 1):
+                _block(bm, (sx * w / 2 - (slat if sx > 0 else 0), -d / 2 + slat, z),
+                       (sx * w / 2 + (slat if sx < 0 else 0), d / 2 - slat, z + tall))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x, y = sx * (w / 2 - slat - 0.02), sy * (d / 2 - slat - 0.02)
+                _block(bm, (x - 0.02, y - 0.02, 0), (x + 0.02, y + 0.02, h))
+        _block(bm, (-w / 2 + slat, -d / 2 + slat, 0), (w / 2 - slat, d / 2 - slat, slat))
+    elif kind == "barrel":
+        r = w / 2
+        profile = [(0.0, 0.0)] + [(r * (0.82 + 0.18 * math.sin(math.pi * t / 12)), h * t / 12)
+                                  for t in range(13)] + [(r * 0.8, h - 0.02), (0.0, h - 0.02)]
+        _spin(bm, profile, 0, 32)
+        for t in (0.12, 0.35, 0.65, 0.88):
+            z = h * t
+            rr = r * (0.82 + 0.18 * math.sin(math.pi * t)) + 0.004
+            _spin(bm, [(0.0, z - 0.02), (rr, z - 0.02), (rr, z + 0.02), (0.0, z + 0.02)], 1, 32)
+    elif kind == "box":
+        _block(bm, (-w / 2, -d / 2, 0), (w / 2, d / 2, h))
+        _block(bm, (-0.025, -d / 2 - 0.0008, h * 0.6), (0.025, d / 2 + 0.0008, h + 0.0008),
+               soft=True)
+    elif kind == "pillow":
+        # A cube cut fine, puffed in the middle and pinched at the seams, standing up.
+        import bmesh
+        made = bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.subdivide_edges(bm, edges=list({e for v in made["verts"]
+                                                  for e in v.link_edges}), cuts=9,
+                                  use_grid_fill=True)
+        for vert in bm.verts:
+            x, y, z = vert.co
+            puff = (1 - (2 * x) ** 4) * (1 - (2 * z) ** 4)
+            vert.co = Vector((x * w, y * d * (0.15 + 0.85 * puff), (z + 0.5) * h))
+        for face in bm.faces:
+            face.smooth = True
+
+
+def _leaf(bm, base, angle, length, width, rise, reach, index):
+    """A long pointed leaf in bm from base, turned angle (radians) around Z: up over
+    length * rise, out over reach, drooping at the tip; thin and closed. Its faces."""
+    import bmesh
+    out = Vector((math.cos(angle), math.sin(angle), 0.0))
+    side = Vector((-math.sin(angle), math.cos(angle), 0.0))
+    steps = 8
+    layers = []
+    for layer in (0.0015, -0.0015):
+        grid = []
+        for i in range(steps + 1):
+            t = i / steps
+            centre = base + out * reach * t + Vector((0, 0, length * rise * (math.sin(
+                math.pi * 0.75 * t) / math.sin(math.pi * 0.75 * 0.67) * 0.75)))
+            half = width * 0.5 * math.sin(math.pi * min(t * 1.15, 1.0)) ** 0.7 + 0.0008
+            grid.append([bm.verts.new(centre + side * half * s + Vector((0, 0, layer + (
+                abs(s) * half * 0.35)))) for s in (-1, 0, 1)])
+        layers.append(grid)
+    top, bottom = layers
+    faces = []
+    for i in range(steps):
+        for j in range(2):
+            faces.append(bm.faces.new((top[i][j], top[i][j + 1], top[i + 1][j + 1],
+                                       top[i + 1][j])))
+            faces.append(bm.faces.new((bottom[i + 1][j], bottom[i + 1][j + 1],
+                                       bottom[i][j + 1], bottom[i][j])))
+        for j in (0, 2):
+            faces.append(bm.faces.new((top[i][j], top[i + 1][j], bottom[i + 1][j],
+                                       bottom[i][j])))
+    for grid_end in (0, steps):
+        faces.append(bm.faces.new([top[grid_end][j] for j in range(3)] +
+                                  [bottom[grid_end][j] for j in range(2, -1, -1)]))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    for face in faces:
+        face.material_index = index
+        face.smooth = True
+    return faces
+
+
+def _faces_from(bm, start, index):
+    """The verts bm got since it had start of them; their faces get the material index."""
+    bm.verts.ensure_lookup_table()
+    verts = bm.verts[start:]
+    for face in {face for vert in verts for face in vert.link_faces}:
+        face.material_index = index
+    return verts
+
+
+def _top_of(on, x, y):
+    """The height of the surface of the object on over the world point (x, y): where a line
+    down from above it first meets it. None when it is not under that point."""
+    on = bpy.data.objects.get(on) if isinstance(on, str) else on
+    if not isinstance(on, bpy.types.Object) or on.type != 'MESH':
+        raise TypeError("on: a mesh object or its name, not {!r}".format(on))
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    evaluated = on.evaluated_get(depsgraph)
+    top = max((on.matrix_world @ Vector(corner)).z for corner in on.bound_box) + 1.0
+    inverse = on.matrix_world.inverted()
+    origin = inverse @ Vector((x, y, top))
+    direction = (inverse.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, where, _normal, _index = evaluated.ray_cast(origin, direction)
+    return (on.matrix_world @ where).z if hit else None
+
+
+def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on=None,
+         seed=0):
+    """A small thing of its usual size (PROPS: width x, depth y, height z), standing on loc,
+    turned by rot_z degrees, its front toward -y. kind: mug cup glass wine_glass bottle plate
+    bowl vase book books laptop phone monitor tv plant candle clock frame rug crate barrel box
+    pillow; prop() alone: {kind: size}. height: scaled to that height. on: an object (a table,
+    a shelf board) it stands on at loc's x and y. mat: its main material (None: one that fits;
+    the others, like the coffee or the screen, stay). seed: books and plants differ. One
+    object; returns it."""
+    if kind is None:
+        return dict(PROPS)
+    if not isinstance(kind, str) or kind not in PROPS:
+        import difflib
+        close = difflib.get_close_matches(str(kind), PROPS, 1)
+        raise ValueError("prop: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(PROPS)))
+    if height is not None and not (isinstance(height, (int, float)) and 0.001 <= height <= 100):
+        raise ValueError("prop: height is meters, 0.001 to 100")
+    import bmesh
+    w, d, h = PROPS[kind]
+    bm = bmesh.new()
+    _prop_parts(bm, kind, w, d, h, random.Random(seed))
+    if kind == "plant":
+        # Leaves of random length: the whole plant exactly h tall.
+        top = max(vert.co.z for vert in bm.verts)
+        for vert in bm.verts:
+            vert.co *= h / top
+    if height is not None:
+        factor = height / h
+        for vert in bm.verts:
+            vert.co *= factor
+    name = name or kind.replace("_", " ").capitalize()
+    looks = [bpy.data.materials.get(_PROP_LOOKS[look][0]) or _PROP_LOOKS[look][1]()
+             for look in _PROP_MATS[kind]]
+    if mat is not None:
+        looks[0] = _mat(mat)
+    loc = Vector(loc)
+    if on is not None:
+        top = _top_of(on, loc.x, loc.y)
+        if top is None:
+            raise ValueError("prop: {:s} is not under ({:.3g}, {:.3g}); give loc over it"
+                             .format(getattr(on, "name", str(on)), loc.x, loc.y))
+        loc.z = top
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    for look in looks:
+        data.materials.append(look)
+    ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
+    if kind in ("pillow", "plant"):
+        _smooth(data, True)
+    elif kind not in ("rug", "crate", "box", "book", "books"):
+        _smooth(data, 35)
+    ob["aif_prop"] = kind
+    return ob
+
+# The rooms of interior(): width (x), depth (y) inside in meters, as they are often built.
+INTERIORS = {"living": (5.0, 4.0), "bedroom": (4.0, 3.6), "office": (3.6, 3.2),
+             "kitchen": (4.0, 3.4), "dining": (4.4, 3.8)}
+
+
+def _interior_plan(kind, w, d, rng):
+    """What goes into a room of interior(): [(helper, kind, x, y, rot_z, options)], furniture
+    and props in room coordinates (the floor's middle at 0). Props with "on" stand on the
+    piece of furniture of that label; wall things give their height as z."""
+    back, left, right = d / 2, -w / 2, w / 2
+    plan = []
+
+    def add_(what, kind_, x, y, rot=0, **options):
+        plan.append((what, kind_, x, y, rot, options))
+
+    def shelf_of_books(x, y, rot, label):
+        add_("furniture", "shelf", x, y, rot, label=label)
+        for board in (1, 2, 3):
+            add_("prop", "books", 0.0, 0.0, rot, z=0.06 + (1.8 - 0.08) * board / 4 + 0.02,
+                 inside=label, at=(rng.uniform(-0.15, 0.15), -0.04), seed=rng.randrange(99))
+
+    if kind == "living":
+        add_("prop", "rug", 0.3, -0.1, 0, height=0.012)
+        add_("furniture", "sofa", right - 0.47, 0.0, 270)
+        add_("prop", "pillow", right - 0.32, 0.55, 270, z=0.52, height=0.4)
+        add_("furniture", "table", 0.55, 0.0, 90, label="low table", width=1.1, depth=0.6,
+             height=0.42)
+        add_("prop", "mug", 0.0, 0.15, 30, on="low table")
+        add_("prop", "book", 0.0, -0.2, 75, on="low table")
+        add_("furniture", "cabinet", left + 0.25, 0.0, 90, label="tv bench", width=1.6,
+             depth=0.45, height=0.5)
+        add_("prop", "tv", 0.0, 0.0, 90, on="tv bench")
+        shelf_of_books(0.0, back - 0.17, 0, "shelf")
+        add_("prop", "plant", right - 0.42, back - 0.42, 0, height=1.1)
+        add_("furniture", "lamp", left + 0.35, back - 0.35, 0)
+        add_("prop", "frame", right - 0.002, 0.0, -90, z=1.3, height=0.6)
+        add_("prop", "clock", 0.0, back - 0.002, 0, z=2.05)
+    elif kind == "bedroom":
+        add_("furniture", "bed", 0.0, back - 1.05, 0, label="bed")
+        for side in (-1, 1):
+            label = "night table {:d}".format(1 if side < 0 else 2)
+            add_("furniture", "cabinet", side * 1.07, back - 0.23, 0, label=label, width=0.45,
+                 depth=0.4, height=0.55)
+        add_("furniture", "lamp", 0.0, 0.0, 0, on="night table 1", height=0.5)
+        add_("prop", "candle", -0.08, 0.0, 0, on="night table 2")
+        add_("prop", "book", 0.1, 0.02, 15, on="night table 2")
+        add_("prop", "rug", 0.0, back - 2.4, 0, height=0.012)
+        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.3, height=0.55)
+        shelf_of_books(right - 0.17, -0.6, -90, "shelf")
+        add_("prop", "plant", left + 0.35, -d / 2 + 0.6, 0, height=0.9)
+    elif kind == "office":
+        add_("furniture", "desk", 0.2, back - 0.36, 0, label="desk")
+        add_("furniture", "chair", 0.2, back - 0.95, 180)
+        add_("prop", "monitor", 0.0, 0.08, 0, on="desk")
+        add_("prop", "laptop", 0.45, -0.05, -20, on="desk")
+        add_("prop", "mug", -0.5, -0.12, 0, on="desk")
+        add_("prop", "phone", -0.35, -0.2, 10, on="desk")
+        shelf_of_books(right - 0.17, -0.2, -90, "shelf")
+        add_("prop", "plant", left + 0.35, back - 0.35, 0, height=1.0)
+        add_("furniture", "lamp", right - 0.3, back - 0.3, 0)
+        add_("prop", "clock", 0.0, back - 0.002, 0, z=2.0)
+        add_("prop", "frame", right - 0.002, 0.9, -90, z=1.3)
+    elif kind == "kitchen":
+        count = int((w - 0.4) // 0.6)
+        for i in range(count):
+            label = "counter {:d}".format(i + 1)
+            add_("furniture", "cabinet", left + 0.3 + i * 0.6, back - 0.3, 0, label=label,
+                 width=0.6, depth=0.6, height=0.9, mat="#e3e0d8")
+        add_("prop", "bowl", 0.0, 0.0, 0, on="counter 1")
+        add_("prop", "bottle", 0.1, 0.05, 0, on="counter 2")
+        add_("prop", "plate", -0.08, 0.0, 0, on="counter 3")
+        add_("prop", "plant", 0.0, 0.0, 0, on="counter {:d}".format(count), height=0.4)
+        add_("furniture", "table", 0.0, -0.4, 0, label="table", width=1.2, depth=0.8)
+        for x, y, rot in ((-0.3, -0.75, 0), (0.3, -0.75, 0), (-0.3, 0.75, 180),
+                          (0.3, 0.75, 180)):
+            add_("furniture", "chair", x, -0.4 + y, rot)
+        add_("prop", "mug", 0.2, 0.1, 0, on="table")
+        add_("prop", "bowl", -0.15, 0.0, 0, on="table")
+        add_("prop", "clock", right - 0.6, back - 0.002, 0, z=1.95)
+    elif kind == "dining":
+        add_("prop", "rug", 0.0, 0.0, 0, height=0.012)
+        add_("furniture", "table", 0.0, 0.0, 0, label="table", width=1.8, depth=0.9)
+        for x in (-0.55, 0.0, 0.55):
+            for side in (-1, 1):
+                add_("furniture", "chair", x, side * 0.68, 0 if side < 0 else 180)
+                add_("prop", "plate", x, side * 0.25, 0, on="table")
+                add_("prop", "wine_glass", x + 0.17, side * 0.33, 0, on="table")
+        add_("prop", "bottle", 0.25, 0.0, 0, on="table")
+        add_("prop", "vase", -0.2, 0.0, 0, on="table", height=0.25)
+        add_("prop", "candle", 0.6, 0.02, 0, on="table")
+        add_("prop", "candle", -0.6, -0.02, 0, on="table")
+        add_("furniture", "cabinet", left + 0.25, 0.0, 90, label="sideboard", width=1.6,
+             depth=0.45, height=0.8)
+        add_("prop", "bowl", 0.4, 0.0, 0, on="sideboard")
+        add_("prop", "frame", 0.0, back - 0.002, 0, z=1.35, height=0.7)
+        add_("prop", "plant", right - 0.42, back - 0.42, 0, height=1.1)
+    return plan
+
+
+def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floor=None,
+             seed=0, cam=True, lamp=True, name="Interior", loc=(0, 0, 0)):
+    """A furnished room: room() with a door and two windows, the furniture() and prop()s of
+    kind (living bedroom office kitchen dining; interior() alone: {kind: size}) placed as
+    people do; lamp: an area light at the ceiling, cam: the scene camera in a corner looking
+    in. width, depth: other sizes, height the ceiling; wall, floor: materials (floor None:
+    boards). seed: other books. Returns the walls; everything else their children."""
+    if kind is None:
+        return dict(INTERIORS)
+    if not isinstance(kind, str) or kind not in INTERIORS:
+        import difflib
+        close = difflib.get_close_matches(str(kind), INTERIORS, 1)
+        raise ValueError("interior: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(INTERIORS)))
+    w, d = (given if given is not None else usual
+            for given, usual in zip((width, depth), INTERIORS[kind]))
+    for label, value in (("width", w), ("depth", d), ("height", height)):
+        if not isinstance(value, (int, float)) or not 2.5 <= value <= 30:
+            raise ValueError("interior: {:s} is meters, 2.5 to 30, not {!r}".format(
+                label, value))
+    if not isinstance(name, str) or not name:
+        raise TypeError("interior: name is a text, not {!r}".format(name))
+    # What this name made before goes, so a run again leaves no strays.
+    _remove([ob for ob in bpy.data.objects if ob.get("aif_made_by") == name])
+    floor_mat = _mat(floor) if floor is not None else (
+        bpy.data.materials.get("Floor tiles") or checker(
+            pbr("Floor tiles", "#d8d6d0", 0.3), scale=2.5, colors=("#e4e1da", "#9a9894"))
+        if kind == "kitchen" else bpy.data.materials.get("Floor boards") or stripes(
+            pbr("Floor boards", "#a67c52", 0.45), scale=5, colors=("#a97f55", "#9a734d"),
+            axis="X"))
+    walls = room(w, d, height, 0.15, doors=[("S", w / 4, 0.9, 2.05)],
+                 windows=[("N", -w / 4, 1.2, 1.3, 0.9), ("N", w / 4, 1.2, 1.3, 0.9)]
+                 if kind != "kitchen" else [("N", 0.0, 1.2, 1.0, 1.05)],
+                 mat=_mat(wall), floor=floor_mat, ceiling=True, name=name, loc=(0, 0, 0))
+    made, labelled = [], {}
+    for what, item, x, y, rot, options in _interior_plan(kind, w, d, random.Random(seed)):
+        options = dict(options)
+        label = options.pop("label", None)
+        on = labelled.get(options.pop("on", None))
+        inside = labelled.get(options.pop("inside", None))
+        z = options.pop("z", 0.0)
+        at = options.pop("at", None)
+        number = sum(1 for ob in made if ob.get("aif_item") == item) + 1
+        title = "{:s} {:s} {:d}".format(name, item.replace("_", " "), number)
+        where = Vector((x, y, z))
+        if on is not None or inside is not None:
+            host = on if on is not None else inside
+            turn = Matrix.Rotation(host.rotation_euler.z, 3, "Z")
+            offset = Vector(at or (x, y)).to_3d() if inside is not None else Vector((x, y, 0))
+            where = host.location + turn @ offset
+            where.z = z if inside is not None else 0.0
+            rot = rot + math.degrees(host.rotation_euler.z) if inside is not None else rot
+        if what == "furniture":
+            if on is not None:
+                where.z = _top_of(on, where.x, where.y) or 0.0
+            ob = furniture(item, name=title, loc=where, rot_z=rot, **options)
+        else:
+            where.z += 0.0005
+            ob = prop(item, name=title, loc=where, rot_z=rot, on=on, **options)
+        ob["aif_made_by"] = name
+        ob["aif_item"] = item
+        if label:
+            labelled[label] = ob
+        made.append(ob)
+    if lamp:
+        made.append(light("AREA", name + " Light", 8.0 * w * d, (0.0, 0.0, height - 0.03),
+                          color=kelvin(4800), size=min(w, d) * 0.4))
+    if cam:
+        made.append(camera((-w / 2 + 0.35, -d / 2 + 0.35, min(1.6, height - 0.4)),
+                           (w * 0.2, d * 0.25, 0.9), lens=20, name=name + " Camera"))
+        made.append(bpy.data.objects[name + " Camera Target"])
+    for ob in made:
+        ob["aif_made_by"] = name
+        if ob.parent is None:
+            parent(ob, walls)
+    walls.location = loc
+    walls["aif_interior"] = kind
+    return walls
+
+# -----------------------------------------------------------------------------
 # Wave 10, rigging: an armature from a list of bones, the mesh bound to it with automatic
 # weights, and poses keyed in degrees. Done by hand it takes edit mode, edit bones, a parent
 # operator that needs a selection and an active object, and pose-bone rotation modes.
@@ -9868,6 +10603,7 @@ def rig(ob, bones, name=None, weights="AUTO"):
     in world coordinates, a parent by its name; ob is bound to it, weights AUTO (bone heat;
     ENVELOPE where that fails), ENVELOPE, or NONE (vertex groups only, empty). The armature
     is named name or "<ob> Rig" and replaced when run again. Returns the armature."""
+    ob = _named(ob, "mesh")
     weights = weights.upper()
     if weights not in ("AUTO", "ENVELOPE", "NONE"):
         raise ValueError("weights is AUTO, ENVELOPE or NONE, not {!r}".format(weights))
@@ -9958,6 +10694,7 @@ def _rig_weighted(ob):
 def pose(arm, bone, frame=None, rot=None, loc=None, scale=None):
     """Pose a bone of the armature: rot in degrees (x, y, z) around the bone's own axes, loc and
     scale as in bpy; with frame, keyed there. Returns the pose bone."""
+    arm = _named(arm, "armature")
     if arm.type != 'ARMATURE':
         raise ValueError("{:s} is no armature: make one with rig(...)".format(arm.name))
     if bone not in arm.pose.bones:
@@ -10018,6 +10755,7 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
     """ob takes part in the rigid body simulation: kind ACTIVE (falls, collides) or PASSIVE
     (stays, others hit it); shape CONVEX_HULL, MESH (exact, for passive ground), BOX, SPHERE.
     Again: the settings change. Returns ob."""
+    ob = _named(ob)
     kind, shape = kind.upper(), shape.upper()
     if kind not in ("ACTIVE", "PASSIVE"):
         raise ValueError("kind is ACTIVE or PASSIVE, not {!r}".format(kind))
@@ -10030,15 +10768,41 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
     body.mass = mass
     body.friction = friction
     body.restitution = bounce
+    _rb_mesh_source(ob)
     return ob
+
+
+# Modifiers that leave the mesh as it is: a rigid body shape of the base mesh is the same.
+_RB_SAME_MESH = {'COLLISION'}
+
+
+def _rb_mesh_source(ob):
+    """The shape of a rigid body from the base mesh when its modifiers do not change it. Blender
+    (seen in 5.3) reads the deformed mesh of an object for its shape while the depsgraph builds
+    that mesh again on another thread: a Collision modifier re-evaluates it every frame, and a
+    bake or a frame change of a collider with the default DEFORM source crashed now and then
+    (Segmentation fault in rigidbody_validate_sim_shape). The base mesh is not rebuilt. A
+    modifier that changes the mesh added later: DEFORM again, unless BASE was the user's."""
+    body = ob.rigid_body
+    if body is None or ob.type != 'MESH':
+        return
+    same = all(mod.type in _RB_SAME_MESH for mod in ob.modifiers)
+    if same and body.mesh_source == 'DEFORM':
+        body.mesh_source = 'BASE'
+        ob["aif_rb_base"] = True
+    elif not same and body.mesh_source == 'BASE' and ob.get("aif_rb_base"):
+        body.mesh_source = 'DEFORM'
+        del ob["aif_rb_base"]
 
 
 def collider(ob, friction=0.5, bounce=0.0):
     """ob stays where it is and stops what falls on it: a passive rigid body (exact shape) and a
     collision for cloth. Returns ob."""
+    ob = _named(ob)
     rigid(ob, "PASSIVE", shape="MESH", friction=friction, bounce=bounce)
     if not any(mod.type == 'COLLISION' for mod in ob.modifiers):
         ob.modifiers.new("Collision", 'COLLISION')
+    _rb_mesh_source(ob)
     ob.collision.cloth_friction = 5 + 20 * friction
     return ob
 
@@ -10048,6 +10812,7 @@ def cloth(ob, preset="cotton", pin=None, quality=5):
     pin: a vertex group (name) whose vertices stay put. The mesh needs vertices to bend: a
     plane of 4 corners can not fold, subdivide it (add('grid', ...) or modifier SUBSURF before).
     Again: the settings change. Returns the Cloth modifier."""
+    ob = _named(ob)
     if preset not in _CLOTH:
         raise ValueError("no preset {!r}, use: {:s}".format(preset, " ".join(_CLOTH)))
     if ob.type != 'MESH':
@@ -10100,6 +10865,10 @@ def bake():
         cache.frame_start = scene.frame_start
         cache.frame_end = scene.frame_end
     world = scene.rigidbody_world
+    if world is not None and world.collection is not None:
+        # Modifiers added after rigid(): the shape source again (see _rb_mesh_source).
+        for ob in world.collection.objects:
+            _rb_mesh_source(ob)
     if world is not None:
         # Its cache reset: Blender 4.2 bakes on from frames it kept after a body changed.
         world.time_scale = world.time_scale
@@ -10118,8 +10887,8 @@ def bake():
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
     """Settings of the picture, each left as it is when None: transparent background (PNG and
     EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them as they
-    are now."""
+    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate": slower,
+    for noisy albedo such as depth of field at few samples). Returns them as they are now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:
@@ -10131,7 +10900,15 @@ def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
             if engine is not None and hasattr(engine, "time_limit"):
                 engine.time_limit = float(time_limit)
     if denoise is not None and hasattr(scene, "cycles"):
+        # "accurate": the guiding passes cleaned the slow, careful way (noisy albedo, depth of
+        # field at few samples); "fast": the default of render_setup.
+        kind = str(denoise).lower() if isinstance(denoise, str) else None
+        if kind is not None and kind not in ("accurate", "fast"):
+            raise ValueError("denoise is True, False, \"fast\" or \"accurate\", not {!r}"
+                             .format(denoise))
         scene.cycles.use_denoising = bool(denoise)
+        if kind:
+            scene.cycles.denoising_prefilter = kind.upper()
     # EEVEE has a time limit from Blender 5.3 on, Cycles before.
     limits = [engine.time_limit for engine in (scene.eevee, getattr(scene, "cycles", None))
               if engine is not None and hasattr(engine, "time_limit")]
@@ -10345,6 +11122,27 @@ _EXPORT = {".obj": ("wm.obj_export", {"export_selected_objects": True,
            ".abc": ("wm.alembic_export", {"selected": True})}
 
 
+@contextlib.contextmanager
+def _frames_kept(always=True):
+    """The scene's frames (range, current, rate) as they were after an importer: the USD and
+    Alembic readers set the range of the file, 0-0 for a model without motion, and a render or
+    video of the scene then finds no frames. always False: only a range of one frame goes back,
+    the range of a file with motion stays."""
+    scene = bpy.context.scene
+    names = ("frame_start", "frame_end", "frame_current")
+    before = [getattr(scene, name) for name in names]
+    rate = (scene.render.fps, scene.render.fps_base)
+    try:
+        yield
+    finally:
+        if always or scene.frame_end <= scene.frame_start:
+            # End first: a start past the old end would move the end along.
+            scene.frame_end = max(before[1], scene.frame_start)
+            for name, value in zip(names, before):
+                setattr(scene, name, value)
+            scene.render.fps, scene.render.fps_base = rate
+
+
 def _asset_op(name):
     module, _dot, op_name = name.partition(".")
     return getattr(getattr(bpy.ops, module), op_name)
@@ -10398,7 +11196,7 @@ def load(path, size=None, ground=True, at=(0, 0, 0), name=None):
         import io
         operator, settings = _IMPORT[ending]
         # Importers print their progress: it says nothing the result does not.
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), _frames_kept(always=False):
             _asset_op(operator)(filepath=full, **settings)
     new = [ob for ob in bpy.data.objects if ob not in before]
     if not new:
@@ -10572,10 +11370,12 @@ def _stand_in(scene):
                     (scene.render, "dither_intensity", 0.0)]
         changes += [(layer, "material_override", override) for layer in scene.view_layers]
     elif engine == 'BLENDER_WORKBENCH':
-        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
-        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     if slow:
         if "preview" not in _STOOD_IN:
             import sys
@@ -11620,6 +12420,7 @@ def grass(ob, height=0.15, density=300, color="#4d7a2b", seed=0, name="Grass"):
     tall (each 0.6 to 1.2 of it), turned and leaning at random, darker at the root, by
     Geometry Nodes (a modifier name; the blade "<ob> Blade" is hidden). More than 200000
     blades: fewer, it says so. Again: replaced. Returns the number of blades."""
+    _name_text(name, "grass", "Grass")
     import numpy as np
     ob = _object_of(ob)
     if ob.type != 'MESH':
@@ -12112,6 +12913,16 @@ def _build_after(key):
     return key in _BUILD_AFTER_NAMES
 
 
+# The parts of a scene file that hold several entries, and how they look (clientlib.PLAN_SHAPES).
+_BUILD_SHAPES = {
+    "materials": (dict, "a mapping of names to materials, {Gold: {pbr: gold}}"),
+    "objects": (list, "a list of objects, [{add: cube, name: Box}, ...]"),
+    "steps": (list, "a list of steps, [{helper: value, ...}, ...]"),
+    "shots": (list, "a list of shots, [{name: Wide, for: 2 s, ...}, ...]"),
+    "accept": ((list, str), "a criterion or a list of them, [length 5 s, no E]"),
+}
+
+
 def build_scene(spec):
     """A scene from a description: a dict of frames fps render world hdri sky materials objects
     camera steps shots frame post bake accept, done in that order with the helpers. Returns the
@@ -12124,6 +12935,9 @@ def build_scene(spec):
         close = difflib.get_close_matches(unknown[0], _BUILD_ORDER, 1)
         raise ValueError("no part {:s} in a scene{:s}; there are: {:s}".format(
             unknown[0], " (" + close[0] + "?)" if close else "", " ".join(_BUILD_ORDER)))
+    for part, (kinds, like) in _BUILD_SHAPES.items():
+        if spec.get(part) is not None and not isinstance(spec[part], kinds):
+            raise ValueError("{:s}: {:s}, not {!r}".format(part, like, spec[part]))
     b = _Builder()
     if "frames" in spec or "fps" in spec:
         b.call("frames", "clear", [spec.get("frames", 1)], {"fps": spec.get("fps", 24)})
@@ -12344,15 +13158,21 @@ def _asset_counts(obs, unit):
     """What an export must keep: mesh objects, points of the shape as rendered (places in the
     world, rounded to unit: formats split vertices at seams, glTF and FBX do, the shape stays),
     materials."""
+    import numpy as np
     depsgraph = bpy.context.evaluated_depsgraph_get()
     meshes = [ob for ob in obs if ob.type == 'MESH']
-    points = set()
+    parts = [np.empty((0, 3), dtype=np.int64)]
     for ob in meshes:
         shown = ob.evaluated_get(depsgraph)
         mesh = shown.to_mesh()
-        matrix = shown.matrix_world
-        points.update(tuple(round(c / unit) for c in matrix @ v.co) for v in mesh.vertices)
+        # In arrays: a vertex at a time in Python took 0.2 s for 130 000 points, twice an export.
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        mesh.vertices.foreach_get("co", co)
+        matrix = np.array(shown.matrix_world, dtype=np.float64)
+        world = co.reshape(-1, 3).astype(np.float64) @ matrix[:3, :3].T + matrix[:3, 3]
+        parts.append(np.round(world / unit).astype(np.int64))
         shown.to_mesh_clear()
+    points = np.unique(np.concatenate(parts), axis=0)
     materials = {slot.material.name.split(".")[0] for ob in meshes for slot in ob.material_slots
                  if slot.material}
     return len(meshes), len(points), len(materials)
@@ -12463,7 +13283,8 @@ def _export_checked(path, obs, modifiers=True, look=None):
     # Read back: what came in is compared and removed, with its data.
     before = _data_now()
     _object_mode()
-    _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
+    with _frames_kept():
+        _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
     came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
     try:
@@ -12769,10 +13590,12 @@ def aif_critique(path=None, frame=None, width=320):
     try:
         if frame != now:
             scene.frame_set(frame)
-        if path is None:
+        px = _look_cached(scene, frame, width) if path is None else None
+        if px is None and path is None:
             temp = os.path.join(tempfile.mkdtemp(prefix="aif-critique-"), "look.png")
             aif_look(temp, width=width, frame=frame)
-        px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
+        if px is None:
+            px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
         depsgraph = bpy.context.evaluated_depsgraph_get()
         subjects = _subjects(scene, depsgraph)
         box = _critique_box(scene, camera, subjects) if subjects else None
@@ -13173,17 +13996,66 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
     changes = [(render, "filepath", render.filepath), (render, "resolution_percentage", max(
         1, min(100, math.ceil(100 * width / render.resolution_x))))]
     frame_before = scene.frame_current
+    frame = frame_before if frame is None else frame
     with tempfile.TemporaryDirectory() as directory:
         png = os.path.join(directory, "look.png")
         try:
-            extra = (_shading_settings(scene, shading) if shading else
-                     _fast_settings(scene) if fast else []) + (
-                _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings), _previewing():
-                aif_render_frame(frame_before if frame is None else frame, png)
+            key = _look_key(scene, frame, (width, bool(fast), crop, shading))
+            pixels = _LOOK_CACHE.get(key) if key else None
+            if pixels is None:
+                extra = (_shading_settings(scene, shading) if shading else
+                         _fast_settings(scene) if fast else
+                         _preview_denoise(scene) + _preview_samples(scene)) + (
+                    _crop_settings(scene, crop, width) if crop else [])
+                with _changed(changes + extra), _png(render.image_settings), _previewing():
+                    aif_render_frame(frame_before if frame is None else frame, png)
+                pixels = _shrink(aif_pixels(png)[:, :, :3], width)
+                _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(_shrink(aif_pixels(png)[:, :, :3], width), path)
+        return aif_save_image(pixels, path)
+
+
+# The last pictures look rendered, by what the frame showed (_frame_print) and how it was
+# looked at: the same look again, or critique after a look, costs no render. Few, small.
+_LOOK_CACHE = {}
+_LOOK_KEEP = 6
+
+
+def _look_key(scene, frame, how):
+    """The key of a look in _LOOK_CACHE: the fingerprint of the frame and `how`; None where the
+    picture can not be known from it (a scene with no camera, an engine of an add-on)."""
+    if scene.camera is None or scene.render.engine not in (
+            'CYCLES', 'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
+        return None
+    try:
+        return (scene.name_full, frame, how, _frame_print(scene, frame))
+    except Exception:
+        return None
+
+
+def _look_keep(key, pixels):
+    if key is None:
+        return
+    _LOOK_CACHE.pop(key, None)
+    _LOOK_CACHE[key] = pixels
+    while len(_LOOK_CACHE) > _LOOK_KEEP:
+        _LOOK_CACHE.pop(next(iter(_LOOK_CACHE)))
+
+
+def _look_cached(scene, frame, width):
+    """A picture look already rendered of the frame as it is now, plain (not fast, cropped or
+    shaded), at least `width` wide, made `width` wide; None if there is none."""
+    if not _LOOK_CACHE:
+        return None
+    key = _look_key(scene, frame, None)
+    if key is None:
+        return None
+    for (name, at, how, mark), pixels in reversed(list(_LOOK_CACHE.items())):
+        if (name, at, mark) == (key[0], key[1], key[3]) and not any(how[1:]) and \
+                how[0] >= width and pixels.shape[1] >= width:
+            return _shrink(pixels, width)
+    return None
 
 
 _FRAME_FILE = re.compile(r"(-?\d+)\.png", re.IGNORECASE)
@@ -13315,6 +14187,91 @@ def aif_estimate(start=None, end=None, every=1, draft=False):
     return [round(raw * factor, 2), frames, learned]
 
 
+# The x264 of an ffmpeg program: its preset veryfast with a constant rate factor one step under
+# Blender's (which encodes with preset medium, 18 frames a key frame, no B-frames) gives the same
+# picture (PSNR against the frames within 0.2 dB) in a file 10-20 % smaller, 2-3x faster: 720p,
+# 48 frames: 1.7 s -> 0.75 s. Lossless: QP 0 in YUV 4:4:4, as Blender does.
+_X264_CRF = {"lossless": 0, "high": 19, "medium": 22, "low": 25}
+
+
+def _ffmpeg_program():
+    """The ffmpeg program for videos, None for Blender's own encoder. BLENDER_AI_FIRST_FFMPEG:
+    a path to one, or 0 for Blender's always."""
+    import shutil
+    chosen = os.environ.get("BLENDER_AI_FIRST_FFMPEG", "")
+    if chosen.lower() in ("0", "off", "no", "blender"):
+        return None
+    return shutil.which(chosen or "ffmpeg")
+
+
+def _png_kind(path):
+    """(bit depth, color type) from the head of a PNG file, None for another file."""
+    with open(path, "rb") as fh:
+        head = fh.read(26)
+    if len(head) < 26 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return head[24], head[25]
+
+
+def _encode_ffmpeg(directory, names, video, fps, quality):
+    """The frames into an H.264 MP4 with an ffmpeg program, fed through a pipe in their order.
+    False when there is none, or the frames or file are of a kind Blender's encoder treats its
+    own way (no .mp4 ending: it adds one), or the program fails (built without libx264): then
+    Blender's encoder does it."""
+    import fractions
+    import subprocess
+    import tempfile
+    program = _ffmpeg_program()
+    kind = _png_kind(os.path.join(directory, names[0]))
+    if program is None or kind is None or not video.lower().endswith(".mp4"):
+        return False
+    rate = fractions.Fraction(fps).limit_denominator(1001)
+    crf = _X264_CRF[quality]
+    command = [program, "-v", "error", "-y", "-f", "image2pipe", "-c:v", "png",
+               "-framerate", "{:d}/{:d}".format(rate.numerator, rate.denominator), "-i", "-",
+               "-c:v", "libx264", "-preset", "veryfast"]
+    command += (["-qp", "0", "-pix_fmt", "yuv444p"] if crf == 0 else
+                ["-crf", str(crf), "-pix_fmt", "yuv420p"])
+    # The colors as Blender writes them: BT.709, limited range, and said so in the file. Frames
+    # with an alpha channel (gray or color) lie on black, as in Blender's.
+    command += ["-vf", ("premultiply=inplace=1," if kind[1] in (4, 6) else "") +
+                "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                "-f", "mp4", video]
+    os.makedirs(os.path.dirname(os.path.abspath(video)), exist_ok=True)
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                       stderr=errors)
+        except OSError:
+            return False
+        stopped = False
+        try:
+            for name in names:
+                if _cancelled():
+                    stopped = True
+                    break
+                with open(os.path.join(directory, name), "rb") as fh:
+                    process.stdin.write(fh.read())
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+            if stopped:
+                process.kill()
+            code = process.wait()
+    if stopped:
+        with contextlib.suppress(OSError):
+            os.remove(video)
+        raise RuntimeError("stopped: the video was not finished")
+    if code != 0:
+        with contextlib.suppress(OSError):
+            os.remove(video)
+        return False
+    return True
+
+
 def aif_encode(directory, video, fps=None, quality="high", audio=None):
     """Cut the frames into an H.264 video inside Blender, in the size of the frames. Needs a
     Blender with FFmpeg. quality lossless high medium low; audio: a sound file underneath."""
@@ -13336,12 +14293,15 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
         # H.264 takes no odd size. Said here with the way out, before a scene is made for it.
         raise RuntimeError("frames are {:d}x{:d}, a video needs an even width and height: "
                            "render_setup() rounds them".format(width, height))
+    rate = fps or source.render.fps / source.render.fps_base
+    if audio is None and _encode_ffmpeg(directory, names, video, rate, quality):
+        return len(names)
     scene = bpy.data.scenes.new("Edit")
     try:
         scene.render.resolution_x = width
         scene.render.resolution_y = height
         scene.render.resolution_percentage = 100
-        _set_fps(scene.render, fps or source.render.fps / source.render.fps_base)
+        _set_fps(scene.render, rate)
         scene.frame_start = 1
         scene.frame_end = len(names)
         scene.view_settings.view_transform = 'Standard'
@@ -13457,7 +14417,11 @@ def _render_frames(frames, path, budget=None):
     _RENDER_TIMES.clear()
     try:
         hulls = _hulls_hidden(scene) if scene.render.engine == 'BLENDER_WORKBENCH' else []
-        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls), \
+        # Cycles keeps what stays the same from frame to frame (the BVH, the shaders, the
+        # textures) instead of building it again for each: the same pixels, a frame of a
+        # turntable 40 % faster. Put back afterwards, which frees that memory again.
+        keep = [(scene.render, "use_persistent_data", True)] if len(frames) > 1 else []
+        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls + keep), \
                 _png(scene.render.image_settings):
             for done, frame in enumerate(frames):
                 if _cancelled():
@@ -13486,6 +14450,33 @@ def _render_frames(frames, path, budget=None):
 RENDER_RECORD = ".aif-render.json"
 
 
+def _preview_denoise(scene):
+    """(owner, name, value) that denoise a picture to look at (look, critique, a draft) the fast
+    way, for a while: BALANCED, the guiding passes cleaned FAST. A third of the time of HIGH and
+    ACCURATE, the same picture at that size. A choice of less (NONE, FAST) stays."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising:
+        return []
+    changes = []
+    if cycles.denoising_prefilter == 'ACCURATE':
+        changes.append((cycles, "denoising_prefilter", 'FAST'))
+    if getattr(cycles, "denoising_quality", None) == 'HIGH':
+        changes.append((cycles, "denoising_quality", 'BALANCED'))
+    return changes
+
+
+def _preview_samples(scene):
+    """(owner, name, value) for a look of a denoised Cycles scene: half the samples, 8 at
+    least. The denoiser hides the difference at a look's size: PSNR 48-50 dB to all samples
+    (turntable, product, night recipes, 0.01 % of pixels more than 0.1 apart), a look 20 to 47 %
+    faster."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising or \
+            cycles.samples <= 8:
+        return []
+    return [(cycles, "samples", max(8, cycles.samples // 2))]
+
+
 def _draft_changes(scene):
     """(owner, name, value) that make a render of the scene a draft, for a while: half its size
     (even, for a video), samples at most _DRAFT_SAMPLES, subdivision at most 1."""
@@ -13504,33 +14495,72 @@ def _draft_changes(scene):
     if hasattr(scene, "cycles"):
         changes.append((scene.cycles, "samples", min(scene.cycles.samples,
                                                      _DRAFT_SAMPLES["CYCLES"])))
-    return changes
+    return changes + _preview_denoise(scene)
+
+
+PRINTS_KEEP = 100
+
+
+def _prints_path(directory):
+    """Where the fingerprints of the frames in directory are kept: in the session folder, so
+    that the folder holds only what render made there (it is often delivered as it is)."""
+    import hashlib
+    key = hashlib.sha1(os.path.realpath(directory).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(_render_log_path()), "prints", key + ".json")
+
+
+def _read_json(path):
+    import json
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _render_record(directory):
+    record = _read_json(os.path.join(directory, RENDER_RECORD))
+    record.pop("prints", None)
+    prints = _read_json(_prints_path(directory))
+    if prints:
+        record["prints"] = prints
+    return record
+
+
+def _write_json(path, data):
     import json
-    try:
-        with open(os.path.join(directory, RENDER_RECORD), encoding="utf-8") as fh:
-            record = json.load(fh)
-        return record if isinstance(record, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".part", path)
 
 
 def _render_record_frames(directory, frames, draft, prints=None):
     """Note in the folder's record which frames are drafts now: `frames` were rendered (or go
     to a job) as drafts or not; and their fingerprints (render --changed), None where none was
-    taken: a later render --changed renders those again."""
-    import json
+    taken: a later render --changed renders those again (kept in the session folder,
+    _prints_path)."""
     record = _render_record(directory)
     known = record.get("prints") or {}
     for frame in frames:
         known.pop(str(frame), None)
         if prints and prints.get(frame):
             known[str(frame)] = prints[frame]
-    record["prints"] = known
-    if not known:
-        record.pop("prints")
+    record.pop("prints", None)
+    keep = _prints_path(directory)
+    with contextlib.suppress(OSError):
+        if known:
+            folder = os.path.dirname(keep)
+            os.makedirs(folder, exist_ok=True)
+            if not os.path.exists(keep):
+                # Of folders rendered to, the newest PRINTS_KEEP keep their prints.
+                old = sorted(os.listdir(folder), key=lambda name: os.path.getmtime(
+                    os.path.join(folder, name)))
+                for name in old[:max(0, len(old) + 1 - PRINTS_KEEP)]:
+                    os.remove(os.path.join(folder, name))
+            _write_json(keep, known)
+        elif os.path.exists(keep):
+            os.remove(keep)
     drafts = set(record.get("draft") or []) - set(frames)
     if draft:
         drafts |= set(frames)
@@ -13541,13 +14571,11 @@ def _render_record_frames(directory, frames, draft, prints=None):
     if not drafts:
         record.pop("draft_size", None)
     path = os.path.join(directory, RENDER_RECORD)
-    if not record.get("draft") and set(record) <= {"draft", "prints"} and not known:
+    if not record.get("draft") and set(record) <= {"draft"}:
         with contextlib.suppress(OSError):
             os.remove(path)
         return
-    with open(path + ".part", "w", encoding="utf-8") as fh:
-        json.dump(record, fh)
-    os.replace(path + ".part", path)
+    _write_json(path, record)
 
 
 def _rna_values(struct, depth=1):
@@ -13621,6 +14649,64 @@ def _compositor_print(scene, seen):
                        getattr(scene, "node_tree", None), seen)
 
 
+# The value of an attribute by its type: (the name foreach_get reads, numbers in one).
+# (the name foreach_get reads, numbers in one, their type): Blender 4.2 takes only a buffer of
+# the attribute's own type.
+_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1, "f4"), "INT": ("value", 1, "i4"),
+                     "BOOLEAN": ("value", 1, "?"), "INT8": ("value", 1, "i1"),
+                     "FLOAT2": ("vector", 2, "f4"), "INT32_2D": ("value", 2, "i4"),
+                     "FLOAT_VECTOR": ("vector", 3, "f4"), "FLOAT_COLOR": ("color", 4, "f4"),
+                     "BYTE_COLOR": ("color", 4, "f4"), "QUATERNION": ("value", 4, "f4"),
+                     "FLOAT4X4": ("value", 16, "f4")}
+
+
+def _attributes_print(data):
+    """The attributes of a mesh as bytes: name, domain, type and values (positions too)."""
+    import numpy as np
+    parts = []
+    for attribute in data.attributes:
+        if attribute.name.startswith("."):
+            # Blender's own: what is selected, and the corners and edges (in the print as such).
+            continue
+        parts.append(repr((attribute.name, attribute.domain, attribute.data_type)).encode())
+        key, size, kind = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0, None))
+        if key is None:
+            parts.append(b"?")
+            continue
+        values = np.empty(len(attribute.data) * size, dtype=kind)
+        try:
+            attribute.data.foreach_get(key, values)
+        except (TypeError, RuntimeError, AttributeError):
+            # One by one: slower, the same values.
+            values = repr([tuple(v) if hasattr(v, "__len__") else v for v in (
+                getattr(item, key, None) for item in attribute.data)]).encode()
+        parts.append(values if isinstance(values, bytes) else values.tobytes())
+    return b"".join(parts)
+
+
+# Objects whose look _frame_print knows in full: their geometry, place and data. Hair, curves,
+# volumes, point clouds and particles it does not: render renders every frame of such a scene.
+_PRINTED_TYPES = ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+
+
+def _print_complete(scene):
+    """True where _frame_print sees all that changes the picture: only objects of
+    _PRINTED_TYPES render, no particle systems, no picture made or painted in Blender (its
+    pixels are not in the print, a file's time and size are)."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for instance in depsgraph.object_instances:
+        ob = instance.object
+        if ob.original.hide_render:
+            continue
+        if ob.type not in _PRINTED_TYPES or getattr(ob, "particle_systems", None):
+            return False
+    for image in bpy.data.images:
+        if image.users and image.type != 'RENDER_RESULT' and (
+                image.source == 'GENERATED' or image.packed_file is not None or image.is_dirty):
+            return False
+    return True
+
+
 def _frame_print(scene, frame):
     """A fingerprint of what the scene shows in the frame: the render settings, the world and
     the compositor, and of each object that renders: its place, its evaluated geometry (points,
@@ -13638,7 +14724,7 @@ def _frame_print(scene, frame):
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
-    materials = {}
+    materials, meshes = {}, set()
     for instance in depsgraph.object_instances:
         ob = instance.object
         if ob.original.hide_render:
@@ -13654,11 +14740,14 @@ def _frame_print(scene, frame):
             corners = np.empty(len(data.loops), dtype=np.int32)
             data.loops.foreach_get("vertex_index", corners)
             digest.update(corners.tobytes())
-            layer = data.uv_layers.active
-            if layer is not None:
-                uvs = np.empty(len(layer.data) * 2, dtype=np.float32)
-                layer.data.foreach_get("uv", uvs)
-                digest.update(uvs.tobytes())
+            # Every attribute: UVs, smooth or sharp faces, material of each face, colors. Of
+            # the mesh as it is set too: a change that tagged nothing for an update (foreach_set
+            # in Blender 4.x) is not in the evaluated one yet, a render sees it.
+            digest.update(_attributes_print(data))
+            base = ob.original.data
+            if base is not None and base.name_full not in meshes:
+                meshes.add(base.name_full)
+                digest.update(_attributes_print(base))
         elif ob.type in ('LIGHT', 'CAMERA') or data is not None:
             digest.update(repr(_rna_values(data, 0)).encode("utf-8"))
         for slot in ob.material_slots:
@@ -13678,7 +14767,8 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
     """Render the frames start to end (those of the scene by default) as DIR/0001.png and so on.
     `every`: every Nth frame only. `missing`: only those that have no file yet. `draft`: at half
     the size, fewer samples (_draft_changes), the scene stays as it is. `changed`: only those
-    whose fingerprint (_frame_print) differs from that of their file. Returns how many frames
+    whose fingerprint (_frame_print) differs from that of their file; "auto": so where the
+    print sees all of the scene (_print_complete), else all. Returns how many frames
     were rendered; with a `budget` (seconds, _render_frames) [rendered, of how many]; with
     `changed` [rendered, of how many, kept as they were]."""
     scene = bpy.context.scene
@@ -13689,8 +14779,12 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
         return os.path.join(directory, "{:04d}.png".format(frame))
     frames = [frame for frame in range(start, end + 1, every)
               if not (missing and os.path.exists(path(frame)))]
+    asked = changed
     with _changed(_draft_changes(scene) if draft else []):
         prints, kept = {}, 0
+        if changed == "auto":
+            # Unless the scene has what the print does not see: then all frames again.
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
@@ -13713,8 +14807,9 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
             # The frames after the first: the first also loads shaders and the scene's data.
             _render_log("render", _render_key(scene),
                         (seconds - first) / (count - 1) if count > 1 else seconds)
-    if changed:
-        return [done, len(frames), kept]
+    if asked:
+        # The last: whether the prints were used (asked "auto": only where they see all).
+        return [done, len(frames), kept, bool(changed)]
     return [done, len(frames)] if budget else done
 
 
@@ -13733,6 +14828,8 @@ def aif_detach(directory, blend, start=None, end=None, every=1, missing=False, d
               if not (missing and os.path.exists(path(frame)))]
     with _changed(_draft_changes(scene) if draft else []):
         prints = {}
+        if changed == "auto":
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
