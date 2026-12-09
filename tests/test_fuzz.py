@@ -321,7 +321,7 @@ def random_bytes(session):
     """Seeded random lines: bytes, JSON with random fields. Each gets an answer, no crash."""
     rng = random.Random(25)
     keys = ["token", "type", "code", "timeout", "cwd", "kit", "step", "atomic", "quiet",
-            "stream"]
+            "stream", "dry"]
     values = [None, True, 0, -1, 1.5, "", "x", [], {}, [None], {"a": []}, "\ud800",
               session["token"], "exec", "ping", "reset", "alive", 10 ** 30]
     bad = []
