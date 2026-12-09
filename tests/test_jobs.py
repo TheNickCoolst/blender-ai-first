@@ -276,10 +276,17 @@ def priority_of(low, environ=None):
 def test_priority():
     """Background jobs run below the agent's Blender: look beside a render stays quick."""
     import clientlib
-    # BELOW_NORMAL_PRIORITY_CLASS and NORMAL_PRIORITY_CLASS on Windows, nice elsewhere.
-    low, normal = (0x4000, 0x20) if os.name == "nt" else (
-        min(os.getpriority(os.PRIO_PROCESS, 0) + clientlib.JOB_NICE, 19),
-        os.getpriority(os.PRIO_PROCESS, 0))
+    # Windows: BELOW_NORMAL_PRIORITY_CLASS, or the class of this process when it is as low
+    # already (IDLE, BELOW_NORMAL: on CI the tests may run so); nice elsewhere.
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        normal = kernel.GetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()))
+        low = normal if normal in (0x40, 0x4000) else 0x4000
+    else:
+        normal = os.getpriority(os.PRIO_PROCESS, 0)
+        low = min(normal + clientlib.JOB_NICE, 19)
     check("launch(low=True): the process runs at a lower priority", priority_of(True) == low,
           "{:d}, wanted {:d}".format(priority_of(True), low))
     check("launch(): the same priority as this one", priority_of(False) == normal,
