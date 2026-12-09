@@ -87,6 +87,22 @@ def test_cancel():
           text.strip())
 
 
+def test_cancel_all():
+    jobs = [cli("render", "out/all{:d}".format(n), "--detach")[1].split(":")[0]
+            for n in range(2)]
+    time.sleep(2)
+    began = time.monotonic()
+    code, text = cli("jobs", "--cancel", "all")
+    took = time.monotonic() - began
+    lines = text.strip().splitlines()
+    check("jobs --cancel all: every running job stops, one line each", code == 0 and
+          sorted(line.split(":")[0] for line in lines) == sorted(jobs) and
+          all(": cancelled at " in line for line in lines), text.strip())
+    check("they stop together, not one after the other", took < 8, "{:.1f} s".format(took))
+    code, text = cli("jobs", "--cancel", "all")
+    check("again: no job runs", (code, text) == (0, "no job runs\n"), text.strip())
+
+
 def test_timeout():
     code, text = cli("render", "out/slow", "--detach")
     job = text.split(":")[0]
@@ -245,7 +261,7 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_detach, test_cancel, test_timeout, test_budget, test_bpy_retry,
+            for test in (test_detach, test_cancel, test_cancel_all, test_timeout, test_budget, test_bpy_retry,
                          test_last_state, test_help):
                 test()
             test_old_jobs(directory)
