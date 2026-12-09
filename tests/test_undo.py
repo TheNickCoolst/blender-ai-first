@@ -482,6 +482,32 @@ def test_dry():
           and objects() == ["Crate"], show(result))
 
 
+def test_vars():
+    cli("reset")
+    result = cli("vars")
+    check("vars without variables of yours: one line, exit 0",
+          result[0] == 0 and result[1].startswith("no variables of yours"), show(result))
+    new_scene()
+    cli("run", "-c", "crate = add('cube', {:s}, 'Crate')\nsize = 2.5\nboth = [crate, 'x']\n"
+        "def lift(ob):\n    ob.location.z += 1\nflat = 7".format(RED))
+    result = cli("vars")
+    lines = result[1].splitlines()
+    check("vars: one line per variable, sorted; data of Blender by its path, a function as "
+          "function, a list item by item; a name that hides a helper says how to get it back",
+          result[0] == 0 and lines == [
+              "both = [bpy.data.objects['Crate'], 'x']",
+              "crate = bpy.data.objects['Crate']",
+              "flat = 7  (hides the helper; back: flat = _aif['flat'])",
+              "lift = function", "size = 2.5"], show(result))
+    cli("run", "-c", "bpy.data.objects.remove(crate)\nflat = _aif['flat']")
+    result = cli("vars")
+    check("data that was removed is said to be removed",
+          result[0] == 0 and "crate = removed: run it again or set it anew" in result[1] and
+          "both = [removed, 'x']" in result[1] and "flat" not in result[1], show(result))
+    check("vars is no step: not in the history", "vars" not in cli("history")[1], "")
+    cli("reset")
+
+
 def test_prune(directory):
     gone = os.path.join(directory, "checkpoints-0123456789abcdef")
     os.makedirs(gone, exist_ok=True)
@@ -520,7 +546,7 @@ def main():
         process, _session = harness.start(blender, directory)
         try:
             for test, *args in ((test_changes,), (test_undo,), (test_history_edges,),
-                                (test_atomic,), (test_dry,), (test_prune, directory),
+                                (test_atomic,), (test_dry,), (test_vars,), (test_prune, directory),
                                 (test_killed, work), (test_cost,)):
                 try:
                     test(*args)
