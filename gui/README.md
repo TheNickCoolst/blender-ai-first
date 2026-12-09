@@ -14,8 +14,10 @@ agent.
 - **Timeline**: drag back to any earlier state of the scene (120 kept), *Back to live* returns.
 - **Picture**: the newest picture the agent made (`look`, `still`, `render`, in `out/`), click
   to enlarge.
+- **Animation**: a bar in Blender's frames (frame range and fps of the scene): play, pause
+  (Space), drag to any frame.
 - *agent working…* while a step runs; *Follow* frames the scene after each change, *Camera*
-  looks through the scene camera, *Play* runs the animation, *Wire* shows the wireframe.
+  looks through the scene camera, *Wire* shows the wireframe.
 
 Start: double-click `gui/start.command` (macOS) or `gui/start.cmd` (Windows), or
 
