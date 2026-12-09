@@ -47,14 +47,20 @@
            text-align: center; pointer-events: none; padding: 20px; }
   #empty code { color: var(--fg); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; }
   #error { color: var(--bad); }
+  #jobs { display: flex; flex-direction: column; gap: 3px; min-width: 12em; }
+  #jobs .job { display: flex; flex-direction: column; gap: 2px; }
+  #jobs .bar2 { height: 3px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+  #jobs .bar2 i { display: block; height: 100%; background: var(--hot); transition: width .5s; }
+  #jobs .done .bar2 i { background: var(--ok); } #jobs .failed .bar2 i, #jobs .cancelled .bar2 i { background: var(--bad); }
+  #jobs .failed span { color: var(--bad); }
   #pic { position: absolute; right: 8px; top: 72px; width: 32%; max-width: 280px; min-width: 120px; cursor: zoom-in;
          background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  #pic img { display: block; width: 100%; } #pic div { padding: 2px 6px; color: var(--dim); font-size: 11px;
+  #pic img, #pic video { display: block; width: 100%; } #pic div { padding: 2px 6px; color: var(--dim); font-size: 11px;
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pic.fresh { animation: picfresh 2s ease-out; }
   @keyframes picfresh { from { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot); } }
   #big { position: absolute; inset: 0; background: rgba(0,0,0,.85); display: grid; place-items: center; cursor: zoom-out; z-index: 5; }
-  #big img { max-width: 96%; max-height: 92%; }
+  #big img, #big video { max-width: 96%; max-height: 92%; }
   #card { position: absolute; left: 8px; top: 72px; width: min(420px, calc(100% - 16px)); max-height: 45%; overflow: auto;
           background: var(--panel); border: 1px solid var(--sel); border-radius: 6px; padding: 8px; backdrop-filter: blur(6px);
           box-sizing: border-box; }
@@ -87,6 +93,7 @@
   <span id="info" class="pill" hidden></span>
   <span id="error" class="pill" hidden></span>
   <button id="objs" title="The objects of the scene (key O)">Objects</button>
+  <span id="jobs" class="pill" hidden title="Renders in the background (python3 client.py jobs)"></span>
   <span class="spacer"></span>
   <button id="play" hidden title="Play the animation">▶ Play</button>
   <button id="cam" hidden title="Look through the scene camera">Camera</button>
@@ -94,8 +101,8 @@
   <button id="follow" class="on" title="Frame the scene after each change">Follow</button>
   <button id="fit" title="Frame the whole scene">Fit</button>
 </div>
-<div id="pic" hidden title="The newest picture of the agent: click to enlarge"><img alt=""><div></div></div>
-<div id="big" hidden><img alt=""></div>
+<div id="pic" hidden title="The newest picture or video of the agent: click to enlarge"><img alt=""><video muted loop autoplay playsinline hidden></video><div></div></div>
+<div id="big" hidden><img alt=""><video controls loop playsinline hidden></video></div>
 <div id="card" hidden></div>
 <div id="outliner" hidden>
   <input id="ofilter" type="search" placeholder="Find object…" spellcheck="false">
@@ -348,7 +355,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   });
   select(hit ? objectNode(hit.object) : null);
 });
-addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); $("big").hidden = true; } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); closeBig(); } });
 
 // The objects of the scene as a tree: click selects, double-click frames, the eye hides it here.
 const kind = (o) => {
@@ -427,7 +434,46 @@ async function showStep(n) {
   if (hit.length) flash(hit, 0x5ab0ff);
 }
 
-let shownSteps = 0, pictureMtime = null;
+let shownSteps = 0, pictureMtime = null, videoMtime = null;
+
+// The newest of the agent's picture and video, small in the corner; click: large.
+function showMedia(state) {
+  const pic = $("pic"), img = pic.querySelector("img"), video = pic.querySelector("video");
+  const p = state.picture, v = state.video;
+  if (p?.mtime === pictureMtime && v?.mtime === videoMtime) return;
+  pictureMtime = p?.mtime ?? null; videoMtime = v?.mtime ?? null;
+  const isVideo = v && (!p || v.mtime >= p.mtime);
+  if (!p && !v) return;
+  img.hidden = isVideo; video.hidden = !isVideo;
+  if (isVideo) { video.src = "video?t=" + v.mtime; img.removeAttribute("src"); }
+  else { img.src = "picture?t=" + p.mtime; video.removeAttribute("src"); video.load(); }
+  pic.querySelector("div").textContent = (isVideo ? v : p).name;
+  pic.hidden = false;
+  pic.classList.remove("fresh"); void pic.offsetWidth; pic.classList.add("fresh");
+}
+
+// Renders in the background: a line and a bar each, green when done, red when failed.
+function showJobs(jobs) {
+  const box = $("jobs");
+  box.hidden = !jobs?.length;
+  box.replaceChildren();
+  for (const job of jobs || []) {
+    const row = document.createElement("div");
+    row.className = "job " + job.state;
+    const text = document.createElement("span");
+    const what = job.kind === "bake" ? "Baking" : "Rendering";
+    const running = job.state === "starting" || job.state === "running";
+    text.textContent = running ? what + " " + job.line.replace(/^[^:]*: /, "") : job.line;
+    text.title = job.line;
+    const bar = document.createElement("div");
+    bar.className = "bar2";
+    const fill = document.createElement("i");
+    fill.style.width = (job.total ? Math.round(100 * job.done / job.total) : 0) + "%";
+    bar.append(fill);
+    row.append(text, bar);
+    box.append(row);
+  }
+}
 function show(state) {
   const status = $("status");
   status.textContent = state.busy ? "agent working…" : state.pid ? "Blender " + state.pid : state.state;
@@ -454,14 +500,8 @@ function show(state) {
   box.scrollTop = box.scrollHeight;
   shownSteps = last;
   timeline = state.timeline || [];
-  if (state.picture && state.picture.mtime !== pictureMtime) {
-    pictureMtime = state.picture.mtime;
-    const pic = $("pic");
-    pic.querySelector("img").src = "picture?t=" + pictureMtime;
-    pic.querySelector("div").textContent = state.picture.name;
-    pic.hidden = false;
-    pic.classList.remove("fresh"); void pic.offsetWidth; pic.classList.add("fresh");
-  }
+  showMedia(state);
+  showJobs(state.jobs);
   if (state.rev !== newestRev && state.bytes) {
     // A smaller revision too: live.py follows another Blender now.
     if (state.rev < newestRev) pinned = false;
@@ -486,8 +526,17 @@ $("wire").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire)
 $("cam").onclick = (e) => { useSceneCam = !useSceneCam; e.target.classList.toggle("on", useSceneCam); };
 $("play").onclick = (e) => { const on = e.target.classList.toggle("on"); if (mixer) mixer.timeScale = on ? 1 : 0; };
 $("steps").querySelector(".head").onclick = () => $("steps").classList.toggle("closed");
-$("pic").onclick = () => { $("big").querySelector("img").src = $("pic").querySelector("img").src; $("big").hidden = false; };
-$("big").onclick = () => { $("big").hidden = true; };
+$("pic").onclick = () => {
+  const small = $("pic").querySelector("video"), big = $("big").querySelector("video"), img = $("big").querySelector("img");
+  const isVideo = !small.hidden;
+  img.hidden = isVideo; big.hidden = !isVideo;
+  if (isVideo) { big.src = small.src; big.currentTime = small.currentTime; big.play().catch(() => {}); }
+  else img.src = $("pic").querySelector("img").src;
+  $("big").hidden = false;
+};
+function closeBig() { $("big").hidden = true; const v = $("big").querySelector("video"); v.pause(); }
+// A click on the video's own controls does not close it.
+$("big").onclick = (e) => { if (e.target.tagName !== "VIDEO") closeBig(); };
 
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
