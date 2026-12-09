@@ -118,7 +118,7 @@ def test_start(directory, blender):
     time_start = time.monotonic()
     code, text = cli_process("start", "--blender", blender)
     seconds = time.monotonic() - time_start
-    state = json.loads(text) if code == 0 else {}
+    state = first_json(text) if code == 0 else {}
     pid = state.get("pid", 0)
     check("start brings up a headless Blender that answers, its state in one line",
           code == 0 and one_line(text) and state.get("blender") and
@@ -259,17 +259,22 @@ def test_names(directory, blender):
           (text_a.strip(), text_b.strip()) == ('"SceneA"', '"Scene"'), text_a + text_b)
     code, text = cli_process("--name", "a", "start", "--blender", blender)
     check("start of a name that runs: that one, no third Blender",
-          code == 0 and json.loads(text).get("pid") == started[0], text.strip())
+          code == 0 and first_json(text).get("pid") == started[0], text.strip())
     code, text = cli_process("--name", "c", "ping")
     check("a name no Blender has: no Blender, exit 2", code == 2 and
           text.strip() == client.NO_BLENDER, text.strip())
     code, text = cli_process("--name", "a b", "ping")
     check("a name with other characters: refused in one line", code == 2 and
           text.strip() == "A name of a Blender has only A-Z a-z 0-9 _ -", text.strip())
-    cli_process("--name", "a", "stop")
-    check("--name a stop ends a, b runs on", not client.pid_alive(started[0]) and
-          client.pid_alive(started[1]) and cli_process("--name", "b", "ping")[0] == 0,
-          str(started))
+    stopped = cli_process("--name", "a", "stop")
+    # Each part on its own in the line, with what stop said: red once on Ubuntu (bpy 5.3) and
+    # not seen again, so the next time says which part.
+    a_alive, b_alive = client.pid_alive(started[0]), client.pid_alive(started[1])
+    pinged = cli_process("--name", "b", "ping")
+    check("--name a stop ends a, b runs on", not a_alive and b_alive and pinged[0] == 0,
+          "{} stop: exit {} {!r}; a alive {}, b alive {}, ping b: exit {} {!r}".format(
+              started, stopped[0], stopped[1].strip(), a_alive, b_alive, pinged[0],
+              pinged[1].strip()[:200]))
     cli_process("--name", "b", "stop")
     check("and --name b stop ends b", not client.pid_alive(started[1]), str(started))
     return started

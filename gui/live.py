@@ -134,6 +134,8 @@ class Live:
         self.home = None
         self.picture = None  # {"path", "name", "mtime"}
         self.made = {}  # object name: [step that made it, step that changed it last]
+        # What the last look found made and changed, and the step it named for them (`late`).
+        self.seen = ([], [], 0)
         self.key = None
         self.stopped = False
 
@@ -225,6 +227,10 @@ class Live:
             steps = clientlib.history_steps(key)
             fingerprint, each = self.ask(blender, _in_blender(_FINGERPRINT))
             mark = (fingerprint, len(steps), steps[-1].get("time") if steps else None)
+            if last is not None and fingerprint == last[0] and len(steps) > last[1]:
+                # The scene as it was, the history longer: the client writes a step into it
+                # after its answer, so the scene of the last look may have been that step's.
+                self.late(steps, last[1])
             if mark != last and time.monotonic() >= after:
                 now = {name: h for name, h in each}
                 # What was there before live.py looked: made by a step it can not name.
@@ -243,11 +249,31 @@ class Live:
             for name in list(self.made):
                 if name not in now:
                     del self.made[name]
+            self.seen = ([], [], step)
             for name, h in now.items():
                 if name not in self.made:
                     self.made[name] = [step, step]
+                    self.seen[0].append(name)
                 elif before.get(name) != h:
                     self.made[name][1] = step
+                    self.seen[1].append(name)
+
+    def late(self, steps, count):
+        """The steps after the first `count` came into the history after Blender answered the
+        last look, the scene unchanged since: what that look found new, the newest of them that
+        changed the scene made it (not the step before, which `attribute` named then)."""
+        changed = [n for n in range(count + 1, len(steps) + 1) if steps[n - 1].get("changed")]
+        made, moved, step = self.seen
+        if not changed or step != count:
+            return
+        with self.lock:
+            for name in made:
+                if self.made.get(name) == [step, step]:
+                    self.made[name] = [changed[-1], changed[-1]]
+            for name in moved:
+                if name in self.made and self.made[name][1] == step:
+                    self.made[name][1] = changed[-1]
+            self.seen = ([], [], changed[-1])
 
     def export(self, blender, key, steps, count):
         path = os.path.join(clientlib.session_dir(), "live-{:s}.glb".format(key))
