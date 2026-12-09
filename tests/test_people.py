@@ -85,6 +85,15 @@ def test_walk_to():
     check("a list of two armatures: one line, not one of them taken", passed, text)
 
 
+def test_figure_check():
+    new_scene()
+    get('figure(name="Face")\ncamera((0, -3, 1.7), (0, 0, 1.6))\n'
+        'light("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: a figure's face has no colors no real surface has (eyes not too black)",
+          "albedo" not in text, text.strip().replace("\n", " | ")[:300])
+
+
 def test_idle_gesture():
     new_scene()
     found = get('clear(120)\n'
@@ -209,7 +218,8 @@ def main():
         try:
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
-            for test in (test_walk_to, test_idle_gesture, test_crowd, test_chase, test_help):
+            for test in (test_walk_to, test_figure_check, test_idle_gesture, test_crowd,
+                         test_chase, test_help):
                 test()
         finally:
             os.chdir(HERE)
