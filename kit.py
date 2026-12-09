@@ -2920,6 +2920,13 @@ def origin(ob, where="BOTTOM"):
 # groups Blender ships, Array and Mirror in one call. Each saves the agent a page of bmesh or
 # modifier code that it would otherwise get wrong first (normals inside, open caps, 5.x names).
 
+def _ground_mat(mat):
+    """mat, or for None a plain grass: ground with no material renders a flat gray."""
+    if mat is not None:
+        return mat
+    return bpy.data.materials.get("Grass") or pbr("Grass", "#5d7a3e", roughness=0.9)
+
+
 def _shape_object(name, data, mat, loc=(0, 0, 0), rot=(0, 0, 0)):
     """A new object of the data in the active collection, with the material. An object of that
     name is replaced, so a step that runs again makes no Name.001."""
@@ -3671,7 +3678,7 @@ def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, n
             loc=(0, 0, 0)):
     """Rolling ground: a grid size by size meters of detail by detail squares, centered on loc,
     raised by fractal noise from 0 to height. seed: another landscape; roughness 0 to 1: smooth
-    hills to rugged ones. UVs, smooth shading. Returns it."""
+    hills to rugged ones. UVs, smooth shading. mat None: a plain grass. Returns it."""
     if not isinstance(detail, int) or not 1 <= detail <= 512:
         raise ValueError("terrain: detail is 1 to 512 squares a side, not {!r}".format(detail))
     if not 0 <= roughness <= 1:
@@ -3700,13 +3707,13 @@ def terrain(size=20.0, height=2.0, seed=0, detail=64, roughness=0.5, mat=None, n
         (index % count) / detail, (index // count) / detail)])
     data.update()
     data.shade_smooth()
-    return _shape_object(name, data, mat, loc)
+    return _shape_object(name, data, _ground_mat(mat), loc)
 
 
 def rock(size=1.0, seed=0, detail=3, roughness=0.4, mat=None, name="Rock", loc=(0, 0, 0)):
     """A stone: a sphere of `detail` (1 to 5) subdivisions dented by noise (roughness 0 to 1),
     squashed, with a flat base; size meters at its longest side, its lowest point at loc so it
-    lies on the ground there. seed: another stone. Returns it."""
+    lies on the ground there. seed: another stone. mat None: a gray stone. Returns it."""
     import bmesh
     if not isinstance(detail, int) or not 1 <= detail <= 5:
         raise ValueError("rock: detail is 1 to 5, not {!r}".format(detail))
@@ -3747,6 +3754,8 @@ def rock(size=1.0, seed=0, detail=3, roughness=0.4, mat=None, name="Rock", loc=(
     bm.to_mesh(data)
     bm.free()
     _smooth(data, 40)
+    if mat is None:
+        mat = bpy.data.materials.get("Stone") or pbr("Stone", "#7a756c", roughness=0.85)
     return _shape_object(name, data, mat, loc)
 
 
@@ -4396,8 +4405,8 @@ def from_heightmap(image, size=20.0, height=2.0, detail=128, mat=None, name="Hei
                    loc=(0, 0, 0)):
     """Ground from a picture: white high, black low. A grid size meters along the longer side
     of the picture (the other side as the picture is), detail squares along it, z 0 to height
-    by the brightness there; UVs over the picture. image: a file or a loaded image. Returns
-    it."""
+    by the brightness there; UVs over the picture. image: a file or a loaded image. mat None:
+    a plain grass. Returns it."""
     import numpy as np
     if not isinstance(detail, int) or not 1 <= detail <= 1024:
         raise ValueError("from_heightmap: detail is 1 to 1024 squares, not {!r}".format(detail))
@@ -4448,7 +4457,7 @@ def from_heightmap(image, size=20.0, height=2.0, detail=128, mat=None, name="Hei
         us[index % count], vs[index // count])])
     data.update()
     data.shade_smooth()
-    return _shape_object(name, data, mat, loc)
+    return _shape_object(name, data, _ground_mat(mat), loc)
 
 
 # The node groups Blender ships with its data files (datafiles/assets), by file: {path: names}.
@@ -9962,6 +9971,7 @@ def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=9
     rocks = int(round(rock_rate * hectares * 4)) if rocks is None else int(rocks)
     rng = random.Random(seed)
     _env_children_remove(name)
+    grass = bpy.data.materials.get("Grass")
     ground = terrain(size, height, seed=seed, detail=detail, roughness=rough, name=name,
                      loc=(0, 0, 0))
     level = None
@@ -9990,6 +10000,8 @@ def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=9
                       slope=30 if kind == "alpine" else 35)
     mesh.materials.clear()
     mesh.materials.append(mat)
+    if grass is None and "Grass" in bpy.data.materials and not bpy.data.materials["Grass"].users:
+        bpy.data.materials.remove(bpy.data.materials["Grass"])  # terrain()'s, not used here
     made = []
     if level is not None:
         sea_ob = water(name + " Water", size=size * 3, waves=0.15, choppy=0.5,
