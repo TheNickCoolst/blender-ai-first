@@ -2380,6 +2380,15 @@ def _hint_line(exc, code, message, suggested, hints):
     if any(h.startswith("hint: ") for h in hints):
         return None  # A known fix (a name 5.x renamed) beats a name spelled alike.
     closes = [h[len("close: "):].split(", ") for h in hints if h.startswith("close: ")]
+    if not suggested and isinstance(exc, NameError) and _state is not None:
+        # Python 3.11 (Blender 4.x) puts no "Did you mean" into the text of a NameError.
+        import builtins
+        import difflib
+
+        wrong = getattr(exc, "name", None)
+        if isinstance(wrong, str):
+            names = [n for n in list(_state.namespace) + dir(builtins) if not n.startswith("_")]
+            suggested = difflib.get_close_matches(wrong, names, 1, 0.8)
     if suggested:
         right = suggested[0]
     elif closes and len(closes[0]) == 1 and not closes[0][0].endswith("..."):

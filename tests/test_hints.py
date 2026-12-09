@@ -358,9 +358,12 @@ def test_fix(seen):
         again = cli("run", "--quiet", "-c", "\n".join(lines))[0] if exit_code == 1 else None
         check("fix: " + what + ": the line fixed, last, and it runs",
               exit_code == 1 and text.rstrip("\n").endswith(fix) and again == 0, short(text))
-    exit_code, text = cli("run", "--quiet", "-c", "bpy.context.scene.eevee.use_soft_shadows = True")
-    check("no fix: line where a known fix of 5.x names the way (a name spelled alike would mislead)",
-          exit_code == 1 and "fix: " not in text, short(text))
+    if run("result = bpy.app.version >= (5, 0, 0)").strip() == "true":
+        # 4.x still has use_soft_shadows.
+        exit_code, text = cli("run", "--quiet", "-c",
+                              "bpy.context.scene.eevee.use_soft_shadows = True")
+        check("no fix: line where a known fix of 5.x names the way (a name spelled alike "
+              "would mislead)", exit_code == 1 and "fix: " not in text, short(text))
     exit_code, text = cli("run", "--quiet", "-c", "bpy.data.objects['Q']")
     check("no fix: line without one sure name", exit_code == 1 and "fix: " not in text,
           short(text))
