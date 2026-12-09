@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove objects, unused data; set frame range
+  clear(frames=1, fps=24)   remove objects, unused data; frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -168,7 +168,26 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
       point, facing it) over frames, the wheels rolling
 Run again: replaced.
-## nature: trees, terrain, rocks, ground from a picture
+## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
+  building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
+      bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
+      loc=(0,0,0), rot_z=0)   storeys of windows set in, one each bay m; a door in the
+      front (-y); roof "flat" (parapet) or "gable"; one closed mesh on loc
+  road(points, width=6.0, sidewalk=2.0, curb=0.15, smooth=True, lines=True, on=None,
+      mat=None, side_mat=None, name="Road")   a street along points or a curve: asphalt, a
+      dashed middle line, raised sidewalks (0: none); on: a ground it follows; UVs in m
+  town(blocks=(3,3), block=40.0, street=10.0, floors=(2,8), lots=2, parks=0.15, seed=0,
+      name="Town", loc=(0,0,0))   blocks of buildings (lots x lots a block, random walls,
+      floors lowest to highest), streets between, some lots a park with a tree; the
+      children of the empty returned
+  weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0,0,0), wind=(0.0,0.0),
+      seed=0, name=None)   "rain" (streaks) or "snow" falling over area x area m from height,
+      full from frame one; amount 0.2 light to 3 heavy; wind (x, y) m/s; bake() for --every
+  clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drift=(3.0,0.0),
+      seed=0, name="Clouds")   a layer of soft puffs height m up over cover (0 to 1) of
+      the sky, scale m across, moving drift m/s, casting shadows; no volume: fast
+The same seed the same town. Run again: replaced. Whole landscapes: help nature.
+## nature: trees, terrain, rocks, ground from a picture, whole landscapes
   plant(height=4, kind="leafy", seed=0, bark=None, leaves=None, name="Tree", loc=(0,0,0))
       a tree: "leafy" or "pine", standing on loc, exactly height tall; bark, leaves:
       materials
@@ -180,6 +199,13 @@ Run again: replaced.
   from_heightmap(image, size=20, height=2, detail=128, mat=None, name="Heightmap",
       loc=(0,0,0))   ground from a picture: white high, black low; size along its longer
       side; UVs over it
+  terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", snow=None,
+      sand=None, heights=(0.0,10.0), slope=35)   ground colored by world height (low to
+      high over heights m), steep rock past slope degrees, snow on high flat parts, sand
+      below a height
+  landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=96,
+      name="Landscape", loc=(0,0,0))   all in one: "meadow" "forest" "alpine" "desert"
+      "island" (sea round it): terrain, terrain_mat, trees and rocks on flat ground
 Stones or trees on it: scatter(ob, n, on=ground), help arrange. The same seed makes the same
 shape, another seed another one. Run again: replaced.
 ## arrange: copies at random or on a circle, line up, space, fit
@@ -434,6 +460,7 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   hair(ob, length=0.1, count=2000, color="#3b2a1e", above=None, group=None, curl=0.0,
       clump=0.0, thickness=0.002, seed=0)   strands out of ob's surface, only above a height
       (m) or in a vertex group; curl, clump 0 to 1: twisted, in tufts; Cycles and EEVEE
+Rain, snow, clouds: help outdoors.
 ## render: settings and output
   render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
       device="CPU", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
@@ -9131,6 +9158,704 @@ def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=
     _people_keys(cam, "rotation_euler", rows_rot)
     scene.frame_set(keep)
     return cam
+
+
+# Environments: buildings, streets and a town of blocks; weather and clouds; a whole landscape
+# with its ground colored by height and slope. An agent asked for "a street at dusk" or "an
+# alpine valley" otherwise builds every wall, window and tree by hand.
+
+# Materials the environment helpers make when none is given: name, color, roughness, metallic.
+_ENV_MATERIALS = {
+    "glass": ("Window Glass", "#2c3a46", 0.05, 0.0), "door": ("Door", "#4a3a30", 0.6, 0.0),
+    "roof": ("Roof", "#5a4a44", 0.8, 0.0), "sidewalk": ("Sidewalk", "#a8a49c", 0.85, 0.0)}
+# The walls of town(): plaster, brick, stone and concrete.
+_TOWN_WALLS = ("#d8cdb8", "#c9a98a", "#b8775a", "#9e9a94", "#e3dfd4", "#c4b49a", "#8f6f5c",
+               "#d2c2a0")
+
+
+def _env_mat(mat, kind):
+    """The material mat stands for (as add() takes it), or the environment's own of that
+    kind, made once."""
+    if mat is not None:
+        return _mat(mat)
+    name, color, roughness, metallic = _ENV_MATERIALS[kind]
+    found = bpy.data.materials.get(name)
+    return found if found is not None else pbr(name, color, roughness=roughness,
+                                               metallic=metallic)
+
+
+def _env_children_remove(name):
+    """Remove what a helper made for the object of this name before: its children marked as
+    made by it (run again: replaced, no copies)."""
+    _remove([ob for ob in bpy.data.objects if ob.get("aif_made_by") == name])
+
+
+def _facade(bm, start, along, length, floors, storey, window, bay, door):
+    """One wall of building() in bm: a grid of faces from start along the direction along
+    (outward is along x up), its window faces and door faces returned as lists."""
+    up = Vector((0.0, 0.0, 1.0))
+    bays = max(1, int(length / bay + 0.5))
+    wide = length / bays
+    win_w = min(window[0], wide * 0.8)
+    win_h = min(window[1], storey * 0.8)
+    sill = max(0.1, (storey - win_h) * 0.45)
+    us = []
+    for b in range(bays):
+        us += [b * wide, b * wide + (wide - win_w) / 2, b * wide + (wide + win_w) / 2]
+    us.append(length)
+    vs = []
+    for f in range(floors):
+        vs += [f * storey, f * storey + sill, f * storey + sill + win_h]
+    vs.append(floors * storey)
+    grid = [[bm.verts.new(start + along * u + up * v) for u in us] for v in vs]
+    windows, doors = [], []
+    middle = 3 * (bays // 2) + 1
+    for j in range(len(vs) - 1):
+        for i in range(len(us) - 1):
+            face = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+            if i % 3 != 1:
+                continue
+            if door and i == middle and j in (0, 1):
+                doors.append(face)
+            elif j % 3 == 1:
+                windows.append(face)
+    return windows, doors, grid[0], grid[-1]
+
+
+def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
+             bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
+             loc=(0, 0, 0), rot_z=0):
+    """A building width (x) by depth (y) meters, floors storeys of storey meters, standing on
+    loc: walls with rows of windows (w, h meters) set in, one each bay meters along a wall, a
+    door in the middle of the front (-y) unless door=False; roof "flat" (a parapet round it)
+    or "gable" (the ridge along the longer side). One closed mesh; materials wall, glass,
+    roof_mat (None: made once) and a door. Again: replaced. Returns it."""
+    import bmesh
+    if not isinstance(floors, int) or not 1 <= floors <= 200:
+        raise ValueError("building: floors is a whole number 1 to 200, not {!r}".format(floors))
+    if width <= 1 or depth <= 1 or storey < 2.2 or bay < 1:
+        raise ValueError("building: width and depth over 1 m, storey 2.2 m or more, bay 1 m or "
+                         "more, not {!r}, {!r}, {!r}, {!r}".format(width, depth, storey, bay))
+    if roof not in ("flat", "gable"):
+        raise ValueError("building: roof is \"flat\" or \"gable\", not {!r}".format(roof))
+    if len(window) != 2 or min(window) <= 0:
+        raise ValueError("building: window is (width, height) in meters, not {!r}".format(window))
+    w, d, top = width / 2, depth / 2, floors * storey
+    bm = bmesh.new()
+    corners = [Vector((-w, -d, 0)), Vector((w, -d, 0)), Vector((w, d, 0)), Vector((-w, d, 0))]
+    windows, doors, low, high = [], [], [], []
+    for side in range(4):
+        start, end = corners[side], corners[(side + 1) % 4]
+        made = _facade(bm, start, (end - start).normalized(), (end - start).length, floors,
+                       storey, window, bay, door and side == 0)
+        windows += made[0]
+        doors += made[1]
+        # The rows at the foot and the top, each corner once: the floor and the roof meet
+        # every vertex of the walls there, no edge ends on the middle of another.
+        low.append(made[2][:-1])
+        high.append([v.co.copy() for v in made[3]])
+    bm.faces.new([v for row in reversed(low) for v in reversed(row)])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-4)
+    at = {tuple(round(c, 4) for c in v.co): v for v in bm.verts if v.co.z > top - 1e-4}
+    high = [[at[tuple(round(c, 4) for c in co)] for co in row] for row in high]
+    roofs = []
+    if roof == "flat":
+        cap = bm.faces.new([v for row in high for v in row[:-1]])
+        bmesh.ops.inset_region(bm, faces=[cap], thickness=min(0.3, w / 4, d / 4), depth=0.0)
+        bmesh.ops.translate(bm, verts=list(cap.verts), vec=(0.0, 0.0, -0.4))
+        roofs.append(cap)
+    else:
+        # The ridge along the longer side: the walls there carry the slopes, the others gables.
+        first = 0 if width >= depth else 1
+        half = d if first == 0 else w
+        rise = half * math.tan(math.radians(32))
+        ridge = []
+        for side in (first + 1, (first + 3) % 4):
+            row = high[side]
+            middle = (row[0].co + row[-1].co) / 2
+            ridge.append(bm.verts.new(middle + Vector((0.0, 0.0, rise))))
+        # Slopes: the wall's top row and the ridge back; gables: the wall's top row and its
+        # ridge point.
+        roofs.append(bm.faces.new(high[first] + [ridge[0], ridge[1]]))
+        roofs.append(bm.faces.new(high[(first + 2) % 4] + [ridge[1], ridge[0]]))
+        bm.faces.new(high[first + 1] + [ridge[0]])
+        bm.faces.new(high[(first + 3) % 4] + [ridge[1]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    # Out, also where the n-gons of a gable fooled the guess of recalc.
+    if bm.calc_volume(signed=True) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    # The windows and the door set into the wall: their faces pushed in, the reveals wall.
+    if windows:
+        bmesh.ops.inset_individual(bm, faces=windows, thickness=0.0, depth=-0.12)
+    if doors:
+        bmesh.ops.inset_region(bm, faces=doors, thickness=0.0, depth=-0.15)
+    for face in windows:
+        face.material_index = 1
+    for face in roofs:
+        face.material_index = 2
+    for face in doors:
+        face.material_index = 3
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    ob = _shape_object(name, data, wall if wall is not None else "#d8cdb8", loc,
+                       (0, 0, rot_z))
+    for mat in (_env_mat(glass, "glass"), _env_mat(roof_mat, "roof"), _env_mat(None, "door")):
+        data.materials.append(mat)
+    ob["aif_floors"] = floors
+    return ob
+
+
+def _env_ground(on, x, y, depsgraph):
+    """The height of the surface of the object on under (x, y) in the world, or None."""
+    shown = on.evaluated_get(depsgraph)
+    inverse = on.matrix_world.inverted()
+    top = max((on.matrix_world @ Vector(c)).z for c in shown.bound_box) + 10.0
+    origin = inverse @ Vector((x, y, top))
+    direction = (inverse.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, where, _normal, _index = shown.ray_cast(origin, direction)
+    return (on.matrix_world @ where).z if hit else None
+
+
+def road(points, width=6.0, sidewalk=2.0, curb=0.15, smooth=True, lines=True, on=None,
+         mat=None, side_mat=None, name="Road"):
+    """A street along the points [(x, y, z), ...] or a curve object: a road width meters wide
+    (a dashed white middle line unless lines=False), sidewalks sidewalk meters wide on both
+    sides (0: none) curb meters higher; smooth: round bends through the points. on: a ground
+    (terrain()) it follows, else the points' height. One closed mesh, UVs in meters (u
+    across, v along). Again: replaced. Returns it."""
+    import bmesh
+    if width <= 0 or sidewalk < 0 or curb < 0:
+        raise ValueError("road: width over 0, sidewalk and curb 0 or more, not {!r}, {!r}, "
+                         "{!r}".format(width, sidewalk, curb))
+    if isinstance(points, bpy.types.Object):
+        if points.type != 'CURVE' or not points.data.splines:
+            raise ValueError("road: {:s} is no curve with a spline".format(points.name))
+        bpy.context.view_layer.update()
+        place = points.matrix_world.copy()
+        samples = [place @ Vector(p) for p in _shape_samples(points.data.splines[0])[0]]
+    else:
+        data = bpy.data.curves.new(".aif-path", 'CURVE')
+        try:
+            samples = _shape_samples(_shape_spline(data, points, False, smooth))[0]
+        finally:
+            bpy.data.curves.remove(data)
+    path = []
+    for point in samples:
+        point = Vector(point)
+        if not path or (point.xy - path[-1].xy).length > 1e-6:
+            path.append(point)
+    if len(path) < 2:
+        raise ValueError("road: the path has no length")
+    ground = _object_of(on, "ground") if on is not None else None
+    if ground is not None:
+        # On a ground a cross section each meter at most, so no hill shows between two.
+        fine = [path[0]]
+        for point in path[1:]:
+            steps = max(1, int(math.ceil((point.xy - fine[-1].xy).length / 1.0)))
+            start = fine[-1]
+            fine += [start.lerp(point, s / steps) for s in range(1, steps + 1)]
+        path = fine
+    depsgraph = bpy.context.evaluated_depsgraph_get() if ground is not None else None
+    half, outer = width / 2, width / 2 + sidewalk
+    # The cross section from left to right: (across, up); the road's top at 0.
+    if sidewalk:
+        profile = [(-outer, -0.3), (-outer, curb), (-half, curb), (-half, 0.0), (half, 0.0),
+                   (half, curb), (outer, curb), (outer, -0.3)]
+    else:
+        profile = [(-half, -0.3), (-half, 0.0), (half, 0.0), (half, -0.3)]
+    count = len(profile)
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    rings, distance = [], [0.0]
+    for i, point in enumerate(path):
+        if i:
+            distance.append(distance[-1] + (point.xy - path[i - 1].xy).length)
+        ahead = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)])
+        ahead = Vector((ahead.x, ahead.y, 0.0)).normalized()
+        left = Vector((-ahead.y, ahead.x, 0.0))
+        z = point.z
+        if ground is not None:
+            heights = [_env_ground(ground, *(point + left * s).xy, depsgraph)
+                       for s in (-outer, -outer / 2, 0.0, outer / 2, outer)]
+            heights = [h for h in heights if h is not None]
+            z = (max(heights) if heights else z) + 0.03
+        base = Vector((point.x, point.y, z))
+        # Mitered: as wide across a bend as on the straight.
+        before = path[i] - path[i - 1] if i else path[1] - path[0]
+        miter = max(0.5, abs(Vector((before.x, before.y, 0.0)).normalized().dot(ahead)))
+        rings.append([bm.verts.new(base - left * (s / miter) + Vector((0, 0, h)))
+                      for s, h in profile])
+    faces = []
+    for i in range(len(rings) - 1):
+        for k in range(count - 1):
+            face = bm.faces.new((rings[i][k], rings[i + 1][k], rings[i + 1][k + 1],
+                                 rings[i][k + 1]))
+            face.material_index = 0 if k == (3 if sidewalk else 1) else 1
+            for loop, (row, col_) in zip(face.loops, ((i, k), (i + 1, k), (i + 1, k + 1),
+                                                      (i, k + 1))):
+                loop[uv].uv = (profile[col_][0], distance[row])
+            faces.append(face)
+        bottom = bm.faces.new((rings[i][count - 1], rings[i + 1][count - 1], rings[i + 1][0],
+                               rings[i][0]))
+        bottom.material_index = 1
+        faces.append(bottom)
+    faces.append(bm.faces.new(rings[0]))
+    faces.append(bm.faces.new(list(reversed(rings[-1]))))
+    for face in faces[-2:]:
+        face.material_index = 1
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    if mat is None:
+        mat = bpy.data.materials.get("Asphalt" if not lines else "Asphalt lines")
+        if mat is None:
+            mat = _road_material("Asphalt lines" if lines else "Asphalt", lines)
+    ob = _shape_object(name, data, mat)
+    data.materials.append(_env_mat(side_mat, "sidewalk"))
+    ob["aif_road_length"] = round(distance[-1], 3)
+    return ob
+
+
+def _road_material(name, lines):
+    """Dark asphalt, rough, with a fine grain; lines: a dashed white line 0.15 m wide down
+    the middle (u 0 in the UVs of road()), 3 m of line, 3 m of gap."""
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    text = '''
+coords = Coords()
+grain = Noise(coords.Object, Scale=40, Detail=6)
+dark = ColorRamp(grain.Fac, stops=[(0.3, "#2a2a2c"), (0.7, "#3c3b3a")])
+'''
+    if lines:
+        text += '''
+uvs = SeparateXYZ(coords.UV)
+off = Math(uvs.X, operation="ABSOLUTE")
+thin = Math(off, 0.075, operation="LESS_THAN")
+dash = Math(uvs.Y, 6.0, operation="FLOORED_MODULO")
+on = Math(dash, 3.0, operation="LESS_THAN")
+paint = Math(thin, on, operation="MULTIPLY")
+color = Mix(paint, dark, "#e8e6df", data_type="RGBA")
+rough = MapRange(paint, To_Min=0.9, To_Max=0.6)
+surface = Principled(Base_Color=color, Roughness=rough)
+'''
+    else:
+        text += "surface = Principled(Base_Color=dark, Roughness=0.9)\n"
+    nodes(mat, text + "Output(Surface=surface)\n")
+    return mat
+
+
+def town(blocks=(3, 3), block=40.0, street=10.0, floors=(2, 8), lots=2, parks=0.15, seed=0,
+         name="Town", loc=(0, 0, 0)):
+    """A town of blocks (columns, rows) of block meters square with streets street meters wide
+    between and round them, centered on loc: each block a raised sidewalk of lots x lots lots,
+    on each a building() of floors (lowest, highest) storeys, of a random wall and roof; a
+    share parks of the lots a lawn with a tree. One ground of asphalt; everything a child of
+    the empty returned. The same seed the same town. Again: replaced."""
+    if len(blocks) != 2 or min(blocks) < 1 or blocks[0] * blocks[1] > 400:
+        raise ValueError("town: blocks is (columns, rows), 1 or more each, 400 blocks at most, "
+                         "not {!r}".format(blocks))
+    if block < 8 or street < 3:
+        raise ValueError("town: block 8 m or more, street 3 m or more, not {!r}, {!r}".format(
+            block, street))
+    if not isinstance(lots, int) or not 1 <= lots <= 6:
+        raise ValueError("town: lots is 1 to 6 a side, not {!r}".format(lots))
+    if len(floors) != 2 or not 1 <= floors[0] <= floors[1] <= 200:
+        raise ValueError("town: floors is (lowest, highest), 1 to 200, not {!r}".format(floors))
+    rng = random.Random(seed)
+    _env_children_remove(name)
+    holder = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(holder)
+    _replace(name, holder)
+    holder.empty_display_size = block / 4
+    made = []
+    columns, rows = blocks
+    pitch = block + street
+    size_x, size_y = columns * pitch + street, rows * pitch + street
+    ground = add("plane", _road_material("Asphalt", False), name + " Ground",
+                 scale=(size_x, size_y, 1), size=1)
+    made.append(ground)
+    walk = _env_mat(None, "sidewalk")
+    lawn = bpy.data.materials.get("Lawn") or pbr("Lawn", "#4f7a32", roughness=0.9)
+    tree = None
+    curb, lot = 0.15, block / lots
+    for i in range(columns):
+        for j in range(rows):
+            cx = (i - (columns - 1) / 2) * pitch
+            cy = (j - (rows - 1) / 2) * pitch
+            slab = add("cube", walk, "{:s} Block {:d}-{:d}".format(name, i + 1, j + 1),
+                       loc=(cx, cy, curb / 2), scale=(block, block, curb), size=1)
+            made.append(slab)
+            for a in range(lots):
+                for b in range(lots):
+                    lx = cx + (a - (lots - 1) / 2) * lot
+                    ly = cy + (b - (lots - 1) / 2) * lot
+                    label = "{:s} {:d}-{:d}-{:d}".format(name, i + 1, j + 1, a * lots + b + 1)
+                    if rng.random() < parks:
+                        park = add("cube", lawn, label + " Park", loc=(lx, ly, curb + 0.01),
+                                   scale=(lot - 2.0, lot - 2.0, 0.04), size=1)
+                        made.append(park)
+                        if tree is None:
+                            tree = plant(min(9.0, lot * 0.6), seed=seed, name=name + " Tree",
+                                         loc=(lx, ly, curb + 0.03))
+                            made.append(tree)
+                        else:
+                            copy = dup(tree, loc=(lx, ly, curb + 0.03), rot=(0, 0, rng.uniform(
+                                0, 360)), name=label + " Tree")
+                            made.append(copy)
+                        continue
+                    count = rng.randint(floors[0], floors[1])
+                    # The front to the street: the south row to -y, the north row to +y (more
+                    # than two lots a side: any way, the inner ones have no street).
+                    face = rng.choice((0, 90, 180, 270)) if lots > 2 else \
+                        (180 if b == lots - 1 and lots > 1 else 0)
+                    wide = lot - rng.uniform(2.0, 4.0)
+                    deep = lot - rng.uniform(2.0, 4.0)
+                    made.append(building(
+                        count, wide, deep, storey=rng.choice((3.0, 3.2, 3.5)),
+                        roof="gable" if count <= 3 and rng.random() < 0.6 else "flat",
+                        wall=rng.choice(_TOWN_WALLS), name=label, loc=(lx, ly, curb - 0.05),
+                        rot_z=face))
+    for ob in made:
+        ob["aif_made_by"] = name
+        ob.parent = holder
+    holder.location = loc
+    bpy.context.view_layer.update()
+    return holder
+
+
+def weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0, 0, 0), wind=(0.0, 0.0),
+            seed=0, name=None):
+    """Rain or snow falling over an area x area meters square centered on at, from height
+    meters above it: kind "rain" (streaks at 9 m/s) or "snow" (flakes at 1 m/s, drifting);
+    amount 1 a steady fall (0.2 light, 3 a downpour); wind (x, y) m/s blows it aslant. Full
+    from the first frame (it starts falling before), particles from a hidden cloud plane:
+    bake() keeps them for render --every. Again: replaced. Returns the plane."""
+    import bmesh
+    if kind not in ("rain", "snow"):
+        raise ValueError("weather: kind is \"rain\" or \"snow\", not {!r}".format(kind))
+    if area <= 0 or amount <= 0 or height <= 0:
+        raise ValueError("weather: area, amount and height over 0, not {!r}, {!r}, {!r}".format(
+            area, amount, height))
+    name = name or kind.capitalize()
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    speed, per_square, size = (9.0, 25.0, 0.3) if kind == "rain" else (1.0, 6.0, 0.025)
+    _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
+    data = bpy.data.meshes.new(name)
+    half = area / 2
+    data.from_pydata([(-half, -half, 0), (-half, half, 0), (half, half, 0), (half, -half, 0)],
+                     [], [(0, 1, 2, 3)])
+    sky = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(sky)
+    sky.location = (at[0], at[1], at[2] + height)
+    sky.display_type = 'WIRE'
+    sky.show_instancer_for_render = sky.show_instancer_for_viewport = False
+    # The drop or flake the particles show, far below and out of the render.
+    bit_name = name + " Drop" if kind == "rain" else name + " Flake"
+    bit = bpy.data.objects.get(bit_name)
+    if bit is None:
+        mesh = bpy.data.meshes.new(bit_name)
+        bm = bmesh.new()
+        if kind == "rain":
+            # 1 long along Y, the axis particles turn along their velocity ('VEL'); 4 cm
+            # thick, a streak 0.3 m long once scaled, as a falling drop looks in a frame.
+            made = bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.02,
+                                         radius2=0.02, depth=1.0)
+            bmesh.ops.rotate(bm, verts=made["verts"], cent=(0, 0, 0),
+                             matrix=Matrix.Rotation(math.pi / 2, 3, 'X'))
+        else:
+            bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.5)
+        bm.to_mesh(mesh)
+        bm.free()
+        bit = bpy.data.objects.new(bit_name, mesh)
+        scene.collection.objects.link(bit)
+    if kind == "rain":
+        look = bpy.data.materials.get("Rain") or pbr("Rain", "#cfd8e0", roughness=0.15)
+        bsdf = look.node_tree.nodes.get("Principled BSDF") if look.node_tree else None
+        if bsdf is not None and "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = 0.5
+    else:
+        look = bpy.data.materials.get("Snow") or pbr("Snow", "#f4f6f8", roughness=0.7)
+    bit.data.materials.clear()
+    bit.data.materials.append(look)
+    bit.location = (0.0, 0.0, -1e4)
+    bit.hide_render = True
+    mod = sky.modifiers.new(name + " Particles", 'PARTICLE_SYSTEM')
+    system = mod.particle_system
+    system.seed = int(seed)
+    settings = system.settings
+    settings.name = name + " Particles"
+    fall = (height / speed) * fps
+    lifetime = fall * 1.05 + 2
+    first = scene.frame_start - lifetime
+    span = scene.frame_end - first
+    shown = per_square * amount * area * area
+    count = int(shown * span / lifetime)
+    if count > 200000:
+        import warnings
+        warnings.warn("weather: {:d} particles would fall, 200000 do: amount or area less"
+                      .format(count), stacklevel=2)
+        count = 200000
+    settings.count = max(1, count)
+    settings.frame_start, settings.frame_end = first, float(scene.frame_end)
+    settings.lifetime = lifetime
+    settings.emit_from = 'FACE'
+    settings.use_emit_random = True
+    settings.normal_factor = 0.0
+    settings.object_align_factor = (float(wind[0]), float(wind[1]), -speed)
+    settings.factor_random = 0.05 * speed
+    settings.effector_weights.gravity = 0.0
+    if kind == "snow":
+        settings.brownian_factor = 0.4
+    settings.render_type = 'OBJECT'
+    settings.instance_object = bit
+    settings.particle_size = size
+    settings.size_random = 0.4
+    # Streaks along the way they fall: the drop's long axis (Y) turned to the velocity.
+    settings.use_rotations = True
+    settings.rotation_mode = 'VEL' if kind == "rain" else 'NONE'
+    if kind == "rain":
+        settings.phase_factor = 0.0
+    system.point_cache.frame_start = int(math.floor(first))
+    system.point_cache.frame_end = scene.frame_end
+    sky["aif_weather"] = kind
+    bpy.context.view_layer.update()
+    return sky
+
+
+def clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drift=(3.0, 0.0),
+           seed=0, name="Clouds"):
+    """A layer of clouds height meters up, size meters square: soft-edged white puffs about
+    scale meters across over a share cover (0 to 1) of the sky, moving drift (x, y) m/s (keyed
+    over the frame range). They cast shadows from the sun. A plane, no volume: fast in EEVEE
+    and Cycles. Again: replaced. Returns it."""
+    if not 0 <= cover <= 1 or height <= 0 or size <= 0 or scale <= 0:
+        raise ValueError("clouds: cover 0 to 1, height, size and scale over 0, not {!r}, {!r}, "
+                         "{!r}, {!r}".format(cover, height, size, scale))
+    _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
+    half = size / 2
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([(-half, -half, 0), (half, -half, 0), (half, half, 0), (-half, half, 0)],
+                     [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    ob.location = (0.0, 0.0, height)
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    rng = random.Random(seed)
+    # The noise in meters (object space), one puff about `scale` across; the threshold from the
+    # cover: more cover, more of the noise counts as cloud.
+    low = 0.62 - 0.32 * cover
+    found = nodes(mat, '''
+coords = Coords()
+move = Mapping(coords.Object, Location=({ox}, {oy}, 0), Scale=({s}, {s}, {s}))
+puff = Noise(move, Scale=1.0, Detail=6, Roughness=0.55)
+alpha = MapRange(puff.Fac, From_Min={low}, From_Max={high})
+surface = Principled(Base_Color="{color}", Roughness=1.0, Alpha=alpha,
+                     Emission_Color="{color}", Emission_Strength=0.5)
+Output(Surface=surface)
+'''.format(ox=rng.uniform(-500, 500), oy=rng.uniform(-500, 500), s=1.0 / scale, low=low,
+           high=low + 0.12, color=color))
+    ob.data.materials.append(mat)
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = 'DITHERED'
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    span = max(1, scene.frame_end - scene.frame_start)
+    move = found["move"]
+    start = Vector(move.inputs["Location"].default_value)
+    if drift[0] or drift[1]:
+        for frame, seconds in ((scene.frame_start, 0.0), (scene.frame_end, span / fps)):
+            # Moving the noise back moves the clouds forward.
+            move.inputs["Location"].default_value = (start.x - drift[0] * seconds,
+                                                     start.y - drift[1] * seconds, 0.0)
+            move.inputs["Location"].keyframe_insert("default_value", frame=frame)
+        for curve in _fcurves(mat.node_tree):
+            for point in curve.keyframe_points:
+                point.interpolation = 'LINEAR'
+            curve.extrapolation = 'LINEAR'
+    ob.visible_shadow = True
+    return ob
+
+
+def terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", snow=None,
+                sand=None, heights=(0.0, 10.0), slope=35):
+    """A material for ground (terrain(), from_heightmap()) colored by where it is in the world:
+    low at heights[0] to high at heights[1] meters, broken up by noise; steep (rock) where it
+    tilts more than slope degrees; snow: a color on the flatter parts over 80 % of the way up;
+    sand: a height in meters, sand colored below it (a beach). A fine bump. Again: rebuilt.
+    Returns it."""
+    if heights[1] <= heights[0]:
+        raise ValueError("terrain_mat: heights is (low, high) meters, high over low, not "
+                         "{!r}".format(heights))
+    if not 0 < slope < 90:
+        raise ValueError("terrain_mat: slope is 0 to 90 degrees, not {!r}".format(slope))
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    h0, h1 = float(heights[0]), float(heights[1])
+    span = h1 - h0
+    text = '''
+geo = ShaderNodeNewGeometry()
+pos = SeparateXYZ(geo.Position)
+grain = Noise(geo.Position, Scale=0.4, Detail=4)
+jitter = MapRange(grain.Fac, To_Min={j0}, To_Max={j1})
+z = Math(pos.Z, jitter, operation="ADD")
+t = MapRange(z, From_Min={h0}, From_Max={h1})
+base = ColorRamp(t, stops=[(0.0, "{low}"), (1.0, "{high}")])
+up = SeparateXYZ(geo.Normal)
+rock = MapRange(up.Z, From_Min={c0}, From_Max={c1})
+rocky = Mix(rock, base, "{steep}", data_type="RGBA")
+'''.format(j0=-0.12 * span, j1=0.12 * span, h0=h0, h1=h1, low=low, high=high,
+           c0=math.cos(math.radians(slope - 5)), c1=math.cos(math.radians(slope + 5)),
+           steep=steep)
+    if snow is not None:
+        text += '''
+cold = MapRange(z, From_Min={s0}, From_Max={s1})
+flat = Math(1.0, rock, operation="SUBTRACT")
+white = Math(cold, flat, operation="MULTIPLY")
+snowy = Mix(white, rocky, "{snow}", data_type="RGBA")
+'''.format(s0=h0 + 0.75 * span, s1=h0 + 0.85 * span, snow=snow)
+    if sand is not None:
+        text += '''
+beach = MapRange(z, From_Min={b1}, From_Max={b0})
+sandy = Mix(beach, {last}, "#d6c49a", data_type="RGBA")
+'''.format(b0=float(sand), b1=float(sand) + 0.4,
+           last="snowy" if snow is not None else "rocky")
+    text += '''
+fine = Noise(geo.Position, Scale=6.0, Detail=8)
+bump = Bump(Strength=0.25, Height=fine.Fac)
+surface = Principled(Base_Color={last}, Roughness=0.92, Normal=bump)
+Output(Surface=surface)
+'''.format(last="sandy" if sand is not None else "snowy" if snow is not None else "rocky")
+    nodes(mat, text)
+    return mat
+
+
+# The kinds of landscape(): terrain height and roughness; ground colors (low, high, steep,
+# snow, sand); trees (count per hectare, kinds); rocks per hectare; sea level as a share of
+# the height (None: no water).
+_LANDSCAPES = {
+    "meadow": (4.0, 0.35, ("#5a8a3a", "#7c8f4a", "#6b6052", None), 6, ("leafy",), 2, None),
+    "forest": (6.0, 0.45, ("#3f6b2c", "#56703a", "#5e5446", None), 80, ("pine", "leafy"), 3,
+               None),
+    "alpine": (26.0, 0.5, ("#4f7a34", "#77736a", "#6a6258", "#f2f4f6"), 15, ("pine",), 4,
+               None),
+    "desert": (6.0, 0.2, ("#d8b47a", "#c99a62", "#a4704a", None), 0, (), 1, None),
+    "island": (8.0, 0.45, ("#4f8a36", "#6d7f44", "#6b6052", None), 8, ("leafy",), 2, 0.3)}
+
+
+def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=96,
+              name="Landscape", loc=(0, 0, 0)):
+    """A whole landscape size meters square centered on loc: kind "meadow", "forest",
+    "alpine" (snow on the peaks), "desert" (dunes) or "island" (a sea round it, a beach):
+    terrain() with terrain_mat(), trees (plant()) and rocks on the flatter ground; trees,
+    rocks: how many (None: as the kind has them). The same seed the same land. Children of
+    the ground: "NAME Tree N", "NAME Rock N", "NAME Water". Again: replaced. Returns the
+    ground."""
+    if kind not in _LANDSCAPES:
+        raise ValueError("landscape: kind is one of {:s}, not {!r}".format(
+            ", ".join(_LANDSCAPES), kind))
+    if size <= 0:
+        raise ValueError("landscape: size is meters over 0, not {!r}".format(size))
+    height, rough, colors, tree_rate, kinds, rock_rate, sea = _LANDSCAPES[kind]
+    height *= max(0.5, min(2.0, size / 80.0))
+    hectares = size * size / 10000.0
+    trees = int(round(tree_rate * hectares)) if trees is None else int(trees)
+    rocks = int(round(rock_rate * hectares * 4)) if rocks is None else int(rocks)
+    rng = random.Random(seed)
+    _env_children_remove(name)
+    ground = terrain(size, height, seed=seed, detail=detail, roughness=rough, name=name,
+                     loc=(0, 0, 0))
+    level = None
+    mesh = ground.data
+    if kind == "desert":
+        # Dunes: long ridges across the wind, on the rolling ground.
+        offset = rng.uniform(0, 2 * math.pi)
+        for vert in mesh.vertices:
+            x, y = vert.co.x, vert.co.y
+            vert.co.z += height * 0.35 * abs(math.sin(x / size * 9.0 + 0.6 * math.sin(
+                y / size * 5.0) + offset))
+    if sea is not None:
+        # An island: the land falls toward the edges below the sea.
+        level = sea * height
+        for vert in mesh.vertices:
+            far = Vector((vert.co.x, vert.co.y)).length / (size / 2)
+            fall = max(0.0, min(1.0, 1.25 - far))
+            vert.co.z = vert.co.z * fall + (fall - 1.0) * height * 0.6
+    mesh.update()
+    top = max(v.co.z for v in mesh.vertices)
+    bottom = min(v.co.z for v in mesh.vertices)
+    low_c, high_c, steep_c, snow_c = colors
+    mat = terrain_mat(name + " Ground", low_c, high_c, steep_c, snow=snow_c,
+                      sand=level + 0.6 if level is not None else None,
+                      heights=(bottom if level is None else level, top),
+                      slope=30 if kind == "alpine" else 35)
+    mesh.materials.clear()
+    mesh.materials.append(mat)
+    made = []
+    if level is not None:
+        sea_ob = water(name + " Water", size=size * 3, waves=0.15, choppy=0.5,
+                       at=(0, 0, level))
+        made.append(sea_ob)
+    # Places for trees and rocks: on the ground, not too steep, over the sea and under the
+    # snow, apart from each other.
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    snowline = bottom + 0.7 * (top - bottom) if snow_c else None
+
+    def spots(count, gap, steepest):
+        found, tries = [], 0
+        while len(found) < count and tries < count * 60:
+            tries += 1
+            x = rng.uniform(-size * 0.46, size * 0.46)
+            y = rng.uniform(-size * 0.46, size * 0.46)
+            hit, where, normal, _index = ground.ray_cast(Vector((x, y, top + 10.0)),
+                                                         Vector((0.0, 0.0, -1.0)),
+                                                         depsgraph=depsgraph)
+            if not hit or normal.z < math.cos(math.radians(steepest)):
+                continue
+            if level is not None and where.z < level + 1.0:
+                continue
+            if snowline is not None and where.z > snowline:
+                continue
+            if any((where.xy - other.xy).length < gap for other in found):
+                continue
+            found.append(where)
+        return found
+    if trees:
+        masters = {}
+        for i, where in enumerate(spots(trees, 3.0, 25), 1):
+            plant_kind = kinds[(i - 1) % len(kinds)]
+            label = "{:s} Tree {:d}".format(name, i)
+            tall = rng.uniform(5.0, 11.0) if plant_kind == "pine" else rng.uniform(4.0, 8.0)
+            if plant_kind not in masters:
+                masters[plant_kind] = plant(tall, plant_kind, seed=seed + i, name=label,
+                                            loc=where)
+                made.append(masters[plant_kind])
+                continue
+            base = masters[plant_kind]
+            factor = tall / base.dimensions.z if base.dimensions.z else 1.0
+            made.append(dup(base, loc=where, rot=(0, 0, rng.uniform(0, 360)),
+                            scale=(factor,) * 3, name=label))
+    if rocks:
+        stone = bpy.data.materials.get("Stone") or pbr("Stone", "#7a756c", roughness=0.85)
+        first = None
+        for i, where in enumerate(spots(rocks, 1.5, 40), 1):
+            label = "{:s} Rock {:d}".format(name, i)
+            size_r = rng.uniform(0.4, 1.6)
+            if first is None or i <= 3:
+                made.append(rock(size_r, seed=seed + i, mat=stone, name=label,
+                                 loc=where - Vector((0, 0, 0.1 * size_r))))
+                first = made[-1]
+                continue
+            made.append(dup(first, loc=where - Vector((0, 0, 0.1 * size_r)),
+                            rot=(0, 0, rng.uniform(0, 360)),
+                            scale=(size_r / max(first.dimensions),) * 3, name=label))
+    for ob in made:
+        ob["aif_made_by"] = name
+        parent(ob, ground)
+    ground.location = loc
+    ground["aif_landscape"] = kind
+    return ground
 
 
 # -----------------------------------------------------------------------------
