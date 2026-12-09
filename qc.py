@@ -2,7 +2,7 @@
 
 It finds output that is broken: missing or black frames, a file that is gone, an empty camera
 view, lit materials without light, frames that repeat or flicker, a video that does not match
-its frames; and things placed wrong: floating, sunk into the ground, cut by the edge of the
+its frames; and things placed wrong: floating, sunk or buried in the ground, cut by the edge of the
 picture, left twice by a step that ran twice. The scene is checked before rendering, so a broken
 scene costs no render. It can not tell a good picture from a dull one, that stays a job for a
 person (see `client.py sheet`).
@@ -308,9 +308,12 @@ def _keyed(ob):
     return False
 
 
-def _surface_under(scene, depsgraph, name, x, y, z, lowest=False):
+def _surface_under(scene, depsgraph, name, x, y, z, lowest=False, rays=None):
     """(height, normal z, name) of the first surface straight under the point that is not part
-    of the object `name`. With `lowest` the last one that faces up: the floor. Or None."""
+    of the object `name`. With `lowest` the last one that faces up: the floor. Or None.
+    rays: a _DownRays of the scene, the same answer faster when it has many instances."""
+    if rays is not None:
+        return rays.under(name, x, y, z, lowest)
     from mathutils import Vector
     origin, down = Vector((x, y, z)), Vector((0.0, 0.0, -1.0))
     floor = None
@@ -325,6 +328,151 @@ def _surface_under(scene, depsgraph, name, x, y, z, lowest=False):
                 floor = where.z, normal.z, other.name
         origin = where + down * 1e-4
     return floor
+
+
+# Instances in a scene (rain drops, scattered particles) from which _resting casts its rays with
+# _DownRays: scene.ray_cast goes through every instance on every ray, 7 ms a ray with 22 000.
+_RAYS_INSTANCES = 1000
+# Object types scene.ray_cast hits: those that evaluate to a mesh.
+_RAY_TYPES = {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
+
+
+class _DownRays:
+    """Rays straight down through the scene as scene.ray_cast sees it, for many rays: a box
+    around each object or instance picks the few under a point, each mesh is a BVH tree built
+    once (in its own space, shared by its instances), all hits on the way down at once."""
+
+    @classmethod
+    def of(cls, depsgraph):
+        """A _DownRays when the scene has many instances, else None (scene.ray_cast is fast)."""
+        many = 0
+        for instance in depsgraph.object_instances:
+            many += instance.is_instance
+            if many > _RAYS_INSTANCES:
+                return cls(depsgraph)
+        return None
+
+    def __init__(self, depsgraph):
+        import numpy as np
+        self.depsgraph = depsgraph
+        self.trees = {}     # key -> BVHTree in the mesh's own space, or None (no faces)
+        self.keys, self.names, matrices, boxes = [], [], [], []
+        local = {}
+        for instance in depsgraph.object_instances:
+            ob = instance.object
+            if ob.type not in _RAY_TYPES:
+                continue
+            original = ob.original
+            # An instance of an object (particles, collections) shares that object's mesh:
+            # built from it when a ray needs it. Geometry made in nodes is built now: its mesh
+            # lasts only while the iteration is at it.
+            source = original.evaluated_get(depsgraph) if instance.is_instance else ob
+            if source.type == ob.type and source.data == ob.data:
+                key = ("object", original.name)
+            else:
+                key = ("data", ob.data.as_pointer() if ob.data else id(ob))
+                if key not in self.trees:
+                    self.trees[key] = self._tree(ob)
+            if key not in local:
+                local[key] = np.array([tuple(c) for c in ob.bound_box], dtype=np.float64)
+            self.keys.append(key)
+            self.names.append(original.name)
+            matrices.append(np.array(instance.matrix_world, dtype=np.float64))
+            boxes.append(local[key])
+        if not self.keys:
+            self.lows = self.highs = np.zeros((0, 3))
+            self.matrices = np.zeros((0, 4, 4))
+            return
+        self.matrices = np.array(matrices)
+        corners = np.einsum("nij,nkj->nki", self.matrices[:, :3, :3], np.array(boxes)) + \
+            self.matrices[:, None, :3, 3]
+        # A little wider: a ray along a face of the box still hits it.
+        self.lows = corners.min(axis=1) - 1e-5
+        self.highs = corners.max(axis=1) + 1e-5
+
+    @staticmethod
+    def _tree(ob):
+        """BVH tree of the evaluated object's triangles, in its own space; None without faces."""
+        from mathutils.bvhtree import BVHTree
+        import numpy as np
+        mesh = ob.data if ob.type == 'MESH' else None
+        made = mesh is None
+        if made:
+            try:
+                mesh = ob.to_mesh()
+            except RuntimeError:
+                return None
+        try:
+            if mesh is None or not len(mesh.polygons):
+                return None
+            mesh.calc_loop_triangles()
+            points = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
+            mesh.vertices.foreach_get("co", points)
+            triangles = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
+            mesh.loop_triangles.foreach_get("vertices", triangles)
+            return BVHTree.FromPolygons(points.reshape(-1, 3).tolist(),
+                                        triangles.reshape(-1, 3).tolist(), all_triangles=True)
+        finally:
+            if made:
+                ob.to_mesh_clear()
+
+    def _tree_of(self, key):
+        if key not in self.trees:
+            ob = bpy.data.objects.get(key[1])
+            self.trees[key] = None if ob is None else self._tree(ob.evaluated_get(self.depsgraph))
+        return self.trees[key]
+
+    def under(self, name, x, y, z, lowest=False):
+        """As _surface_under: the hits below (x, y, z) of all objects in order from the top,
+        the first 32 of them looked at as scene.ray_cast would meet them one after another."""
+        import numpy as np
+        from mathutils import Matrix, Vector
+        near = np.nonzero((self.lows[:, 0] <= x) & (x <= self.highs[:, 0]) &
+                          (self.lows[:, 1] <= y) & (y <= self.highs[:, 1]) &
+                          (self.lows[:, 2] <= z))[0]
+        hits = []
+        for i in near:
+            tree = self._tree_of(self.keys[i])
+            if tree is None:
+                continue
+            matrix = Matrix(self.matrices[i].tolist())
+            inverse = matrix.inverted_safe()
+            turn = inverse.to_3x3()
+            origin, way = inverse @ Vector((x, y, z)), turn @ Vector((0.0, 0.0, -1.0))
+            flip = turn.transposed()
+            for _step in range(32):
+                where, normal, _index, _distance = tree.ray_cast(origin, way)
+                if where is None:
+                    break
+                world = matrix @ where
+                if world.z > z:
+                    break
+                hits.append((world.z, (flip @ normal).normalized().z, self.names[i]))
+                origin = where + way * 1e-4
+        # As scene.ray_cast goes on from 0.1 mm under each hit, surfaces closer under it are not
+        # met. Two that close (a cup on a table): the other object's, it is what is under.
+        hits.sort(key=lambda hit: -hit[0])
+        floor, below, steps = None, z, 0
+        for i, (height, up, other) in enumerate(hits):
+            if height > below:
+                continue
+            steps += 1
+            if steps > 32:
+                break
+            if other == name:
+                for close in hits[i + 1:]:
+                    if close[0] < height - 1e-4:
+                        break
+                    if close[2] != name:
+                        height, up, other = close
+                        break
+            if other != name:
+                if not lowest:
+                    return height, up, other
+                if up > 0.0:
+                    floor = height, up, other
+            below = height - 1e-4
+        return floor
 
 
 def _hung(scene, depsgraph, name, low, high):
@@ -356,9 +504,40 @@ def _hung(scene, depsgraph, name, low, high):
     return False
 
 
+def _ground_over(scene, depsgraph, boxes, name, point, size, closed):
+    """The name of the ground the point is under: the first surface straight up from it, not
+    of the object `name`, faces up (the point is below it, not in a room under its ceiling),
+    is of an object at least twice as wide as `size` in x and y and has no inside (closed(G)
+    False: in a table top or a room box the point is inside it, not under it). Else None."""
+    from mathutils import Vector
+    origin, up = Vector(point), Vector((0.0, 0.0, 1.0))
+    for _step in range(16):
+        hit, where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, origin, up)
+        if not hit:
+            return None
+        if other.name != name:
+            box = boxes.get(other.name)
+            if normal.z > 0.5 and box is not None and \
+                    ((box[1] - box[0])[:2] >= 2.0 * size[:2]).all() and not closed(other.name):
+                return other.name
+            return None
+        origin = where + up * 1e-4
+    return None
+
+
+def _stands_up(name):
+    """Whether the object `name` stands on its feet: a person (bound to an armature), a piece of
+    furniture, a prop, a vehicle, a building (they know their front). Half of one in the ground
+    is a mistake, half of a rock is not."""
+    ob = bpy.data.objects.get(name)
+    return ob is not None and (ob.get("front") is not None or any(
+        mod.type == 'ARMATURE' and mod.object is not None for mod in ob.modifiers))
+
+
 def _resting(scene, depsgraph, evaluated, names):
-    """(floating, sunk, standing) of the objects `names`: lists of (name, how far, name of the
-    surface); standing: (name, surface) of those that stand on it.
+    """(floating, sunk, standing, buried) of the objects `names`: lists of (name, how far, name
+    of the surface); standing: (name, surface) of those that stand on it; buried: (name, how,
+    ground) of those all under a ground, or one that stands on its feet (_stands_up) half.
 
     Floating: at each of a few points of its bottom, the lowest point is more than _TOUCH and
     15 % of its height above the surface straight under it, and its box meets no other box.
@@ -389,19 +568,40 @@ def _resting(scene, depsgraph, evaluated, names):
         around = ((lows >= low - _TOUCH) & (highs <= high + _TOUCH)).all(axis=1)
         return (meet & ~within & ~around).any()  # its own box is both within and around
 
+    rays = _DownRays.of(depsgraph)
+
     def under(name, spot, top):
-        hit = _surface_under(scene, depsgraph, name, spot[0], spot[1], top + 1e-3)
+        hit = _surface_under(scene, depsgraph, name, spot[0], spot[1], top + 1e-3, rays=rays)
         # Under a face that looks down it is inside another object (an eye in a head) or under
         # it. On something that does not render, it may stand on purpose.
         return hit if hit is None or (hit[1] > 0.0 and hit[2] in boxes) else False
 
-    floating, sunk, checked, standing = [], [], [], []
+    floating, sunk, checked, standing, buried = [], [], [], [], []
+    shut = {}
+
+    def closed(other):
+        if other not in shut:
+            ob = evaluated.get(other)
+            shut[other] = ob is None or ob.type != 'MESH' or _qc32_closed(ob)
+        return shut[other]
+
     # A ray costs more the more objects there are: the 250 biggest are enough.
     for name in sorted(vertices, key=lambda n: -(boxes[n][1] - boxes[n][0]).max())[:250]:
         points, (low, high) = vertices[name], boxes[name]
         size = high - low
         if size[2] <= 0.01 * size.max():
             continue  # flat: a ground plane, a rug, a picture on a wall; or of no size
+        center = (low + high) / 2.0
+        ground = _ground_over(scene, depsgraph, boxes, name, (center[0], center[1], high[2]),
+                              size, closed)
+        if ground is not None:
+            buried.append((name, "all", ground))
+            continue
+        if _stands_up(name):
+            ground = _ground_over(scene, depsgraph, boxes, name, tuple(center), size, closed)
+            if ground is not None:
+                buried.append((name, "half", ground))
+                continue
         foot = points[points[:, 2] <= low[2] + max(_TOUCH, 0.02 * size[2]), :2]
         middle = foot.mean(axis=0)
         hit = under(name, middle, high[2])
@@ -430,13 +630,13 @@ def _resting(scene, depsgraph, evaluated, names):
             sunk.append((name, hit[0] - low[2], hit[2]))
     if floating:
         floors = [(bottom, top, _surface_under(
-            scene, depsgraph, name, *middle, top + 1e-3, lowest=True))
+            scene, depsgraph, name, *middle, top + 1e-3, lowest=True, rays=rays))
             for name, middle, bottom, top in checked]
         aloft = sum(1 for bottom, top, floor in floors
                     if floor and bottom - floor[0] > max(_TOUCH, 0.15 * (top - bottom)))
         if aloft > 0.75 * len(floors):
             floating = []
-    return floating, sunk, standing
+    return floating, sunk, standing, buried
 
 
 def _plain(value):
@@ -1285,6 +1485,20 @@ def _qc32_through_at(cam, meshes, depsgraph, closed, rooms):
     return hits
 
 
+def _qc32_under(scene, depsgraph, eye, closed):
+    """The name of the ground the point eye is under: straight up from it the first surface
+    faces up and belongs to an open mesh (a ground plane, a terrain; a closed one is a room or
+    a solid the camera is inside of: camera-inside). Else None."""
+    from mathutils import Vector
+    up = Vector((0.0, 0.0, 1.0))
+    hit, _where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, eye, up)
+    if not hit or normal.z <= 0.5 or other.type != 'MESH':
+        return None
+    if other.name not in closed:
+        closed[other.name] = _qc32_closed(other.evaluated_get(depsgraph))
+    return None if closed[other.name] else other.name
+
+
 def _qc32_title_safe(scene, objects, frames):
     """Names of the texts that reach outside the title-safe area in every checked frame that
     shows them (at least half of them on the picture)."""
@@ -1375,14 +1589,14 @@ def _qc32_spans(frames, step):
 
 def _qc32_camera(scene, objects, inside, checked):
     """What the shots and their cameras do wrong: W short-shot, cut-jump, tilted,
-    camera-through, title-safe."""
+    camera-through, camera-under, title-safe."""
     found = []
     shots = _qc32_shots(scene)
     if not shots:
         return found
     fps = scene.render.fps / scene.render.fps_base
     now = scene.frame_current
-    jumps, rolls, through, step = [], {}, {}, 2
+    jumps, rolls, through, step, under = [], {}, {}, 2, {}
     try:
         # Only between two cuts: a film may start or end on a short shot of a title.
         short = ["{:s} {:d}-{:d}".format(cam.name, first, last)
@@ -1401,6 +1615,10 @@ def _qc32_camera(scene, objects, inside, checked):
                 scene.frame_set(frame)
                 eyes.append(cam.matrix_world.translation.copy())
                 rolls.setdefault(cam.name, []).append(_qc32_roll(cam.matrix_world))
+                ground = _qc32_under(scene, bpy.context.evaluated_depsgraph_get(), eyes[-1],
+                                     closed)
+                if ground is not None:
+                    under.setdefault((cam.name, ground), []).append(frame)
             if max((eye - eyes[0]).length for eye in eyes) > 1e-4:
                 for frame in range(first, last + 1, step):
                     scene.frame_set(frame)
@@ -1430,6 +1648,13 @@ def _qc32_camera(scene, objects, inside, checked):
         found.append(["W", "tilted", "the horizon tilts a little, it looks like a mistake: " +
                       _names(tilted) + "; level it with aim(cam, target), or tilt it over "
                       "10° on purpose"])
+    if under:
+        found.append(["W", "camera-under", "the camera is under the ground, it sees the scene "
+                      "from below through it: " + _names(
+                          "{:s} under {:s} (frames {:d}-{:d})".format(
+                              name, ground, min(frames), max(frames))
+                          for (name, ground), frames in sorted(under.items())) +
+                      "; raise the camera above the ground"])
     through = {name: frames for name, frames in through.items() if name not in inside}
     if through:
         found.append(["W", "camera-through", "the moving camera goes through an object (inside "
@@ -1741,7 +1966,9 @@ def _qc35_one(scene, form, parts, codes):
     span = "frames {:d}-{:d}".format(frames[0], frames[-1]) if len(frames) > 1 else \
         "frame {:d}".format(frames[0])
     if form == "fills":
-        found = "{:.0f}-{:.0f} % in {:s}".format(100 * min(values), 100 * max(values), span)
+        low, high = round(100 * min(values)), round(100 * max(values))
+        found = "{:s} % in {:s}".format(
+            str(low) if low == high else "{:d}-{:d}".format(low, high), span)
     else:
         found = span
     if bad:
@@ -1764,7 +1991,10 @@ def _qc35_accept(scene, found):
         except ValueError as exc:
             ok, what = False, str(exc)
         if ok:
-            met.append(line)
+            # What fills measured: its box's share of the picture's width or height, as
+            # lens_for() and shot() frame; visible says the share of the area, far less.
+            met.append(line + (" ({:s} of width or height)".format(what.split(" in ")[0])
+                               if form == "fills" else ""))
         else:
             out.append(["E", "accept", "{:s}: {:s}".format(line, what)])
     if met:
@@ -2105,7 +2335,7 @@ def qc_scene():
     spans = []
     # Per checked frame: the pairs of objects that pass through each other then.
     meets = {}
-    floating = sunk = standing = ()
+    floating = sunk = standing = buried = ()
     if scene.camera is None:
         found.append(["E", "no-camera", "the scene has no camera, nothing can be rendered"])
     else:
@@ -2154,7 +2384,7 @@ def qc_scene():
                 set(evaluated) - _scenery(evaluated))))
             if frame == frames[0]:
                 # Seen from inside, nobody sees what it stands on.
-                floating, sunk, standing = _resting(scene, depsgraph, evaluated, [
+                floating, sunk, standing, buried = _resting(scene, depsgraph, evaluated, [
                     ob.name for ob in objects if ob.name in now and not _keyed(ob) and
                     not _around(evaluated[ob.name], eye)])
         scene.frame_set(frame_before)
@@ -2207,6 +2437,11 @@ def qc_scene():
     if sunk:
         found.append(["W", "sunk", "sunk into the ground, the middle still above it: " + _names(
             "{:s} ({:.2g} deep in {:s})".format(*hint) for hint in sunk)])
+    buried = [hint for hint in buried if len(places[hint[0]]) == 1]
+    if buried:
+        found.append(["W", "buried", "in the ground: " + _names(
+            "{:s} ({:s} under {:s})".format(*hint) for hint in buried) +
+            "; move it up, or on= of prop(), crowd(), scatter() puts it on a ground"])
     found += _qc31_no_shadow(scene, [hint for hint in standing if len(places[hint[0]]) == 1])
     twins = _twins(scene)
     if twins:
@@ -2499,6 +2734,8 @@ def qc_frames(directory, expect=None):
     steps = []
     # (frame, mean brightness, change from the frame before, change from the one before that)
     rows = []
+    # The mean brightness of each part of a 4x4 grid, per frame: for flicker-region.
+    grids = []
     for number in numbers:
         pixels = aif_pixels(os.path.join(directory, files[number]))  # noqa: F821, from kit.py
         size = (pixels.shape[1], pixels.shape[0])
@@ -2529,6 +2766,7 @@ def qc_frames(directory, expect=None):
         if before is not None and before.shape == small.shape:
             back = float(np.abs(small - before).mean())
         rows.append((number, float(luma.mean()), step, back))
+        grids.append(_grid(luma))
         previous, before = small, previous
 
     if wrong:
@@ -2574,7 +2812,61 @@ def qc_frames(directory, expect=None):
             if flickering:
                 found.append(["W", "flicker", "the brightness flickers at frames: " +
                               _ranges(flickering)])
+            else:
+                region = _flicker_region(rows, grids, broken)
+                if region:
+                    found.append(["W", "flicker-region", "a part of the picture ({:s}) flickers "
+                                  "at frames {:s}: few samples, two faces in one place, a light "
+                                  "that blinks".format(", ".join(region[1]),
+                                                       _ranges(region[0]))])
     return found
+
+
+def _grid(luma, parts=4):
+    """The mean brightness of each part of a parts x parts grid over the picture (rows from the
+    top); None for a picture too small."""
+    tall, wide = luma.shape
+    if tall < parts or wide < parts:
+        return None
+    rows, cols = tall // parts, wide // parts
+    return luma[:rows * parts, :cols * parts].reshape(parts, rows, parts, cols).mean(axis=(1, 3))
+
+
+_GRID_NAMES = ("top", "upper middle", "lower middle", "bottom")
+_GRID_SIDES = ("left", "left of center", "right of center", "right")
+
+
+def _flicker_region(rows, grids, broken, least=0.04):
+    """([frames], [parts]) where one part of the picture flickers while the whole does not:
+    three frames in a row each brighter or darker than both neighbors by `least`, and the part
+    as it was two frames before. Shadow noise, a z-fight or a blinking light in one corner."""
+    frames, parts = set(), []
+    shape = next((g.shape for g in grids if g is not None), None)
+    if shape is None or any(g is None or g.shape != shape for g in grids):
+        return None
+    for y in range(shape[0]):
+        for x in range(shape[1]):
+            values = [g[y, x] for g in grids]
+            run, hits = [], []
+            for i in range(1, len(values)):
+                if i < len(values) - 1 and rows[i][0] not in broken:
+                    down, up = values[i] - values[i - 1], values[i + 1] - values[i]
+                    flick = (min(abs(down), abs(up)) > least and down * up < 0 and
+                             abs(values[i + 1] - values[i - 1]) < 0.5 * min(abs(down), abs(up)))
+                else:
+                    flick = False
+                if flick:
+                    run.append(rows[i][0])
+                else:
+                    hits += run if len(run) >= 3 else []
+                    run = []
+            if hits:
+                frames.update(hits)
+                parts.append("{:s} {:s}".format(_GRID_NAMES[y], _GRID_SIDES[x]))
+    if not frames:
+        return None
+    return sorted(frames), parts[:3] + (["{:d} more".format(len(parts) - 3)]
+                                        if len(parts) > 3 else [])
 
 
 def _stutter(rows, broken):

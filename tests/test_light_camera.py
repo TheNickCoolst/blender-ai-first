@@ -96,6 +96,17 @@ def test_aim_and_focus():
                 'list(bpy.data.objects["Camera Target"].location)]')
     check("aim() of a camera that tracks a target moves the target there",
           isinstance(found, list) and found[0] == 1.0 and close(found[1], (4, 0, 0)), str(found))
+    # A mug turned by lathe() has its origin at its base: camera(target=mug) aimed there, the
+    # mug sat above the middle of the picture and frame(margin=0.25) left it at 2.8 %.
+    found = get('mug = lathe("Mug", [(0, 0), (0.42, 0), (0.45, 0.05), (0.45, 1.0), (0.4, 1.0), '
+                '(0.4, 0.08), (0, 0.08)], loc=(6, 0, 0))\n'
+                'cam = camera((8.6, -3.4, 1.6), mug, lens=70, name="Mug Cam")\n'
+                'result = [round(c, 3) for c in bpy.data.objects["Mug Cam Target"].location]')
+    check("camera(target=object): aimed at the middle of its box, not at its origin",
+          isinstance(found, list) and close(found, (6, 0, 0.5), 0.01), str(found))
+    get('for o in [o for o in bpy.data.objects if o.name.startswith(("Mug", "Mug Cam"))]:\n'
+        '    bpy.data.objects.remove(o)\n'
+        'bpy.context.scene.camera = bpy.data.objects["Camera"]')
     found = get('cam = focus(target="Box", fstop=1.4)\n'
                 'result = [cam.data.dof.use_dof, cam.data.dof.focus_object.name, '
                 'cam.data.dof.aperture_fstop]')

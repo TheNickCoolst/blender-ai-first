@@ -456,8 +456,8 @@ Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of the
   gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
       from frame on, back to how it stood; returns the frame it ends at
   crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
-      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
-      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+      variants=3, spacing=0.9, facing=None, on=None)   people of figure() spread over the
+      area, motion idle walk stand, each its own rhythm; on: a ground they stand and walk on
 Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
@@ -642,8 +642,9 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   shot_list(entries)   shots one after the other: [{name, for: "2 s", subject, framing,
       from, move, focus, transition, color}]; the range ends with the last
   accept(*lines, clear=False)   criteria kept in the scene, tested by every check: NAME
-      visible hidden moves still; NAME fills 10%+; NAME left of NAME; length 5 s; shots 3;
-      no E, no W, no CODE; WHEN after them: in shot 2, at 24, 1-48, start, end
+      visible hidden moves still; NAME fills 10%+ (width or height; visible: area); NAME
+      left of NAME; length 5 s; shots 3; no E, no W, no CODE; WHEN after them: in shot 2,
+      at 24, 1-48, start, end
   criteria [LINE ...] [--clear]   accept() as a command; no LINE: the criteria there are
   shotlist   the shot list of the scene: frames, camera, lens, what it shows most, the move
   storyboard FILE [--width 240] [--columns 4]   the middle of each shot, fast, in a picture
@@ -931,11 +932,21 @@ def _object_mode():
 
 
 def _aim_point(target):
-    """(x, y, z) of a point, or where an object is in the world."""
+    """(x, y, z) of a point, or of an object in the world: the middle of its box when it has a
+    shape (a mug, a figure, a lathe() turned from its base: their origin is at the bottom, a
+    camera aimed there had the subject above the middle of the picture, and frame() could only
+    back away), else where it is (an empty, a light)."""
     if isinstance(target, str):
         target = _object_of(target, "target")
     if isinstance(target, bpy.types.Object):
         bpy.context.view_layer.update()
+        if target.type not in {'EMPTY', 'LIGHT', 'CAMERA', 'SPEAKER', 'LIGHT_PROBE',
+                               'ARMATURE', 'LATTICE'}:
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            shown = target.evaluated_get(depsgraph)
+            corners = [shown.matrix_world @ Vector(c) for c in shown.bound_box]
+            if max((c - corners[0]).length for c in corners) > 1e-6:
+                return sum(corners, Vector()) / len(corners)
         return target.matrix_world.translation.copy()
     return Vector(target)
 
@@ -7601,11 +7612,36 @@ def _walk_sign(arm, name, axis, want):
     return moved / (bone.length or 1.0)
 
 
+def _walk_signs(arm, name, want):
+    """_walk_sign of the three axes with one scene update, not nine: the bone's matrix is its
+    parents' and rest's (P) times its own basis, so its tail at any rotation is P @ basis @ (0,
+    length, 0), the bone itself not turned (each update evaluates the whole scene: a crowd of
+    12 walkers spent 0.45 s in them). A bone with constraints: _walk_sign."""
+    from mathutils import Matrix, Vector
+    bone = arm.pose.bones[name]
+    if bone.constraints:
+        return [_walk_sign(arm, name, axis, want) for axis in (0, 1, 2)]
+    base = _walk_base(arm, name)
+    bpy.context.view_layer.update()
+    parents = bone.matrix @ bone.matrix_basis.inverted_safe()
+    # The rest length: the matrix scales it (bone.length is the posed one).
+    tip = Vector((0.0, bone.bone.length, 0.0))
+
+    def tail(euler):
+        return parents @ Matrix.LocRotScale(bone.location, euler, bone.scale) @ tip
+    before = tail(base)
+    moved = []
+    for axis in (0, 1, 2):
+        turn = base.copy()
+        turn[axis] += math.radians(10.0)
+        moved.append((tail(turn) - before).dot(want) / (bone.length or 1.0))
+    return moved
+
+
 def _walk_axis(arm, name, want):
     """(axis, sign) of the Euler angle of the bone that swings its tail most along want: X or Z
     at rest, Y too for a bone turned already (an arm hanging down)."""
-    axis, moved = max(((axis, _walk_sign(arm, name, axis, want)) for axis in (0, 1, 2)),
-                      key=lambda pair: abs(pair[1]))
+    axis, moved = max(enumerate(_walk_signs(arm, name, want)), key=lambda pair: abs(pair[1]))
     return (axis, 1 if moved >= 0 else -1) if abs(moved) > 0.02 else (0, 1)
 
 
@@ -7632,6 +7668,8 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
         raise ValueError("walk_cycle: frames is a whole number, 8 or more, not {!r}".format(
             frames))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     fps = scene.render.fps / scene.render.fps_base
     thigh, shin = arm.data.bones[legs[0]], arm.data.bones[legs[2]]
@@ -7705,7 +7743,7 @@ def walk_cycle(arm, frames=24, stride=0.5, lift=0.15, start=None):
                 curve.modifiers.new('CYCLES')
             cycles.mode_before = cycles.mode_after = 'REPEAT'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return round(2.0 * stride * fps / frames, 3)
 
 
@@ -8955,6 +8993,8 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     if not points:
         raise ValueError("walk_to: points are [(x, y), ...], at least one")
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start = scene.frame_start if start is None else int(start)
     anchor = _people_anchor(arm)
     bones = _walk_find(arm)
@@ -9008,7 +9048,7 @@ def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
     arm.rotation_mode = 'XYZ'
     _people_keys(arm, "location", rows_loc)
     _people_keys(arm, "rotation_euler", rows_rot)
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -9122,6 +9162,8 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
     if side not in ("L", "R"):
         raise ValueError("gesture: side is L or R, not {!r}".format(side))
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     fps = scene.render.fps / scene.render.fps_base
     frame = scene.frame_current if frame is None else int(frame)
     length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
@@ -9258,7 +9300,7 @@ def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
                     point.interpolation = 'BEZIER'
                     point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
             curve.update()
-    scene.frame_set(scene.frame_current)
+    scene.frame_set(frame_before)
     return end
 
 
@@ -9267,13 +9309,14 @@ _CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21
 
 
 def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
-          variants=3, spacing=0.9, facing=None):
+          variants=3, spacing=0.9, facing=None, on=None):
     """count people of figure() on the ground in an area (x, y) around at, none closer than
     spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
     their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
     way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
-    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
-    with the name: replaced. Returns their armatures."""
+    ahead over the scene's frames, each its own pace and step), stand. on: a ground
+    (terrain()) they stand and walk on, else at's height. Without faces. Again with the name:
+    replaced. Returns their armatures."""
     import random as _random
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
         raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
@@ -9286,6 +9329,9 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
     rng = _random.Random(seed)
     scene = bpy.context.scene
+    ground = _object_of(on, "ground") if on is not None else None
+    if ground is not None and ground.get("aif_crowd") == name:
+        raise ValueError("crowd: on is the ground they stand on, not one of them")
     _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
     for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
         bpy.data.meshes.remove(mesh)
@@ -9336,6 +9382,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         anchor = _people_anchor(arm)
         arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
         rigs.append(arm)
+    depsgraph = bpy.context.evaluated_depsgraph_get() if ground is not None else None
+
+    def stand_on(arm, x, y, reach=0.15):
+        # No foot in the ground: the highest ground about the feet under (x, y) (reach m: a
+        # step for one who walks), so on a slope the lower foot is a little over it; off its
+        # edge at's height.
+        heights = [_env_ground(ground, x + dx * reach, y + dy * reach, depsgraph)
+                   for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))]
+        heights = [z for z in heights if z is not None]
+        return max(heights) if heights else at[2]
+    if ground is not None:
+        for arm, spot in zip(rigs, spots):
+            arm.location.z = stand_on(arm, *spot)
     bpy.context.view_layer.update()
     first, last = scene.frame_start, scene.frame_end
     fps = scene.render.fps / scene.render.fps_base
@@ -9352,8 +9411,19 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
             ahead.normalize()
             begin = arm.location.copy()
             _unkey(arm, "location", -1e9, 1e9)
-            _people_keys(arm, "location", [
-                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            way = ahead * speed * (last - first) / fps
+            if ground is None:
+                rows = [(first, begin), (last, begin + way)]
+            else:
+                # Up and down the hills: a key each half meter at most.
+                steps = max(1, int(math.ceil(way.length / 0.5)))
+                anchor_off = Vector(spots[i]) - begin.xy
+                rows = []
+                for s in range(steps + 1):
+                    p = begin + way * (s / steps)
+                    p.z = stand_on(arm, *(p.xy + anchor_off), reach=0.3)
+                    rows.append((first + (last - first) * s / steps, p))
+            _people_keys(arm, "location", rows)
             for curve in _fcurves(arm):
                 if curve.data_path == "location":
                     curve.extrapolation = 'LINEAR'
@@ -11040,7 +11110,7 @@ _ANIMAL_BUILD = {
                   head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
                   legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
                   tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
-                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+                  colors=("#7b4a2a", "#2a201b", "#2e2420")),
     "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
                 rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
                 head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
@@ -11394,18 +11464,25 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
         vert.co = fit @ vert.co
     bones = [(b, tuple(fit @ Vector(head)), tuple(fit @ Vector(tail)), parent)
              for b, head, tail, parent in bones]
+    # Where the skin of two branches meets it can leave faces of no area (check: mesh-health).
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges[:])
     bm.normal_update()
     bm.to_mesh(mesh)
     bm.free()
     for face in mesh.polygons:
         face.use_smooth = True
     looks = [_animal_coat(kind, name, color if color is not None else fur),
-             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#2b1d14", 0.05, coat=1.0),
              fabric(name + " mane", mane or dark, 0.9)]
     for look in looks:
         mesh.materials.append(look)
     body = _shape_object(name + " body", mesh, None)
     arm = rig(body, bones, name=name)
+    # A trotting leg turns its thigh far: linear blending thins the skin there to half (check:
+    # volume-loss), dual quaternions keep it round.
+    for mod in body.modifiers:
+        if mod.type == 'ARMATURE':
+            mod.use_deform_preserve_volume = True
     arm.location = loc
     arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
     arm["aif_animal"] = kind
@@ -11458,6 +11535,8 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
     arm = _animal_arm(ob)
     scene = bpy.context.scene
+    # Where the agent is in time stays: the keys are made at other frames.
+    frame_before = scene.frame_current
     start, end = frames or (scene.frame_start, scene.frame_end)
     if not (isinstance(start, int) and isinstance(end, int)) or end <= start:
         raise ValueError("gait: frames (start, end), whole numbers, end after start")
@@ -11510,6 +11589,7 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
         turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
         turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
         turn(bones["tail"], up, 15 * math.sin(phase))
+    scene.frame_set(frame_before)
     return arm
 
 # -----------------------------------------------------------------------------
@@ -11867,6 +11947,9 @@ def _phys_caches(scene):
             if cache is not None and mod.show_render:
                 caches.append((ob.name, cache))
         for system in getattr(ob, "particle_systems", ()):
+            # Hair without dynamics (hair(), fur) stands as grown: nothing to simulate or bake.
+            if system.settings.type == 'HAIR' and not system.use_hair_dynamics:
+                continue
             caches.append((ob.name, system.point_cache))
     return caches
 
@@ -13140,6 +13223,14 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
     floor = float(low[2])
     if place.z < floor + 0.15:
         place.z = floor + 0.15
+    # Not under the ground either: a subject sunk into it (a ball half in the floor) has its
+    # bottom below the ground, a low shot went under it. Up from there, a surface that faces
+    # up is the ground over the camera (a ceiling faces down).
+    hit, where, normal, _index, other, _matrix = scene.ray_cast(
+        depsgraph, place, Vector((0.0, 0.0, 1.0)))
+    if hit and normal.z > 0.5 and other not in objects and \
+            (where.z - place.z) < max(1.0, 2.0 * radius):
+        place.z = where.z + 0.15
     cam = camera(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
     lens_for(objects, fill=fill, cam=cam)
     cam["aif_shot"] = {"start": start, "end": end, "framing": str(framing), "side": side,
