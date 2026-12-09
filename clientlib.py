@@ -2320,20 +2320,22 @@ def save_checkpoint(blender, name):
     directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
     path = os.path.join(directory, name + ".blend")
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    # In the same request: its numbers, for scene --diff NAME, never a reason to fail.
+    numbers = os.path.join(directory, name + ".json")
     blender.run(PATHS + "bpy.ops.wm.save_as_mainfile(filepath={!r}, copy=True)\n"
                 "_aif_points = globals().get('_aif_points', {{}})\n"
                 "_aif_points[{!r}] = _aif_paths(globals())\n"
-                "del _aif_paths\n".format(path, name))
+                "del _aif_paths\n"
+                "try:\n"
+                "    _aif['aif_scene_print_save']({!r})\n"
+                "except Exception:\n"
+                "    import os as _aif_os\n"
+                "    if _aif_os.path.exists({!r}):\n"
+                "        _aif_os.remove({!r})\n"
+                "    del _aif_os\n".format(path, name, numbers, numbers, numbers))
     # Blender keeps a file it replaces as NAME.blend1, a checkpoint needs no history.
     with contextlib.suppress(OSError):
         os.remove(path + "1")
-    # Its numbers, for scene --diff NAME. Never a reason for the checkpoint to fail.
-    try:
-        blender.run("result = _aif['aif_scene_print_save']({!r})".format(
-            os.path.join(directory, name + ".json")), kit=True)
-    except BlenderError:
-        with contextlib.suppress(OSError):
-            os.remove(os.path.join(directory, name + ".json"))
     # How far the history was: restore NAME takes the steps after it out.
     with contextlib.suppress(OSError):
         with open(os.path.join(directory, name + ".steps"), "w", encoding="utf-8") as fh:
