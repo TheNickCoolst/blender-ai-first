@@ -4173,16 +4173,30 @@ def apply_simulate(blender, out, job_id, force=False):
     return 0
 
 
+def read_job_state(path):
+    """The state file of a job, None when it is gone or unreadable. On Windows a job that
+    replaces its state file makes it unreadable for a moment (PermissionError): read again,
+    for a second at most, so that a job is not missed (wait said "no jobs" while it ran)."""
+    for attempt in range(20):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            if attempt == 19:
+                return None
+            time.sleep(0.05)
+
+
 def job_states(blender):
     folder = jobs_dir(blender)
     states = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if re.match(r"(render|bake)-\d+\.json$", name):
-            try:
-                with open(os.path.join(folder, name), encoding="utf-8") as fh:
-                    states.append(json.load(fh))
-            except (OSError, ValueError):
-                continue
+            state = read_job_state(os.path.join(folder, name))
+            if state is not None:
+                states.append(state)
     for state in states:
         if not state.get("pid"):
             with contextlib.suppress(OSError, ValueError):
@@ -4192,9 +4206,7 @@ def job_states(blender):
         # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            with contextlib.suppress(OSError, ValueError):
-                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
-                    state.update(json.load(fh))
+            state.update(read_job_state(os.path.join(folder, state["id"] + ".json")) or {})
             if state.get("state") in ("starting", "running"):
                 state["state"] = "failed"
                 state.setdefault("error", "the render process ended without finishing" +
