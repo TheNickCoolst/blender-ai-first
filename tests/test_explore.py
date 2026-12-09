@@ -15,6 +15,8 @@ or code that failed far from its cause:
 - `do 'run -c "x=1'`: a shlex trace; now one line and exit code 2.
 - `imgstats`, `diff` of a file that is no picture: an IndexError, "the same picture (0x0)".
 - `render --start 5 --end 2`: "0 frames", exit 0; `video --fps 0`: the scene's rate unsaid.
+- `save /tmp/../etc/x.blend` wrote to /etc: commands now write only into the folder they run
+  in (out/ in it), unless --allow-outside or BLENDER_AI_FIRST_WRITE_ANYWHERE=1.
 
     python3 tests/test_explore.py /path/to/blender       # or a Python with the bpy module
 
@@ -143,6 +145,55 @@ def test_commands():
     check("video --fps 0 is refused", code == 2 and "--fps" in text, short(text))
 
 
+def test_outside(directory):
+    """Commands write only into the current folder; the message names the way out."""
+    new_scene()
+    get("add('cube', None)\ncamera((6, -6, 4), (0, 0, 0))")
+    outside = os.path.join(directory, "elsewhere")
+    os.makedirs(outside)
+    link = os.path.join("out", "link")
+    try:
+        os.symlink(outside, link)
+    except (OSError, NotImplementedError):
+        link = None
+    cases = [("save", os.path.join(outside, "a.blend")),
+             ("save", os.path.join("..", "b.blend")),
+             ("look", os.path.join(outside, "c.jpg"), "--fast", "--width", "64"),
+             ("render", os.path.join(outside, "frames"), "--end", "1"),
+             ("history", "--save", os.path.join(outside, "h.py")),
+             ("recipe", "turntable", "--to", os.path.join(outside, "r.py"))]
+    if link:
+        cases.append(("save", os.path.join(link, "d.blend")))
+    for argv in cases:
+        code, text = exit_cli(*argv)
+        check("{:s} outside the folder is refused and names --allow-outside: {:s}".format(
+            argv[0], short(argv)), code == 2 and "--allow-outside" in text and
+            "BLENDER_AI_FIRST_WRITE_ANYWHERE" in text, short(text))
+    check("and nothing was written there", os.listdir(outside) == [] and
+          not os.path.exists(os.path.join(directory, "b.blend")), str(os.listdir(outside)))
+    code, text = exit_cli("do", "ping; save " + os.path.join(outside, "e.blend").replace(
+        "\\", "/"))
+    check("do stops at a write outside the folder", code == 2 and "--allow-outside" in text and
+          not os.listdir(outside), short(text))
+    for argv in (("save", "out/in.blend"), ("save", "in.blend"),
+                 ("look", "out/sub/in.jpg", "--fast", "--width", "64")):
+        code, text = exit_cli(*argv)
+        check("{:s} in the folder still writes: {:s}".format(argv[0], argv[1]),
+              code == 0 and os.path.exists(argv[1]), short(text))
+    code, text = exit_cli("--allow-outside", "save", os.path.join(outside, "f.blend"))
+    check("--allow-outside writes there", code == 0 and
+          os.path.exists(os.path.join(outside, "f.blend")), short(text))
+    os.environ["BLENDER_AI_FIRST_WRITE_ANYWHERE"] = "1"
+    try:
+        code, text = exit_cli("look", os.path.join(outside, "g.jpg"), "--fast", "--width", "64")
+    finally:
+        del os.environ["BLENDER_AI_FIRST_WRITE_ANYWHERE"]
+    check("BLENDER_AI_FIRST_WRITE_ANYWHERE=1 writes there", code == 0 and
+          os.path.exists(os.path.join(outside, "g.jpg")), short(text))
+    code, text = exit_cli("save", os.path.join(outside, "h.blend"))
+    check("and without them it is refused again", code == 2, short(text))
+
+
 def main():
     test_parser()
     blender = blender_path()
@@ -157,6 +208,7 @@ def main():
             test_files()
             test_clear()
             test_commands()
+            test_outside(directory)
         finally:
             os.chdir(HERE)
             stop(process)
