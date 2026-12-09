@@ -9645,7 +9645,7 @@ def weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0, 0, 0), wind=
     if area <= 0 or amount <= 0 or height <= 0:
         raise ValueError("weather: area, amount and height over 0, not {!r}, {!r}, {!r}".format(
             area, amount, height))
-    name = name or kind.capitalize()
+    name = _name_text(name or kind.capitalize(), "weather", "Rain")
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     speed, per_square, size = (9.0, 25.0, 0.3) if kind == "rain" else (1.0, 6.0, 0.025)
@@ -9741,6 +9741,7 @@ def clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drif
     if not 0 <= cover <= 1 or height <= 0 or size <= 0 or scale <= 0:
         raise ValueError("clouds: cover 0 to 1, height, size and scale over 0, not {!r}, {!r}, "
                          "{!r}, {!r}".format(cover, height, size, scale))
+    _name_text(name, "clouds", "Clouds")
     _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
     half = size / 2
     data = bpy.data.meshes.new(name)
@@ -9798,6 +9799,7 @@ def terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", s
                          "{!r}".format(heights))
     if not 0 < slope < 90:
         raise ValueError("terrain_mat: slope is 0 to 90 degrees, not {!r}".format(slope))
+    _name_text(name, "terrain_mat", "Ground")
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     h0, h1 = float(heights[0]), float(heights[1])
     span = h1 - h0
