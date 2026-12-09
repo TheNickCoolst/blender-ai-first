@@ -2745,6 +2745,8 @@ def build_parser():
     parser.add_argument("--pid", type=int, help="process ID of the Blender to talk to")
     parser.add_argument("--name", dest="blender_name", metavar="NAME",
                         help="the Blender of that name, start --name starts it: several at once")
+    parser.add_argument("--allow-outside", action="store_true",
+                        help="commands may write outside this folder (else only in it, out/)")
     commands = parser.add_subparsers(dest="command", required=True)
     built_in = commands
     start = commands.add_parser("start", help="start a headless Blender, unless one runs")
@@ -3017,10 +3019,44 @@ def agent_code(args, stdin, python=BLENDER_PYTHON):
     return code, len(code), syntax_error(code, python)
 
 
-def target(path):
-    """The absolute path of a file that a command writes. Its folder is made when missing."""
+# Commands write into the folder they run in (the agent's project, out/ in it) and nowhere
+# else: `save /tmp/../etc/x.blend` wrote to /etc. --allow-outside or this variable lifts it.
+WRITE_ANYWHERE = "BLENDER_AI_FIRST_WRITE_ANYWHERE"
+
+
+class OutsideFolder(RuntimeError):
+    """A command was to write outside the folder it runs in."""
+
+
+def inside_folder(path):
+    """The path, absolute; raises OutsideFolder if it is not in the current folder (links
+    followed, .. resolved), unless writing anywhere is allowed."""
     path = os.path.abspath(path)
+    if os.environ.get(WRITE_ANYWHERE, "").strip() not in ("", "0"):
+        return path
+    here = os.path.realpath(os.getcwd())
+    real = os.path.realpath(path)
+    if os.path.normcase(real) != os.path.normcase(here) and not os.path.normcase(real).startswith(
+            os.path.normcase(os.path.join(here, ""))):
+        raise OutsideFolder(
+            "{:s} is outside this folder ({:s}): commands write here, into out/. To write "
+            "there anyway: python3 client.py --allow-outside COMMAND ..., or set {:s}=1".format(
+                path, here, WRITE_ANYWHERE))
+    return path
+
+
+def target(path):
+    """The absolute path of a file that a command writes. Its folder is made when missing.
+    Raises OutsideFolder for a path outside the current folder."""
+    path = inside_folder(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
+def target_folder(path):
+    """target() for a folder that a command writes into (render): made when missing."""
+    path = inside_folder(path)
+    os.makedirs(path, exist_ok=True)
     return path
 
 
@@ -3431,8 +3467,7 @@ def command(args, blender, out, stdin):
         # A picture to deliver: the agent need not read it, it is not counted as one.
         out("{:s} {:d}x{:d}".format(args.file, width, height))
     elif name == "render":
-        directory = os.path.abspath(args.directory)
-        os.makedirs(directory, exist_ok=True)
+        directory = target_folder(args.directory)
         time_start = time.monotonic()
         # All frames in one request, without a time limit; unless they would take longer than
         # the agent's tool waits: then the frames so far, and the rest in the background.
@@ -3810,8 +3845,7 @@ def detach_render(args, blender, out):
     os.makedirs(folder, mode=0o700, exist_ok=True)
     number = 1 + max([int(m.group(1)) for m in (re.match(r"render-(\d+)\.json$", n)
                                                  for n in os.listdir(folder)) if m] or [0])
-    directory = os.path.abspath(args.directory)
-    os.makedirs(directory, exist_ok=True)
+    directory = target_folder(args.directory)
     first = os.path.join(folder, "render-{:d}.blend".format(number))
     frames = blender.run("result = _aif['aif_detach']({!r}, {!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                          "{!r})".format(directory, first, args.start, args.end, args.every,
@@ -4686,6 +4720,9 @@ def run_batch(args, blender, out, stdin):
             except BlenderError as ex:
                 out(command_error(str(ex)), sys.stderr)
                 code, more = 1, 0
+            except OutsideFolder as ex:
+                out(str(ex), sys.stderr)
+                code, more = 2, 0
         extra += more
         if code:
             return code, extra
@@ -4701,7 +4738,18 @@ def main(argv=None, stdin=None):
             return 2
         # Read by sessions(), and passed on to the Blender that start brings up.
         os.environ["BLENDER_AI_FIRST_NAME"] = args.blender_name
+    if args.allow_outside:
+        # Read by inside_folder(), also for the commands of `do`.
+        os.environ[WRITE_ANYWHERE] = "1"
     out = Output(getattr(args, "full", None))
+    try:
+        return main_command(args, argv, out, stdin)
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+        return 2
+
+
+def main_command(args, argv, out, stdin):
     if args.command not in ("help", "recipe", "doctor", "init"):
         restart_wait()
     note = watch_note()
@@ -4751,6 +4799,9 @@ def main(argv=None, stdin=None):
     except BlenderError as ex:
         out(command_error(str(ex)), sys.stderr)
         code = 1
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+        code = 2
     counts = dict(commands=1, written=len(COMMAND_PREFIX + shlex.join(argv)) + extra,
                   read=out.read, pictures=out.pictures, pixels=out.pixels,
                   requests=blender.requests)
