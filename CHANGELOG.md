@@ -21,6 +21,8 @@ come from its summary. Item numbers refer to the list of ideas.
 - Props, help topic `props`: `prop()` makes 23 small things of their usual sizes (mug, cup, glass, wine glass, bottle, plate, bowl, vase, book, a row of books, laptop, phone, monitor, tv, potted plant, candle, wall clock, picture frame, rug, crate, barrel, cardboard box, pillow), each one closed object with fitting materials (coffee in the mug, a lit screen); `on=` sets it on a table or shelf.
 - `interior()`: a furnished room in one call: living, bedroom, office, kitchen, dining; windows and a door, furniture and props placed, a ceiling light, the camera in a corner.
 - `room()` with doors or windows no longer leaves an empty material slot (check said `no-material`).
+- `animal()`: dog, cat, horse, cow (spotted), sheep (woolly), pig and fish, rigged with the same bone names for all four-legged ones; `gait()` walks one along its way in a trot (diagonal legs together, tail swaying) or lets the fish swim.
+- `surface()`: 22 materials by name (concrete, brick, tiles, asphalt, leather, ceramic, rubber, paper, brushed steel, rusty iron, painted metal, terracotta, marble, wood, grass, sand, snow, water, ice, velvet, carpet, gold) with their patterns and bumps.
 
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).
