@@ -559,26 +559,27 @@ Rain, snow, clouds: help outdoors.
   grade SRC OUT --lut FILE.cube [--strength 1]   rendered frames (a folder) or a picture
       through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
-  scene [--diff NAME]   the scene in short; --diff: what changed since checkpoint NAME
+  scene [--diff NAME] [--text FILE]   the scene in short; --diff: changes since checkpoint NAME
+      or a --text FILE; --text: a line per object and material, for git
   inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
   visible [--frame N]   each object's share of the picture (%), what is hidden behind others
-  imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
-  diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
-      picture with the change in red
+  imgstats FILE   brightness, contrast, % white, % black, saturation, noise
+  diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out:
+      the change in red
   measure A B [C]   gap or overlap per axis, which is above, middles apart; camera or light
       A: how far it aims off B; C: angle at B
   look FILE [--frame N] [--width 480] [--fast] [--crop NAME] [--views] [--shading M] [--gray]
       one frame as a small picture; --fast: Workbench in solid colors, the layout, fast;
       --crop: NAME up close; --views: camera | front, side | top, the camera a red cone;
-      --shading: random xray matcap flat texture cavity; --gray: values only, and how much is
-      dark, middle, light
+      --shading: random xray matcap flat texture cavity; --gray: values only, % dark, middle,
+      light
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames of the animation in one
-      picture, as look --fast, nothing rendered
+      picture, as look --fast
   check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, rendered frames
       and their video; prints only problems, E must be fixed, W is a hint; --frames: how many
-      there are; --loop: the film plays round, the last frame leads into the first
+      there are; --loop: the last frame leads into the first
 ## assets: import, export, deliver
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
@@ -19707,14 +19708,102 @@ def _scene_print():
             "hidden": bool(ob.hide_render),
             "parent": ob.parent.name if ob.parent else "",
         }
+        if ob.type == 'MESH':
+            objects[ob.name]["faces"] = len(ob.data.polygons)
+        elif ob.type == 'LIGHT':
+            objects[ob.name]["energy"] = round(ob.data.energy, 2) + 0.0
+            objects[ob.name]["color"] = _hex(ob.data.color)
+    materials = {}
+    for mat in bpy.data.materials:
+        if mat.users and not getattr(mat, "is_grease_pencil", False):
+            materials[mat.name] = _material_print(mat)
     render = scene.render
-    return {"objects": objects, "scene": {
+    return {"objects": objects, "materials": materials, "scene": {
         "frames": [scene.frame_start, scene.frame_end],
         "fps": round(render.fps / render.fps_base, 3),
         "engine": render.engine,
         "size": [render.resolution_x * render.resolution_percentage // 100,
                  render.resolution_y * render.resolution_percentage // 100],
         "camera": scene.camera.name if scene.camera else ""}}
+
+
+def _hex(color):
+    """#rrggbb of a linear color, as the helpers take it."""
+    def code(c):
+        c = max(0.0, min(1.0, c))
+        c = c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+        return int(round(c * 255))
+    return "#{:02x}{:02x}{:02x}".format(*(code(c) for c in tuple(color)[:3]))
+
+
+def _material_print(mat):
+    """The numbers of a material that one reads in a diff: its Principled BSDF's color,
+    roughness, metallic, emission strength, alpha; else its viewport color."""
+    # Blender 5 always uses the nodes (use_nodes is going away), 4.x only when it is on.
+    tree = mat.node_tree if bpy.app.version >= (5, 0, 0) or mat.use_nodes else None
+    node = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if tree else None
+    if node is None:
+        return {"color": _hex(mat.diffuse_color)}
+
+    def value(name, digits=2):
+        socket = node.inputs.get(name)
+        if socket is None:
+            return None
+        return round(float(socket.default_value), digits) + 0.0
+    found = {"color": _hex(node.inputs["Base Color"].default_value),
+             "linked": sorted(i.name for i in node.inputs if i.is_linked)}
+    for key, name in (("roughness", "Roughness"), ("metallic", "Metallic"),
+                      ("alpha", "Alpha"), ("emission", "Emission Strength")):
+        number = value(name)
+        if number is not None:
+            found[key] = number
+    return found
+
+
+def aif_scene_text(path):
+    """scene --text FILE: the scene's numbers as text for git, a line for the scene, one for
+    each material and each object, sorted by name: a change is a changed line in a diff, and
+    scene --diff FILE reads it back. Returns one line."""
+    import json
+    numbers = _scene_print()
+    # The name first, then the numbers in a fixed order: the same scene, the same text.
+    lines = [json.dumps({"format": "blender-ai-first scene 1", "scene": numbers["scene"]},
+                        sort_keys=True)]
+    lines += [json.dumps(dict([("material", name)] + sorted(values.items())))
+              for name, values in sorted(numbers["materials"].items())]
+    lines += [json.dumps(dict([("object", name)] + sorted(values.items())))
+              for name, values in sorted(numbers["objects"].items())]
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return "{:d} objects, {:d} materials: a line each".format(
+        len(numbers["objects"]), len(numbers["materials"]))
+
+
+def _scene_print_load(path):
+    """The numbers in a checkpoint's .json or in a file of scene --text."""
+    import json
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    numbers = {"objects": {}, "materials": {}, "scene": {}}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            raise ValueError("{:s} line {:d}: not a line of scene --text".format(
+                os.path.basename(path), number)) from None
+        if "scene" in item:
+            numbers["scene"] = item["scene"]
+        elif "object" in item:
+            numbers["objects"][item.pop("object")] = item
+        elif "material" in item:
+            numbers["materials"][item.pop("material")] = item
+    return numbers
 
 
 def aif_scene_print_save(path):
@@ -19737,21 +19826,33 @@ def _diff_value(value):
 
 
 _DIFF_WORDS = {"loc": "at", "rot": "rot", "scale": "scale", "mats": "materials",
+               "faces": "faces", "energy": "energy", "color": "color",
                "mods": "modifiers", "hidden": "hidden", "parent": "parent", "kind": "kind",
                "frames": "frames", "fps": "fps", "engine": "engine", "size": "size",
                "camera": "camera"}
 
 
-def aif_scene_diff(path, name, limit=25):
+def aif_scene_diff(path, name, limit=25, is_file=False):
     """scene --diff NAME: what changed since checkpoint NAME, from the numbers kept with it.
     Lines: + added (kind, where), - removed, ~ changed with old -> new; the scene's settings.
     Returns the text."""
-    import json
-    with open(path, encoding="utf-8") as fh:
-        then = json.load(fh)
+    then = _scene_print_load(path)
     now = _scene_print()
     old, new = then["objects"], now["objects"]
     lines = []
+    # Materials: those kept in the file (a checkpoint of an older version has none).
+    for key, value in sorted(then.get("materials", {}).items()):
+        mine = now["materials"].get(key)
+        if mine is None:
+            lines.append("- material {:s}".format(key))
+            continue
+        parts = ["{:s} {:s} -> {:s}".format(k, _diff_value(v), _diff_value(mine.get(k)))
+                 for k, v in value.items() if mine.get(k) != v]
+        if parts:
+            lines.append("~ material {:s}: {:s}".format(key, "; ".join(parts)))
+    if "materials" in then:
+        lines += ["+ material {:s} {:s}".format(key, now["materials"][key]["color"])
+                  for key in sorted(now["materials"]) if key not in then["materials"]]
     for key, value in then["scene"].items():
         if now["scene"].get(key) != value:
             lines.append("~ scene: {:s} {:s} -> {:s}".format(
@@ -19774,10 +19875,11 @@ def aif_scene_diff(path, name, limit=25):
     if len(rows) > limit:
         rows = rows[:limit] + ["... {:d} more".format(len(rows) - limit)]
     lines += rows
+    what = name if is_file else "checkpoint " + name
     if not lines:
-        return "the same as checkpoint {:s}".format(name)
-    head = "since checkpoint {:s}: {:d} added, {:d} removed, {:d} changed".format(
-        name, len(added), len(removed), len(changed))
+        return "the same as {:s}".format(what)
+    head = "since {:s}: {:d} added, {:d} removed, {:d} changed".format(
+        what, len(added), len(removed), len(changed))
     return "\n".join([head] + lines)
 
 
