@@ -47,7 +47,7 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
          "test_speed.py", "test_textures.py", "test_tokens.py", "test_undo.py", "test_verify.py",
          "test_visual.py", "test_watch.py", "test_history.py", "test_live.py",
          "test_sandbox.py", "test_sandbox_escape.py", "test_perf.py", "test_e2e.py",
-         "test_unused.py", "test_longrun.py", "test_explore.py", "test_vehicles.py",
+         "test_unused.py", "test_longrun.py", "test_explore.py", "test_vehicles.py", "test_props.py",
          "test_report.py", "test_run_all.py", "test_preview.py", "test_render_speed.py",
          "test_source_build_parity.py"]
 
