@@ -20,22 +20,29 @@ from test_qc import cli  # noqa: E402
 
 LEGS = ["back_shin.L", "back_shin.R", "back_thigh.L", "back_thigh.R", "front_shin.L",
         "front_shin.R", "front_thigh.L", "front_thigh.R", "head", "neck", "spine", "tail"]
+BIRDS = ["bird", "duck", "chicken"]
 
 
 def test_sizes():
     new_scene()
-    found = get(BOX + 'out = {}\n'
-                'for i, (kind, size) in enumerate(animal().items()):\n'
-                '    arm = animal(kind, loc=(i * 4, 0, 0.2))\n'
-                '    body = bpy.data.objects[arm.name + " body"]\n'
-                '    low, high = box(body.name)\n'
-                '    out[kind] = [size, [round(h - l, 3) for l, h in zip(low, high)], low[2], '
-                'arm.type, body.parent == arm, sorted(b.name for b in arm.data.bones), '
-                'sum(1 for v in body.data.vertices if not v.groups), '
-                'len(body.material_slots)]\n'
-                'result = out')
-    ok = isinstance(found, dict) and len(found) == 7
-    check("animal: 7 kinds", ok, str(found)[:300])
+    # In parts of 4 kinds: the answer of a step is cut at 1000 characters.
+    found = {}
+    for first in range(0, 12, 4):
+        part = get(BOX + 'out = {}\n'
+                   'for i, (kind, size) in list(enumerate(animal().items()))[%d:%d]:\n'
+                   '    arm = animal(kind, loc=(i * 4, 0, 0.2))\n'
+                   '    body = bpy.data.objects[arm.name + " body"]\n'
+                   '    low, high = box(body.name)\n'
+                   '    out[kind] = [size, [round(h - l, 3) for l, h in zip(low, high)], '
+                   'low[2], arm.type, body.parent == arm, sorted(b.name for b in '
+                   'arm.data.bones), sum(1 for v in body.data.vertices if not v.groups), '
+                   'len(body.material_slots)]\n'
+                   'result = out' % (first, first + 4))
+        found = found.update(part) or found if isinstance(part, dict) else part
+        if not isinstance(found, dict):
+            break
+    ok = isinstance(found, dict) and len(found) == 10
+    check("animal: 10 kinds", ok, str(found)[:300])
     wrong = {k: row[:2] for k, row in found.items() if not (
         all(abs(got - want) <= 0.05 * want for got, want in zip(
             (row[1][0], row[1][2]), (row[0][0], row[0][2]))) and
@@ -44,9 +51,12 @@ def test_sizes():
     check("each stands on loc, an armature with its body as child, every vertex weighted",
           ok and all(close([row[2]], [0.2], 0.002) and row[3] == "ARMATURE" and row[4] and
                      row[6] == 0 and row[7] == 4 for row in found.values()), str(found)[:500])
-    check("four-legged ones share bone names; the fish has a spine of 3 and a head",
-          ok and all(found[k][5] == LEGS for k in found if k != "fish") and
-          found["fish"][5] == ["head", "spine.1", "spine.2", "spine.3"],
+    check("four-legged ones share bone names; the fish has a spine of 3 and a head; birds "
+          "two legs",
+          ok and all(found[k][5] == LEGS for k in found if k not in BIRDS + ["fish"]) and
+          found["fish"][5] == ["head", "spine.1", "spine.2", "spine.3"] and
+          all(found[k][5] == ["head", "leg.L", "leg.R", "neck", "spine", "tail"]
+              for k in BIRDS),
           str({k: row[5] for k, row in found.items()} if ok else found)[:400])
     # Their eyes were #1c120c and a horse's hooves and mane darker than charcoal: check said
     # albedo for every animal.
@@ -113,6 +123,21 @@ def test_gait():
     check("a fish swims to (2, 2), turned 45 degrees, its tail bending",
           isinstance(fish, list) and close(fish[0], [2, 2, 1]) and close([fish[1]], [45]) and
           fish[2] > 0.02, str(fish))
+    hen = get('h = animal("chicken", loc=(0, 0, 0))\n'
+              'gait(h, 1, frames=(1, 49))\n'
+              'sc = bpy.context.scene\n'
+              'legs = []\n'
+              'for f in range(1, 50):\n'
+              '    sc.frame_set(f)\n'
+              '    pb = h.pose.bones\n'
+              '    legs.append([pb["leg.L"].rotation_quaternion.angle, '
+              'pb["leg.R"].rotation_quaternion.angle])\n'
+              'sc.frame_set(49)\n'
+              'result = [[round(c, 3) for c in h.location], round(max(a for a, b in legs), 3), '
+              'round(max(abs(a - b) for a, b in legs), 3)]')
+    check("a hen walks 1 m, its legs swinging (over 20 degrees) in turn",
+          isinstance(hen, list) and close(hen[0], [1, 0, 0]) and hen[1] > 0.35 and
+          hen[2] < 1e-3, str(hen))
     # Trotting, the thighs turn far: the skin there thinned to half (W volume-loss) for the
     # dog, cat, cow, sheep and pig.
     get('for i, kind in enumerate(("dog", "cat", "cow", "sheep", "pig")):\n'
