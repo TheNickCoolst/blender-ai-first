@@ -440,12 +440,12 @@ thins at a bent joint.
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
   animal(kind=None, color=None, name=None, loc=(0,0,0), rot_z=0, size=None)   dog cat horse
-      cow sheep pig fish, usual sizes, facing +x, on loc; size: its length; rigged (spine
-      neck head tail, front_ back_ thigh shin .L .R; fish spine.1-3 head); returns the
-      armature, the body "NAME body" its child; animal(): the sizes
+      cow sheep pig fish bird duck chicken, usual sizes, facing +x, on loc; size: its
+      length; rigged (spine neck head tail, front_ back_ thigh shin .L .R; fish spine.1-3
+      head; birds leg.L .R); returns the armature, the body "NAME body" its child
   gait(ob, distance=None, to=None, frames=None, step=None)   an animal() walks distance m
       along its +x (or to a point, facing it) over frames: legs in a trot, tail swaying;
-      a fish swims; step: meters a stride
+      a fish swims, birds step; step: meters a stride
 ## people: figures that walk somewhere, stand, gesture; crowds
   walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
       where it stands through points [(x, y), ...], turning at corners, feet not sliding,
@@ -10731,7 +10731,11 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
 ANIMALS = {
     "dog": (1.13, 0.27, 0.75), "cat": (0.5, 0.1, 0.4), "horse": (2.65, 0.62, 2.0),
     "cow": (2.88, 0.9, 1.6), "sheep": (1.4, 0.51, 0.95), "pig": (1.37, 0.48, 0.8),
-    "fish": (0.44, 0.055, 0.155)}
+    "fish": (0.44, 0.055, 0.155), "bird": (0.17, 0.07, 0.12), "duck": (0.66, 0.32, 0.42),
+    "chicken": (0.45, 0.24, 0.45)}
+
+# Birds: on two legs, bones spine neck head tail leg.L leg.R; gait() walks them.
+BIRDS = ("bird", "duck", "chicken")
 
 # The build of each four-legged kind, in parts of its height at the withers (the top of the
 # shoulders): xf, xr where the shoulders and hips are along x; chest, belly, rump: half
@@ -10777,6 +10781,23 @@ _ANIMAL_BUILD = {
                 legs=(0.065, 0.045, 0.05, 0.1, 0.045), paws=False,
                 tail=(0.22, 40, 0.025, 0.015), ears=("forward", 0.17), snout=True,
                 colors=("#ecaea6", "#c27a73", None)),
+    # Birds, about 1 high: leg (to the body), body half sizes and pitch, the head (where,
+    # half sizes), the neck's radius, beak (length, radius, flatness), tail (where, length,
+    # degrees up), toe length; patch: (point, reach) of the third color (a robin's breast).
+    "bird": dict(leg=0.16, body=(0.4, 0.24, 0.25), pitch=-22,
+                 head=((0.3, 0.0, 0.72), (0.2, 0.18, 0.19)), neck=0.15,
+                 beak=(0.16, 0.045, 1.0), tail=((-0.28, 0.0, 0.36), 0.42, -8), toe=0.1,
+                 patch=[((0.3, 0.0, 0.42), 0.26)], colors=("#7a5a40", "#2e241d", "#c8562e")),
+    "duck": dict(leg=0.08, body=(0.52, 0.32, 0.25), pitch=0,
+                 head=((0.47, 0.0, 0.8), (0.17, 0.13, 0.14)), neck=0.11,
+                 beak=(0.24, 0.07, 0.35), beak_down=4, tail=((-0.46, 0.0, 0.42), 0.2, 30),
+                 toe=0.12, colors=("#f2eee4", "#e39a2a", None)),
+    "chicken": dict(leg=0.26, body=(0.36, 0.26, 0.28), pitch=-12,
+                    head=((0.31, 0.0, 0.86), (0.13, 0.11, 0.13)), neck=0.12,
+                    beak=(0.1, 0.04, 0.8), beak_down=14, tail=((-0.24, 0.0, 0.66), 0.42, 60),
+                    toe=0.11, comb=[((0.27, 0.0, 0.99), 0.045), ((0.32, 0.0, 1.0), 0.05),
+                                    ((0.37, 0.0, 0.98), 0.04), ((0.42, 0.0, 0.77), 0.04)],
+                    tail_up=True, colors=("#b8692e", "#e0b040", "#c22a22")),
 }
 
 
@@ -10970,6 +10991,91 @@ def _quadruped(kind):
     return parts, bones, marks
 
 
+def _bird(kind):
+    """The body of a bird of animal() about 1 high, facing +x, as metaball elements; a
+    function that adds its beak, legs, tail and comb to a bmesh; its bones and marks as
+    _quadruped() gives them."""
+    b = _ANIMAL_BUILD[kind]
+    leg, (bx, by, bz), pitch = b["leg"], b["body"], b["pitch"]
+    centre = Vector((0.0, 0.0, leg + bz * 0.85))
+    head_at, head_size = Vector(b["head"][0]), b["head"][1]
+    neck_from = centre + Vector((bx * 0.55, 0.0, bz * 0.35))
+    parts = [("egg", centre, (bx, by, bz), pitch),
+             ("rod", neck_from, head_at - Vector((0.03, 0.0, 0.06)), b["neck"]),
+             ("egg", head_at, head_size, 0.0)]
+    marks = {"dark": [], "mane": [], "eyes": []}
+    # Wings: flat eggs along the sides, folded back.
+    for sy in (1, -1):
+        parts.append(("egg", centre + Vector((-bx * 0.15, sy * by * 0.72, bz * 0.2)),
+                      (bx * 0.75, by * 0.3, bz * 0.55), 12))
+    for at, r in b.get("patch", ()):
+        marks["mane"].append((Vector(at), r))
+    front = head_at.x + head_size[0]
+    for sy in (1, -1):
+        marks["eyes"].append((head_at + Vector((head_size[0] * 0.35, sy * head_size[1] * 0.85,
+                                                head_size[2] * 0.25)), head_size[2] * 0.16))
+    beak_len, beak_r, beak_flat = b["beak"]
+    tail_at, tail_len, tail_rise = b["tail"]
+    legs_y = by * 0.42
+
+    def extras(bm):
+        """The beak, the legs with three toes each, a fan of a tail, a comb."""
+        import bmesh
+        start = len(bm.verts)
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=beak_r,
+                                     radius2=beak_r * 0.12, depth=beak_len)
+        tip_down = math.radians(b.get("beak_down", 8))
+        for vert in made["verts"]:
+            x, y, z = vert.co.z + beak_len / 2, vert.co.x, vert.co.y * beak_flat
+            vert.co = Vector((front - head_size[0] * 0.25 + x * math.cos(tip_down), y,
+                              head_at.z - head_size[2] * 0.15 - x * math.sin(tip_down) + z))
+        _faces_from(bm, start, 1)
+        for sy in (1, -1):
+            start = len(bm.verts)
+            hip = Vector((0.0, sy * legs_y, leg + bz * 0.3))
+            ankle = Vector((0.0, sy * legs_y, 0.03))
+            _taper(bm, [hip, hip.lerp(ankle, 0.5), ankle], 0.03, 0.022, 8)
+            for turn in (-28, 0, 28):
+                a = math.radians(turn)
+                toe = ankle + Vector((math.cos(a), math.sin(a) * 1.0, 0.0)) * b["toe"]
+                toe.z = 0.012
+                _taper(bm, [ankle, ankle.lerp(toe, 0.5), toe], 0.016, 0.009, 6)
+            back = ankle + Vector((-b["toe"] * 0.5, 0.0, 0.0))
+            back.z = 0.012
+            _taper(bm, [ankle, back], 0.014, 0.008, 6)
+            _faces_from(bm, start, 1)
+        # The tail: a fan of three long feathers, flat, back and up by tail_rise degrees.
+        start = len(bm.verts)
+        base = Vector(tail_at)
+        for spread in (-0.35, 0.0, 0.35):
+            _leaf(bm, base, math.pi + spread, tail_len, bz * 0.5, 0.0, tail_len, 0)
+        rise = Matrix.Rotation(math.radians(tail_rise), 3, "Y")
+        if b.get("tail_up"):
+            # A hen's tail stands upright: the fan turned on edge.
+            rise = rise @ Matrix.Rotation(math.radians(90), 3, "X")
+        for vert in _faces_from(bm, start, 3 if b.get("tail_mane") else 0):
+            vert.co = base + rise @ (vert.co - base)
+        for at, r in b.get("comb", ()):
+            made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+            for vert in made["verts"]:
+                vert.co += Vector(at)
+            for face in {f for v in made["verts"] for f in v.link_faces}:
+                face.material_index = 3
+
+    hip_z = leg + bz * 0.3
+    bones = [("spine", tuple(centre - Vector((bx * 0.7, 0, 0))),
+              tuple(centre + Vector((bx * 0.5, 0, 0))), None),
+             ("neck", tuple(neck_from), tuple(head_at - Vector((0.03, 0.0, 0.06))), "spine"),
+             ("head", tuple(head_at - Vector((0.03, 0.0, 0.06))),
+              tuple(Vector((front + beak_len, 0.0, head_at.z))), "neck"),
+             ("tail", tuple(centre - Vector((bx * 0.7, 0, 0))),
+              tuple(Vector(tail_at) - Vector((tail_len, 0.0, 0.0))), "spine")]
+    for side, sy in ((".L", 1), (".R", -1)):
+        bones.append(("leg" + side, (0.0, sy * legs_y, hip_z), (0.0, sy * legs_y, 0.03),
+                      "spine"))
+    return parts, extras, bones, marks
+
+
 def _skin_mesh(name, points, edges, radii, root=0, levels=2):
     """A smooth closed mesh round a skeleton: points (Vectors), edges (index pairs) and a
     radius per point, through a Skin and a Subdivision modifier, made real. Returns the mesh."""
@@ -11024,10 +11130,11 @@ def _fish_skeleton(l, w, h):
 
 def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     """A rigged animal of its usual size (ANIMALS: length x, width y, height z), standing on
-    loc, facing +x turned by rot_z degrees. kind: dog cat horse cow sheep pig fish; animal()
-    alone: {kind: size}. size: its length in meters. color: its fur (None: its usual). Returns
-    the armature; the body "NAME body" its child, bones spine neck head tail and
-    front_/back_ thigh shin .L .R (the fish: spine.1-3, head); gait() moves it."""
+    loc, facing +x turned by rot_z degrees. kind: dog cat horse cow sheep pig fish bird duck
+    chicken; animal() alone: {kind: size}. size: its length in meters. color: its fur or
+    feathers (None: its usual). Returns the armature; the body "NAME body" its child, bones
+    spine neck head tail and front_/back_ thigh shin .L .R (the fish: spine.1-3, head; birds:
+    leg.L leg.R for the legs); gait() moves it."""
     if kind is None:
         return dict(ANIMALS)
     if not isinstance(kind, str) or kind not in ANIMALS:
@@ -11047,11 +11154,16 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
         pts, edges, radii, bones = _fish_skeleton(l, w, h)
         marks = {"dark": [], "mane": [], "eyes": []}
         mesh = _skin_mesh(name + " body", pts, edges, radii, levels=2)
+    elif kind in BIRDS:
+        parts, extras, bones, marks = _bird(kind)
+        mesh = _ball_mesh(name + " body", parts, 0.02)
     else:
         parts, bones, marks = _quadruped(kind)
         mesh = _ball_mesh(name + " body", parts, 0.022)
     bm = bmesh.new()
     bm.from_mesh(mesh)
+    if kind in BIRDS:
+        extras(bm)
     # Its own sizes: the skin grows past the points by their radii. One scale for all axes,
     # by its height (a fish: by its length).
     low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
@@ -11118,7 +11230,7 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     for face in mesh.polygons:
         face.use_smooth = True
     looks = [_animal_coat(kind, name, color if color is not None else fur),
-             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#2c221b", 0.05, coat=1.0),
              fabric(name + " mane", mane or dark, 0.9)]
     for look in looks:
         mesh.materials.append(look)
@@ -11127,7 +11239,8 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
     arm.location = loc
     arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
     arm["aif_animal"] = kind
-    arm["aif_stride"] = (l * factor) * (0.6 if kind != "fish" else 1.0)
+    arm["aif_stride"] = (l * factor) * (1.0 if kind == "fish" else 0.5 if kind in BIRDS
+                                        else 0.6)
     return arm
 
 
@@ -11211,12 +11324,20 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
 
     bones = arm.pose.bones
     fish = arm["aif_animal"] == "fish"
+    bird = arm["aif_animal"] in BIRDS
     for frame in range(start, end + 1):
         t = (frame - start) / (end - start)
         phase = 2 * math.pi * abs(distance) * t / stride
         if fish:
             for i, name in enumerate(("spine.1", "spine.2", "spine.3", "head")):
                 turn(bones[name], up, 14 * (1 - i / 4) * math.sin(phase * 2 - i * 0.9))
+            continue
+        if bird:
+            # Short quick steps, one leg then the other, the head jerking with each.
+            turn(bones["leg.L"], side, -28 * math.sin(phase))
+            turn(bones["leg.R"], side, 28 * math.sin(phase))
+            turn(bones["neck"], side, 10 * math.sin(2 * phase))
+            turn(bones["tail"], up, 6 * math.sin(phase))
             continue
         for leg, offset in (("front_{:s}.L", 0.0), ("back_{:s}.R", 0.0),
                             ("front_{:s}.R", math.pi), ("back_{:s}.L", math.pi)):
