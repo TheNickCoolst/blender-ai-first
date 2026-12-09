@@ -131,6 +131,16 @@ def test_live(agent, url):
     check("the agent's variables stay its own (live.py uses out, h, g in a namespace of its own)",
           code == 0 and out.strip() == '[7,"mine",false]', out + err)
 
+    steps = len(clientlib_steps(agent))
+    code, out, err = agent("run", "-c", "x = 1\nno_such_name + 1")
+    found = wait_for(url, lambda s: s.get("failed"), 15)
+    failed = (found.get("failed") or [{}])[-1]
+    check("a step that failed: on the page, with its code, error and place", code != 0 and
+          failed.get("code") == "x = 1\nno_such_name + 1" and "NameError" in failed.get(
+              "error", "") and failed.get("after") == steps, str(failed) + err)
+    code, out, err = agent("history")
+    check("and not in the history", "no_such_name" not in out, out)
+
     agent("run", "-c", "add('cube', '#2980b9', 'Box2', loc=(0, 3, 0))")
     found = wait_for(url, lambda s: s["objects"] == 2)
     code, out, err = agent("undo")
@@ -159,6 +169,17 @@ def test_live(agent, url):
         event = json.loads(line[len(b"data: "):]) if line.startswith(b"data: ") else None
     check("/events: the state as a server-sent event", event is not None and
           event["rev"] >= 1 and "steps" in event, repr(line))
+
+
+def clientlib_steps(agent):
+    """The agent's history, as live.py reads it."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    import clientlib
+    os.environ["BLENDER_AI_FIRST_DIR"] = agent.env["BLENDER_AI_FIRST_DIR"]
+    try:
+        return clientlib.history_steps(clientlib.session_key(clientlib.sessions(named=False)[0]))
+    finally:
+        del os.environ["BLENDER_AI_FIRST_DIR"]
 
 
 def main():

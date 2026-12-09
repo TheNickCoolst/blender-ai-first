@@ -2433,6 +2433,44 @@ def history_add(blender, code, changed):
                                  "changed": bool(changed)}) + "\n")
 
 
+# The last steps that failed, for the live view of the GUI (gui/live.py): a JSON list of
+# {"code", "time", "error", "text", "after"}: error the line that names it, text all of it,
+# after the steps in the history when it failed.
+FAILED = "failed.json"
+FAILED_KEPT = 20
+
+
+def failed_path(key):
+    return os.path.join(session_dir(), "checkpoints-" + key, FAILED)
+
+
+def failed_steps(key):
+    try:
+        with open(failed_path(key), encoding="utf-8") as fh:
+            steps = json.load(fh)
+        return steps if isinstance(steps, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def failed_add(blender, code, error):
+    """A step that failed, kept for the live view. Never a reason to fail."""
+    key = blender.key()
+    path = failed_path(key)
+    text = str(error).strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    # The line that names the error (NameError: ...), else the last one.
+    named = [line for line in lines if re.search(r"\w(Error|Exception|Interrupt)\b", line)]
+    steps = failed_steps(key)[-(FAILED_KEPT - 1):] + [{
+        "code": code, "time": time.strftime("%H:%M:%S"), "after": len(history_steps(key)),
+        "error": (named or lines or ["failed"])[-1][:300], "text": text[:3000]}]
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(steps, fh)
+        os.replace(path + ".tmp", path)
+
+
 def history_undo(key, count):
     """undo took the last `count` steps that changed the scene back: out of the history with
     them, and the steps after them."""
@@ -3234,6 +3272,8 @@ def command(args, blender, out, stdin):
                                           blender_python(blender.session.get("blender")))
         if problem:
             out(problem, sys.stderr)
+            if code:
+                failed_add(blender, code, problem)
             return 1, extra
         printed, warned = [], []
         blender.output, blender.output_error = printed.append, warned.append
@@ -3247,6 +3287,7 @@ def command(args, blender, out, stdin):
             out(short("".join(printed)))
             out(short("".join(warned)), sys.stderr)
             out(short(trim_error(str(ex))), sys.stderr)
+            failed_add(blender, code, trim_error(str(ex)))
             # Taken back with --atomic, else what the step left of its work.
             for line in (blender.response.get("rollback"), blender.response.get("changes")):
                 if line:

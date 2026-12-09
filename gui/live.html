@@ -41,6 +41,10 @@
   .row .n { color: var(--dim); width: 2.5em; text-align: right; flex: none; }
   .row .t { color: var(--dim); flex: none; } .row .c { overflow: hidden; text-overflow: ellipsis; }
   .row.changed .c::before { content: "~ "; color: var(--hot); }
+  .row.failed .c { color: var(--bad); } .row.failed .c::before { content: "✕ "; }
+  .row.failed .n { color: var(--bad); }
+  #card.bad { border-color: var(--bad); } #card.bad h3 { color: var(--bad); }
+  #card .err { color: var(--bad); margin-top: 6px; white-space: pre-wrap; }
   .row.fresh { animation: fresh 2s ease-out; }
   @keyframes fresh { from { background: rgba(245,165,36,.25); } to { background: transparent; } }
   #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim);
@@ -280,6 +284,7 @@ async function select(node, fetchInfo = true) {
   if (!fetchInfo) return;
   const card = $("card");
   card.hidden = false;
+  card.className = "";
   card.innerHTML = "";
   const close = document.createElement("button");
   close.className = "x"; close.textContent = "✕"; close.onclick = () => select(null);
@@ -327,6 +332,23 @@ async function showStep(n) {
 }
 
 let shownSteps = 0, pictureMtime = null;
+const seenFailed = new Set();
+
+// A failed step: its code and the error, in the card.
+function showFailed(f) {
+  select(null);
+  const card = $("card");
+  card.hidden = false; card.className = "bad"; card.innerHTML = "";
+  const close = document.createElement("button");
+  close.className = "x"; close.textContent = "✕"; close.onclick = () => { card.hidden = true; card.className = ""; };
+  const title = document.createElement("h3");
+  title.textContent = "Step failed · " + f.time;
+  const err = document.createElement("div");
+  err.className = "err"; err.textContent = f.text || f.error;
+  const pre = document.createElement("pre");
+  pre.textContent = f.code;
+  card.append(close, title, err, pre);
+}
 function show(state) {
   const status = $("status");
   status.textContent = state.busy ? "agent working…" : state.pid ? "Blender " + state.pid : state.state;
@@ -349,7 +371,27 @@ function show(state) {
     row.onclick = () => showStep(s.n);
     box.appendChild(row);
   }
-  box.querySelector(".head").textContent = "Agent steps" + (last ? " (" + last + ")" : "");
+  // Steps that failed, red, after the step that came before them.
+  const first = state.steps.length ? state.steps[0].n : 1;
+  let failedShown = 0;
+  for (const f of state.failed || []) {
+    if (f.after < first - 1) continue;
+    const row = document.createElement("div");
+    const key = f.time + "|" + f.after + "|" + f.code.length;
+    row.className = "row failed" + (seenFailed.size && !seenFailed.has(key) ? " fresh" : "");
+    seenFailed.add(key);
+    row.innerHTML = '<span class="n">✕</span><span class="t"></span><span class="c"></span>';
+    row.children[1].textContent = f.time;
+    row.children[2].textContent = f.code.split("\n").find((l) => l.trim() && !l.trim().startsWith("#")) ?? f.code;
+    row.title = "This step failed: " + f.error + "\n\nClick: the code and the error";
+    row.onclick = () => showFailed(f);
+    const before = [...box.querySelectorAll(".row:not(.failed)")].find((r) => +r.children[0].textContent > f.after);
+    box.insertBefore(row, before ?? null);
+    failedShown++;
+  }
+  if (!seenFailed.size) seenFailed.add("");
+  box.querySelector(".head").textContent = "Agent steps" + (last ? " (" + last + ")" : "") +
+    (failedShown ? " · " + failedShown + " failed" : "");
   box.scrollTop = box.scrollHeight;
   shownSteps = last;
   timeline = state.timeline || [];

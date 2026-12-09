@@ -35,6 +35,8 @@ import clientlib  # noqa: E402
 
 PORT = 8737
 STEPS_SHOWN = 8
+# The last steps that failed, on the page between the steps.
+STEPS_FAILED = 10
 # Scenes kept for the timeline: at most this many, and this many bytes together.
 KEEP_REVISIONS = 120
 KEEP_BYTES = 200 * 1024 * 1024
@@ -133,6 +135,8 @@ class Live:
         self.busy = False
         self.home = None
         self.picture = None  # {"path", "name", "mtime"}
+        # The agent's last steps that failed: {"code", "time", "error", "text", "after"}.
+        self.failed = []
         self.made = {}  # object name: [step that made it, step that changed it last]
         # What the last look found made and changed, and the step it named for them (`late`).
         self.seen = ([], [], 0)
@@ -145,6 +149,7 @@ class Live:
                     "objects": self.objects, "pid": self.pid, "error": self.error,
                     "bytes": len(self.revisions[self.rev]["glb"]) if self.rev in self.revisions
                     else 0, "export_ms": self.export_ms, "busy": self.busy,
+                    "failed": self.failed,
                     "timeline": [[rev, kept["step"], kept["time"], kept["objects"]]
                                  for rev, kept in self.revisions.items()],
                     "picture": {"name": self.picture["name"], "mtime": self.picture["mtime"]}
@@ -164,6 +169,7 @@ class Live:
 
     def _mark(self):
         return (self.rev, self.state, len(self.steps), self.error, self.busy,
+                len(self.failed), self.failed[-1]["time"] if self.failed else None,
                 self.picture and self.picture["mtime"])
 
     def glb(self, rev=None):
@@ -218,6 +224,7 @@ class Live:
                 # Another Blender: its scenes, steps and objects are not those of the last.
                 self.revisions.clear()
                 self.made = {}
+                self.failed = []
                 self.key = key
         self.publish(state="connected", pid=pid, home=home)
         last, objects, after = None, {}, 0.0
@@ -336,6 +343,12 @@ class Live:
                         self.picture["mtime"] != mtime):
                     self.publish(picture={"path": path, "mtime": mtime, "name": os.path.relpath(
                         path, os.path.dirname(directory))})
+            key = self.key
+            if key:
+                failed = [dict(step, code=step.get("code", "")[:4000])
+                          for step in clientlib.failed_steps(key)[-STEPS_FAILED:]]
+                if failed != self.failed:
+                    self.publish(failed=failed)
             time.sleep(1.0)
 
 

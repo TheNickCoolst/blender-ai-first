@@ -11,6 +11,8 @@ agent.
 - Orbit with the mouse; what changed lights up briefly.
 - **Click an object**: which step of the agent made it and which changed it last, with the code.
 - **Click a step** in the list below: what it made or changed lights up.
+- **Steps that failed** stand red in the list, where they happened; click: the code and the
+  whole error (the last 10, from `failed.json` next to the history; `client.py run` writes it).
 - **Timeline**: drag back to any earlier state of the scene (120 kept), *Back to live* returns.
 - **Picture**: the newest picture the agent made (`look`, `still`, `render`, in `out/`), click
   to enlarge.
