@@ -73,8 +73,16 @@ def test_walk_to():
           again[1] == end, str(again))
     passed, text = failed('walk_to(arm, [])', "at least one")
     check("no points: one line that says so", passed, text)
-    passed, text = failed('walk_to(body, [(0, 0)])', "no armature")
-    check("a mesh: says it needs an armature", passed, text)
+    both = get('pair = figure(face=False, name="Pair", loc=(10, 0, 0))\n'
+               'result = [walk_to(pair, [(10, -2)]), walk_to(pair[0], [(10, -2)]), '
+               'bpy.data.objects["Pair Rig"].animation_data is not None]')
+    check("figure()'s (mesh, armature) or its mesh walk as its armature",
+          isinstance(both, list) and both[0] == both[1] > 1 and both[2], str(both))
+    passed, text = failed('cube = add("cube", None, "Lone")\nwalk_to(cube, [(0, 0)])',
+                          "no armature")
+    check("a mesh of no armature: says it needs an armature", passed, text)
+    passed, text = failed('walk_to([arm, arm], [(0, 0)])', "not one armature")
+    check("a list of two armatures: one line, not one of them taken", passed, text)
 
 
 def test_idle_gesture():

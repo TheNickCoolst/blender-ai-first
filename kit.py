@@ -2141,7 +2141,19 @@ def _named(item, what="object"):
 
 
 def _object_of(item, what="object"):
-    """The object of a name, or the object itself."""
+    """The object of a name, or the object itself. An armature asked for: of the pair
+    (mesh, armature) that figure() returns its armature, of a mesh bound to one that one."""
+    if what == "armature":
+        if isinstance(item, (tuple, list)):
+            rigs = [ob for ob in item if isinstance(ob, bpy.types.Object) and
+                    ob.type == 'ARMATURE']
+            if len(rigs) == 1:
+                return rigs[0]
+        elif isinstance(item, (bpy.types.Object, str)):
+            ob = _object_of(item)
+            bound = [mod.object for mod in getattr(ob, "modifiers", ())
+                     if ob.type != 'ARMATURE' and mod.type == 'ARMATURE' and mod.object]
+            return bound[0] if len(bound) == 1 else ob
     if isinstance(item, bpy.types.Object):
         return item
     if isinstance(item, str):
@@ -2152,6 +2164,9 @@ def _object_of(item, what="object"):
             raise ValueError("no {:s} {:s}{:s}".format(
                 what, item, ", close: " + ", ".join(close) if close else ""))
         return found
+    if isinstance(item, (tuple, list)):
+        raise TypeError("{:s} is a list of {:d}, not one {:s}: give one of them".format(
+            type(item).__name__, len(item), what))
     raise TypeError("{!r} is no object or name of one".format(item))
 
 
