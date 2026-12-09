@@ -387,10 +387,20 @@ def main():
                   "cases".format(RSS_GROWTH_MAX), rss and rss[-1] - rss[0] < RSS_GROWTH_MAX,
                   "{!s} MB, first round {!s} MB".format(rss, fuzz.rss[:first]))
             before = fuzz.ping_rss()
-            held = ask(session, type="exec", code="import numpy as _np\n_big = _np.ones("
-                       "300 * 1024 * 1024 // 8)\nresult = 1")
-            during = fuzz.ping_rss()
-            ask(session, type="exec", code="del _big")
+            if sys.platform.startswith("linux"):
+                # Pages of its own, given back by munmap whatever malloc Blender has: the
+                # malloc of the 5.4 alpha (tbbmalloc) keeps a freed 300 MB array resident, and
+                # the question here is what ping reads, not what malloc keeps.
+                held = ask(session, type="exec", code=(
+                    "import mmap as _mm, numpy as _np\n_map = _mm.mmap(-1, 300 * 1024 * 1024)\n"
+                    "_big = _np.frombuffer(_map, dtype=_np.uint8)\n_big[:] = 1\nresult = 1"))
+                during = fuzz.ping_rss()
+                ask(session, type="exec", code="del _big\n_map.close()\ndel _map")
+            else:
+                held = ask(session, type="exec", code="import numpy as _np\n_big = _np.ones("
+                           "300 * 1024 * 1024 // 8)\nresult = 1")
+                during = fuzz.ping_rss()
+                ask(session, type="exec", code="del _big")
             after = fuzz.ping_rss()
             if sys.platform == "darwin":
                 # macOS's malloc keeps the freed array as used (539 MB after it, even after
