@@ -10468,6 +10468,27 @@ _EXPORT = {".obj": ("wm.obj_export", {"export_selected_objects": True,
            ".abc": ("wm.alembic_export", {"selected": True})}
 
 
+@contextlib.contextmanager
+def _frames_kept(always=True):
+    """The scene's frames (range, current, rate) as they were after an importer: the USD and
+    Alembic readers set the range of the file, 0-0 for a model without motion, and a render or
+    video of the scene then finds no frames. always False: only a range of one frame goes back,
+    the range of a file with motion stays."""
+    scene = bpy.context.scene
+    names = ("frame_start", "frame_end", "frame_current")
+    before = [getattr(scene, name) for name in names]
+    rate = (scene.render.fps, scene.render.fps_base)
+    try:
+        yield
+    finally:
+        if always or scene.frame_end <= scene.frame_start:
+            # End first: a start past the old end would move the end along.
+            scene.frame_end = max(before[1], scene.frame_start)
+            for name, value in zip(names, before):
+                setattr(scene, name, value)
+            scene.render.fps, scene.render.fps_base = rate
+
+
 def _asset_op(name):
     module, _dot, op_name = name.partition(".")
     return getattr(getattr(bpy.ops, module), op_name)
@@ -10521,7 +10542,7 @@ def load(path, size=None, ground=True, at=(0, 0, 0), name=None):
         import io
         operator, settings = _IMPORT[ending]
         # Importers print their progress: it says nothing the result does not.
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), _frames_kept(always=False):
             _asset_op(operator)(filepath=full, **settings)
     new = [ob for ob in bpy.data.objects if ob not in before]
     if not new:
@@ -12483,15 +12504,21 @@ def _asset_counts(obs, unit):
     """What an export must keep: mesh objects, points of the shape as rendered (places in the
     world, rounded to unit: formats split vertices at seams, glTF and FBX do, the shape stays),
     materials."""
+    import numpy as np
     depsgraph = bpy.context.evaluated_depsgraph_get()
     meshes = [ob for ob in obs if ob.type == 'MESH']
-    points = set()
+    parts = [np.empty((0, 3), dtype=np.int64)]
     for ob in meshes:
         shown = ob.evaluated_get(depsgraph)
         mesh = shown.to_mesh()
-        matrix = shown.matrix_world
-        points.update(tuple(round(c / unit) for c in matrix @ v.co) for v in mesh.vertices)
+        # In arrays: a vertex at a time in Python took 0.2 s for 130 000 points, twice an export.
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        mesh.vertices.foreach_get("co", co)
+        matrix = np.array(shown.matrix_world, dtype=np.float64)
+        world = co.reshape(-1, 3).astype(np.float64) @ matrix[:3, :3].T + matrix[:3, 3]
+        parts.append(np.round(world / unit).astype(np.int64))
         shown.to_mesh_clear()
+    points = np.unique(np.concatenate(parts), axis=0)
     materials = {slot.material.name.split(".")[0] for ob in meshes for slot in ob.material_slots
                  if slot.material}
     return len(meshes), len(points), len(materials)
@@ -12602,7 +12629,8 @@ def _export_checked(path, obs, modifiers=True, look=None):
     # Read back: what came in is compared and removed, with its data.
     before = _data_now()
     _object_mode()
-    _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
+    with _frames_kept():
+        _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
     came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
     try:
@@ -13505,6 +13533,91 @@ def aif_estimate(start=None, end=None, every=1, draft=False):
     return [round(raw * factor, 2), frames, learned]
 
 
+# The x264 of an ffmpeg program: its preset veryfast with a constant rate factor one step under
+# Blender's (which encodes with preset medium, 18 frames a key frame, no B-frames) gives the same
+# picture (PSNR against the frames within 0.2 dB) in a file 10-20 % smaller, 2-3x faster: 720p,
+# 48 frames: 1.7 s -> 0.75 s. Lossless: QP 0 in YUV 4:4:4, as Blender does.
+_X264_CRF = {"lossless": 0, "high": 19, "medium": 22, "low": 25}
+
+
+def _ffmpeg_program():
+    """The ffmpeg program for videos, None for Blender's own encoder. BLENDER_AI_FIRST_FFMPEG:
+    a path to one, or 0 for Blender's always."""
+    import shutil
+    chosen = os.environ.get("BLENDER_AI_FIRST_FFMPEG", "")
+    if chosen.lower() in ("0", "off", "no", "blender"):
+        return None
+    return shutil.which(chosen or "ffmpeg")
+
+
+def _png_kind(path):
+    """(bit depth, color type) from the head of a PNG file, None for another file."""
+    with open(path, "rb") as fh:
+        head = fh.read(26)
+    if len(head) < 26 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return head[24], head[25]
+
+
+def _encode_ffmpeg(directory, names, video, fps, quality):
+    """The frames into an H.264 MP4 with an ffmpeg program, fed through a pipe in their order.
+    False when there is none, or the frames or file are of a kind Blender's encoder treats its
+    own way (no .mp4 ending: it adds one), or the program fails (built without libx264): then
+    Blender's encoder does it."""
+    import fractions
+    import subprocess
+    import tempfile
+    program = _ffmpeg_program()
+    kind = _png_kind(os.path.join(directory, names[0]))
+    if program is None or kind is None or not video.lower().endswith(".mp4"):
+        return False
+    rate = fractions.Fraction(fps).limit_denominator(1001)
+    crf = _X264_CRF[quality]
+    command = [program, "-v", "error", "-y", "-f", "image2pipe", "-c:v", "png",
+               "-framerate", "{:d}/{:d}".format(rate.numerator, rate.denominator), "-i", "-",
+               "-c:v", "libx264", "-preset", "veryfast"]
+    command += (["-qp", "0", "-pix_fmt", "yuv444p"] if crf == 0 else
+                ["-crf", str(crf), "-pix_fmt", "yuv420p"])
+    # The colors as Blender writes them: BT.709, limited range, and said so in the file. Frames
+    # with an alpha channel (gray or color) lie on black, as in Blender's.
+    command += ["-vf", ("premultiply=inplace=1," if kind[1] in (4, 6) else "") +
+                "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                "-f", "mp4", video]
+    os.makedirs(os.path.dirname(os.path.abspath(video)), exist_ok=True)
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                       stderr=errors)
+        except OSError:
+            return False
+        stopped = False
+        try:
+            for name in names:
+                if _cancelled():
+                    stopped = True
+                    break
+                with open(os.path.join(directory, name), "rb") as fh:
+                    process.stdin.write(fh.read())
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+            if stopped:
+                process.kill()
+            code = process.wait()
+    if stopped:
+        with contextlib.suppress(OSError):
+            os.remove(video)
+        raise RuntimeError("stopped: the video was not finished")
+    if code != 0:
+        with contextlib.suppress(OSError):
+            os.remove(video)
+        return False
+    return True
+
+
 def aif_encode(directory, video, fps=None, quality="high", audio=None):
     """Cut the frames into an H.264 video inside Blender, in the size of the frames. Needs a
     Blender with FFmpeg. quality lossless high medium low; audio: a sound file underneath."""
@@ -13526,12 +13639,15 @@ def aif_encode(directory, video, fps=None, quality="high", audio=None):
         # H.264 takes no odd size. Said here with the way out, before a scene is made for it.
         raise RuntimeError("frames are {:d}x{:d}, a video needs an even width and height: "
                            "render_setup() rounds them".format(width, height))
+    rate = fps or source.render.fps / source.render.fps_base
+    if audio is None and _encode_ffmpeg(directory, names, video, rate, quality):
+        return len(names)
     scene = bpy.data.scenes.new("Edit")
     try:
         scene.render.resolution_x = width
         scene.render.resolution_y = height
         scene.render.resolution_percentage = 100
-        _set_fps(scene.render, fps or source.render.fps / source.render.fps_base)
+        _set_fps(scene.render, rate)
         scene.frame_start = 1
         scene.frame_end = len(names)
         scene.view_settings.view_transform = 'Standard'
