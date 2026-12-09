@@ -350,8 +350,9 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
       over frames (start, end); turn: faces where it goes
   cut(frame, cam)   cam is the scene camera from frame on
   critique [FILE] [--frame N] [--width W]   the composition by rules of thumb: size, placement,
-      headroom, tilt, exposure, separation, room ahead, balance; "-" lines to fix, with the
-      fix; no FILE: a render W wide (320)
+      headroom, tilt, exposure, separation, room ahead, balance; and faults: missing textures
+      (magenta), one flat color, grain; "-" lines to fix, with the fix; no FILE: a render W
+      wide (320)
 ## shots: camera moves, composition, exposure over time
   dolly(distance=2.0, frames=None, cam=None, ease=True)   the camera moves that far toward
       what it looks at (negative: away) over frames (start, end), the scene's by default
@@ -541,7 +542,7 @@ Rain, snow, clouds: help outdoors.
   inspect NAME   facts about objects (* and ? work), defaults left out
   visible [--frame N]   how much of the picture each object covers, in %, and what is hidden
       behind others: numbers instead of a picture
-  imgstats FILE   brightness, contrast, % white, % black, saturation of a picture
+  imgstats FILE   brightness, contrast, % white, % black, saturation, noise of a picture
   diff A B [--out FILE]   what changed between two pictures: share, where, how much; --out: a
       picture with the change in red
   measure A B   two objects: gap or overlap per axis, which is above, middles apart
@@ -16071,7 +16072,27 @@ def _aif_in_view(scene, camera, ob):
 # holds, "~" a note. The score starts at 10 and loses the weight of each "-".
 _CRITIQUE_WEIGHTS = {"small": 2, "cramped": 2, "placement": 1, "headroom": 1, "sky": 1,
                      "tilted": 1, "dark": 2, "bright": 2, "separation": 2, "room": 1,
-                     "balance": 1}
+                     "balance": 1, "missing": 3, "flat": 3}
+
+
+def _picture_faults(px):
+    """What is broken in a picture rather than badly composed (rgb, 0-1): Blender's magenta of
+    an image texture whose file is missing, one flat color, render grain. Returns
+    (magenta share, spread of the brightness, grain): grain is how far a pixel differs from the
+    mean of the 8 around it, relative to their brightness (noise grows with the light), the
+    upper quartile. Fine texture counts as grain too: a hint, not a verdict."""
+    import numpy as np
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    magenta = float(((r > 0.9) & (b > 0.9) & (g < 0.15)).mean())
+    luma = px @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    spread = float(luma.std())
+    if min(luma.shape) < 8:
+        return magenta, spread, 0.0
+    pad = np.pad(luma, 1, mode="edge")
+    tall, wide = luma.shape
+    around = sum(pad[dy:dy + tall, dx:dx + wide] for dy in range(3) for dx in range(3)
+                 if (dy, dx) != (1, 1)) / 8.0
+    return magenta, spread, float(np.percentile(np.abs(luma - around) / (around + 0.05), 75))
 
 
 def _critique_box(scene, camera, objects):
@@ -16224,6 +16245,19 @@ def aif_critique(path=None, frame=None, width=320):
             _num(lit), _num(mean), _num(100 * white))))
         if mean < 0.12:
             found.append(("~", "low key", "low key: a dark picture with lit subjects"))
+    magenta, spread, grain = _picture_faults(px)
+    if magenta > 0.01:
+        found.append(("-", "missing", "{:s}% bright magenta: Blender's color of an image "
+                      "texture whose file is missing; find the image (bpy.data.images, "
+                      "filepath) or pack it".format(_num(100 * magenta))))
+    if spread < 0.004:
+        found.append(("-", "flat", "one flat color ({:s}): the camera sees nothing or only "
+                      "the background; frame() them, check the light and hide_render".format(
+                          _num(mean))))
+    elif grain > 0.02:
+        # A hint: fine texture (sand, fabric) reads as grain too.
+        found.append(("~", "grain", "grainy (noise {:s}; clean renders are under 0.01): more "
+                      "samples, film(denoise=True); or fine texture".format(_num(grain))))
     # Balance: where the detail is, by clear changes from pixel to pixel (not render noise).
     edges = np.abs(np.diff(luma, axis=1))[:-1, :] + np.abs(np.diff(luma, axis=0))[:, :-1]
     edges = edges * (edges > 0.03)
@@ -16253,12 +16287,14 @@ def aif_imgstats(path):
     luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     low, high = np.percentile(luma, [5, 95])
     saturation = (rgb.max(axis=2) - rgb.min(axis=2)).mean()
+    magenta, _spread, grain = _picture_faults(rgb)
     return ("{:d}x{:d}: brightness {:s}, contrast {:s}, {:s}% white, {:s}% black, "
-            "saturation {:s}".format(width, height, _num(float(luma.mean())),
-                                     _num(float(high - low)),
-                                     _num(100.0 * float((rgb.min(axis=2) > 0.98).mean())),
-                                     _num(100.0 * float((rgb.max(axis=2) < 0.02).mean())),
-                                     _num(float(saturation))))
+            "saturation {:s}, noise {:s}{:s}".format(
+                width, height, _num(float(luma.mean())), _num(float(high - low)),
+                _num(100.0 * float((rgb.min(axis=2) > 0.98).mean())),
+                _num(100.0 * float((rgb.max(axis=2) < 0.02).mean())), _num(float(saturation)),
+                _num(grain), ", {:s}% missing-texture magenta".format(_num(100.0 * magenta))
+                if magenta > 0.01 else ""))
 
 
 def aif_diff(first, second, out=None):
