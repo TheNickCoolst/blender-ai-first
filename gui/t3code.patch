@@ -1,0 +1,454 @@
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 7f8be6fa..02330c8a 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -7,8 +7,8 @@
+       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+     />
+     <meta name="theme-color" content="#000000" />
+-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
++    <link rel="icon" href="/ai-first-studio.svg" type="image/svg+xml" />
++    <link rel="apple-touch-icon" href="/ai-first-studio.svg" />
+     <link rel="manifest" href="/manifest.webmanifest" />
+     <script>
+       (() => {
+@@ -690,13 +690,13 @@
+       if (desktopDisplayName) document.title = desktopDisplayName;
+     </script>
+     <!-- vite.config.ts stamps the web build's channel into this title. -->
+-    <title>T3 Code</title>
++    <title>AI-first Studio</title>
+   </head>
+   <body>
+     <div id="root">
+       <div id="boot-shell">
+-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
+-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
++        <div id="boot-shell-card" aria-label="AI-first Studio splash screen">
++          <img id="boot-shell-logo" src="/ai-first-studio.svg" alt="AI-first Studio" />
+           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
+         </div>
+       </div>
+diff --git a/apps/web/public/ai-first-studio.svg b/apps/web/public/ai-first-studio.svg
+new file mode 100644
+index 00000000..9b72e7ea
+--- /dev/null
++++ b/apps/web/public/ai-first-studio.svg
+@@ -0,0 +1,6 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
++  <rect width="64" height="64" rx="14" fill="#1d2026"/>
++  <path d="M32 10 52 21v22L32 54 12 43V21Z" fill="#f5a524"/>
++  <path d="M12 21l20 11 20-11L32 10Z" fill="#ffc760"/>
++  <path d="M32 32v22l20-11V21Z" fill="#c97d0c"/>
++</svg>
+diff --git a/apps/web/public/manifest.webmanifest b/apps/web/public/manifest.webmanifest
+index 26d1c2e0..dd982f55 100644
+--- a/apps/web/public/manifest.webmanifest
++++ b/apps/web/public/manifest.webmanifest
+@@ -1,7 +1,7 @@
+ {
+   "id": "/",
+-  "name": "T3 Code",
+-  "short_name": "T3 Code",
++  "name": "AI-first Studio",
++  "short_name": "AI-first Studio",
+   "start_url": "/",
+   "scope": "/",
+   "display": "standalone",
+diff --git a/apps/web/src/branding.ts b/apps/web/src/branding.ts
+index bf5b76f0..c399ce50 100644
+--- a/apps/web/src/branding.ts
++++ b/apps/web/src/branding.ts
+@@ -19,7 +19,8 @@ const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLower
+ export const HOSTED_APP_CHANNEL =
+   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
+ export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
+-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "T3 Code";
++// blender-ai-first: an unofficial build has a name of its own (T3 Code is a trademark).
++export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "AI-first Studio";
+ export const APP_STAGE_LABEL =
+   injectedDesktopAppBranding?.stageLabel ??
+   resolveWebAppStageLabel({
+diff --git a/apps/web/src/closedViewStore.ts b/apps/web/src/closedViewStore.ts
+index 8b648230..3293b0bc 100644
+--- a/apps/web/src/closedViewStore.ts
++++ b/apps/web/src/closedViewStore.ts
+@@ -65,6 +65,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
+     case "diff":
+     case "files":
+     case "pull-requests":
++    case "blender":
+       return surface.id === surface.kind;
+     case "preview":
+       return surface.resourceId === null || typeof surface.resourceId === "string";
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 4fe45eae..c6a0e040 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2710,6 +2710,7 @@ export default function ChatView(props: ChatViewProps) {
+   const {
+     activateRightPanelSurfaceStable,
+     addDeviceSurfaceStable,
++    addBlenderSurfaceStable,
+     addDiffSurfaceStable,
+     addFilesSurfaceStable,
+     addPullRequestSurfaceStable,
+@@ -4610,6 +4611,7 @@ export default function ChatView(props: ChatViewProps) {
+           onAddPullRequest={addPullRequestSurfaceStable}
+           onAddPullRequests={addPullRequestsSurfaceStable}
+           onAddDevice={addDeviceSurfaceStable}
++          onAddBlender={addBlenderSurfaceStable}
+           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+           browserAvailable={canOperatePreview && browserAvailable}
+           terminalAvailable={activeProject !== null && canOperateTerminal}
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index a2419a47..de359a2a 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -51,6 +51,7 @@ import {
+ import { CSS } from "@dnd-kit/utilities";
+ import {
+   Bot,
++  Box,
+   CircleDotIcon,
+   Smartphone,
+   ChevronDown,
+@@ -182,6 +183,8 @@ export interface RightPanelTabsProps {
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
+   onAddDevice: () => void;
++  /** blender-ai-first: the live 3D view of Blender. Absent where it is not offered. */
++  onAddBlender?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -370,6 +373,8 @@ function RightPanelEmptyState(props: {
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
+   onAddDevice: () => void;
++  /** blender-ai-first: the live 3D view of Blender. Absent where it is not offered. */
++  onAddBlender?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -446,6 +451,19 @@ function RightPanelEmptyState(props: {
+       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddBlender
++      ? [
++          {
++            label: msg("3D view"),
++            description: msg("Follow what the agent builds in Blender, live."),
++            icon: Box,
++            shortcut: "3",
++            available: true,
++            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
++            onClick: props.onAddBlender,
++          },
++        ]
++      : []),
+     ...(props.onAddSideChat
+       ? [
+           {
+@@ -636,6 +654,8 @@ function surfaceTitle(
+   switch (surface.kind) {
+     case "diff":
+       return resolve(msg("Diff"));
++    case "blender":
++      return resolve(msg("3D"));
+     case "files":
+       return resolve(msg("Files"));
+     case "file":
+@@ -728,6 +748,8 @@ function SurfaceIcon({
+       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
+     case "diff":
+       return <FileDiff className="size-3 shrink-0" />;
++    case "blender":
++      return <Box className="size-3 shrink-0" />;
+     case "files":
+       return <Files className="size-3 shrink-0" />;
+     case "file":
+@@ -1363,6 +1385,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddBlender
++      ? [
++          {
++            label: msg("3D view"),
++            description: msg("Follow what the agent builds in Blender, live."),
++            icon: Box,
++            shortcut: "3",
++            available: true,
++            disabledReason: messages(SURFACE_DISABLED_REASONS.device),
++            onClick: props.onAddBlender,
++          },
++        ]
++      : []),
+     ...(props.onAddSideChat
+       ? [
+           {
+@@ -1892,6 +1927,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+             onAddPullRequest={props.onAddPullRequest}
+             onAddPullRequests={props.onAddPullRequests}
+             onAddDevice={props.onAddDevice}
++            onAddBlender={props.onAddBlender}
+             onAddSideChat={props.onAddSideChat}
+             browserAvailable={props.browserAvailable}
+             terminalAvailable={props.terminalAvailable}
+diff --git a/apps/web/src/components/T3Wordmark.tsx b/apps/web/src/components/T3Wordmark.tsx
+index d0882a5d..16f2dde5 100644
+--- a/apps/web/src/components/T3Wordmark.tsx
++++ b/apps/web/src/components/T3Wordmark.tsx
+@@ -1,12 +1,14 @@
+ import type { SVGProps } from "react";
+ 
++/**
++ * blender-ai-first: the mark of this unofficial build, a cube, in place of the T3 wordmark
++ * (a trademark of T3 Tools Inc.). The name of the component stays so that its users need no change.
++ */
+ export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
+   return (
+-    <svg {...props} viewBox="15.5309 37 94.3941 56.96" xmlns="http://www.w3.org/2000/svg">
+-      <path
+-        d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z"
+-        fill="currentColor"
+-      />
++    <svg {...props} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
++      <path d="M32 4 58 18v28L32 60 6 46V18Z" fill="none" stroke="currentColor" strokeWidth="6" strokeLinejoin="round" />
++      <path d="M6 18l26 14 26-14M32 32v28" fill="none" stroke="currentColor" strokeWidth="6" strokeLinejoin="round" />
+     </svg>
+   );
+ }
+diff --git a/apps/web/src/components/blender/BlenderLivePanel.tsx b/apps/web/src/components/blender/BlenderLivePanel.tsx
+new file mode 100644
+index 00000000..e6425c56
+--- /dev/null
++++ b/apps/web/src/components/blender/BlenderLivePanel.tsx
+@@ -0,0 +1,78 @@
++/**
++ * blender-ai-first: the live 3D view of the scene an agent builds in a headless Blender.
++ *
++ * The page comes from `python3 gui/live.py` of blender-ai-first (http://127.0.0.1:8737/ unless
++ * VITE_BLENDER_LIVE_URL or localStorage "blender-live-url" names another). It sends the scene as
++ * glTF after every change; this panel only frames it, and says how to start it when it is not up.
++ */
++import { Box } from "lucide-react";
++import { useEffect, useState } from "react";
++
++const DEFAULT_URL = "http://127.0.0.1:8737/";
++
++export function blenderLiveUrl(): string {
++  let url: string | undefined;
++  try {
++    url = globalThis.localStorage?.getItem("blender-live-url") ?? undefined;
++  } catch {
++    url = undefined;
++  }
++  url ||= (import.meta.env as Record<string, string | undefined>).VITE_BLENDER_LIVE_URL;
++  url ||= DEFAULT_URL;
++  return url.endsWith("/") ? url : `${url}/`;
++}
++
++type Reachability = "probing" | "up" | "down";
++
++export default function BlenderLivePanel(props: { visible: boolean }) {
++  const url = blenderLiveUrl();
++  const [reach, setReach] = useState<Reachability>("probing");
++
++  useEffect(() => {
++    if (reach === "up") return;
++    let cancelled = false;
++    const probe = async () => {
++      try {
++        const response = await fetch(`${url}state`, { cache: "no-store" });
++        if (!cancelled) setReach(response.ok ? "up" : "down");
++      } catch {
++        if (!cancelled) setReach("down");
++      }
++    };
++    void probe();
++    const timer = setInterval(probe, 2000);
++    return () => {
++      cancelled = true;
++      clearInterval(timer);
++    };
++  }, [reach, url]);
++
++  if (reach !== "up") {
++    return (
++      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
++        <Box className="size-8 opacity-60" />
++        <div className="font-medium text-foreground">3D view of Blender</div>
++        <div className="max-w-80">
++          {reach === "probing"
++            ? "Looking for the live view…"
++            : "Start the live view in the blender-ai-first folder, it shows up here by itself:"}
++        </div>
++        {reach === "down" ? (
++          <code className="rounded bg-muted px-2 py-1 font-mono text-foreground text-xs">
++            python3 gui/live.py
++          </code>
++        ) : null}
++        <div className="text-xs opacity-70">{url}</div>
++      </div>
++    );
++  }
++  return (
++    <iframe
++      title="Blender live 3D view"
++      src={url}
++      className="min-h-0 w-full flex-1 border-0 bg-[#1d2026]"
++      style={{ visibility: props.visible ? "visible" : "hidden" }}
++      onError={() => setReach("down")}
++    />
++  );
++}
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index 8dd12632..0d4c4052 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -42,6 +42,7 @@ const PreviewPanel = lazy(() =>
+   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
+ );
+ const DiffPanel = lazy(() => import("../DiffPanel"));
++const BlenderLivePanel = lazy(() => import("../blender/BlenderLivePanel"));
+ const DevicePanel = lazy(() =>
+   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
+ );
+@@ -126,6 +127,12 @@ export function RightPanelSurfaceContent(props: {
+           surface={surface}
+         />
+       );
++    case "blender":
++      return (
++        <Suspense fallback={null}>
++          <BlenderLivePanel visible={visible} />
++        </Suspense>
++      );
+     case "diff":
+       return (
+         <Suspense fallback={null}>
+diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
+index 79deb1d5..a3b32b6b 100644
+--- a/apps/web/src/components/chat/useRightPanelActions.ts
++++ b/apps/web/src/components/chat/useRightPanelActions.ts
+@@ -184,6 +184,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     useRightPanelStore.getState().open(activeThreadRef, "device");
+   };
+   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
++  const addBlenderSurface = () => {
++    if (!activeThreadRef) return;
++    useRightPanelStore.getState().open(activeThreadRef, "blender");
++  };
++  const addBlenderSurfaceStable = useStableCallback(addBlenderSurface);
+   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
+     if (!activeThreadRef || !activeProject) return;
+     useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
+@@ -366,6 +371,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     shortcuts,
+     activateRightPanelSurfaceStable,
+     addDeviceSurfaceStable,
++    addBlenderSurfaceStable,
+     addDiffSurfaceStable,
+     addFilesSurfaceStable,
+     addPullRequestSurfaceStable,
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 41d7914b..d7964b4b 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -189,7 +189,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+   return (
+     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
++      <T3Wordmark aria-label="AI-first" className="h-[1cap] w-auto shrink-0" />
+       <span
+         className={cn(
+           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+@@ -197,7 +197,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+         )}
+       >
+         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
++        {"AI-first Studio"}
+       </span>
+     </span>
+   );
+diff --git a/apps/web/src/reopenClosedView.ts b/apps/web/src/reopenClosedView.ts
+index 49a94902..241e2f07 100644
+--- a/apps/web/src/reopenClosedView.ts
++++ b/apps/web/src/reopenClosedView.ts
+@@ -145,6 +145,9 @@ export async function reopenClosedView(
+       }
+       break;
+     }
++    case "blender":
++      panels.open(ref, "blender");
++      break;
+     case "device":
+       if (surface.target) {
+         panels.openDevice(ref, surface.target);
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index 745c538e..07ad5cd9 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
+   "thread",
+   "linked-thread",
+   "workflow-run",
++  "blender",
+ ] as const;
+ export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
+ 
+@@ -61,6 +62,8 @@ export type RightPanelSurface =
+       splitDirection?: "horizontal" | "vertical";
+     }
+   | { id: "diff"; kind: "diff" }
++  /** blender-ai-first: the live 3D view of the scene the agent builds in Blender (gui/live.py). */
++  | { id: "blender"; kind: "blender" }
+   | {
+       id: "files";
+       kind: "files";
+@@ -319,10 +322,14 @@ interface PanelTerminalObservation {
+   readonly snapshotId: string | symbol;
+ }
+ 
++/**
++ * blender-ai-first: a thread starts with its right panel open on the live 3D view, so the person
++ * follows what the agent does in Blender. Closing the tab is kept like any other panel state.
++ */
+ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+-  isOpen: false,
+-  activeSurfaceId: null,
+-  surfaces: [],
++  isOpen: true,
++  activeSurfaceId: "blender",
++  surfaces: [{ id: "blender", kind: "blender" }],
+ };
+ 
+ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+@@ -352,6 +359,8 @@ const singletonSurface = (
+       return { id: "pull-requests", kind };
+     case "device":
+       return { id: "device", kind };
++    case "blender":
++      return { id: "blender", kind };
+   }
+ };
+ 
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 2756fd89..c61e9009 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -381,7 +381,7 @@ function bootstrapTitlePlugin(): Plugin {
+         hostedAppChannel: configuredHostedAppChannel,
+         development,
+       });
+-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
++      const title = formatAppDisplayName({ baseName: "AI-first Studio", stageLabel });
+       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+     },
+   };
