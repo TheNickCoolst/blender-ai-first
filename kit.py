@@ -183,6 +183,8 @@ Run again: replaced.
       rest their children; interior(): the sizes
 A clock or frame has its back at loc: loc on the face of a wall, rot_z to face the room. Run
 again: replaced. A picture in the frames: texture("Picture", "a.png", projection="BOX").
+Where things face: inspect says "front toward"; check warns of a chair turned from its table,
+a front against a wall, a thing tipped over. Own model: ob["front"] = "-Y" (its front axis).
 ## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
   building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
       bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
@@ -3883,6 +3885,13 @@ def plant(height=4.0, kind="leafy", seed=0, bark=None, leaves=None, name="Tree",
     return _shape_object(name, data, None, loc)
 
 
+# Kinds of furniture() and prop() that look the same from every side: no "front" property, so
+# check and inspect say nothing about where they face.
+_ROUND_ALL_AROUND = {"table", "stool", "lamp", "mug", "cup", "glass", "wine_glass", "bottle",
+                     "plate", "bowl", "vase", "plant", "candle", "rug", "crate", "barrel", "box",
+                     "pillow"}
+
+
 # The kinds of furniture(): width (x), depth (y), height (z) in meters, as they are sold.
 FURNITURE = {
     "table": (1.6, 0.9, 0.75), "desk": (1.4, 0.7, 0.75), "chair": (0.45, 0.5, 0.9),
@@ -4032,6 +4041,9 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     data.materials.append(soft)
     ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
     bevel(ob, width=0.004, segments=2)
+    ob["aif_furniture"] = kind
+    if kind not in _ROUND_ALL_AROUND:
+        ob["front"] = "-Y"
     return ob
 
 
@@ -4251,6 +4263,7 @@ def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=Non
         wheel.location = (x, y, radius)
         wheel["aif_wheel"] = radius
     ob["aif_vehicle"] = kind
+    ob["front"] = "+X"
     return ob
 
 
@@ -9500,6 +9513,7 @@ def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1
     for mat in (_env_mat(glass, "glass"), _env_mat(roof_mat, "roof"), _env_mat(None, "door")):
         data.materials.append(mat)
     ob["aif_floors"] = floors
+    ob["front"] = "-Y"
     return ob
 
 
@@ -10483,6 +10497,8 @@ def prop(kind=None, mat=None, name=None, loc=(0, 0, 0), rot_z=0, height=None, on
     elif kind not in ("rug", "crate", "box", "book", "books"):
         _smooth(data, 35)
     ob["aif_prop"] = kind
+    if kind not in _ROUND_ALL_AROUND:
+        ob["front"] = "-Y"
     return ob
 
 # The rooms of interior(): width (x), depth (y) inside in meters, as they are often built.
@@ -10558,8 +10574,9 @@ def _interior_plan(kind, w, d, rng):
         add_("prop", "plate", -0.08, 0.0, 0, on="counter 3")
         add_("prop", "plant", 0.0, 0.0, 0, on="counter {:d}".format(count), height=0.4)
         add_("furniture", "table", 0.0, -0.4, 0, label="table", width=1.2, depth=0.8)
-        for x, y, rot in ((-0.3, -0.75, 0), (0.3, -0.75, 0), (-0.3, 0.75, 180),
-                          (0.3, 0.75, 180)):
+        # A chair's front is -y: one south of the table turns 180 degrees to face it.
+        for x, y, rot in ((-0.3, -0.75, 180), (0.3, -0.75, 180), (-0.3, 0.75, 0),
+                          (0.3, 0.75, 0)):
             add_("furniture", "chair", x, -0.4 + y, rot)
         add_("prop", "mug", 0.2, 0.1, 0, on="table")
         add_("prop", "bowl", -0.15, 0.0, 0, on="table")
@@ -10569,7 +10586,7 @@ def _interior_plan(kind, w, d, rng):
         add_("furniture", "table", 0.0, 0.0, 0, label="table", width=1.8, depth=0.9)
         for x in (-0.55, 0.0, 0.55):
             for side in (-1, 1):
-                add_("furniture", "chair", x, side * 0.68, 0 if side < 0 else 180)
+                add_("furniture", "chair", x, side * 0.68, 180 if side < 0 else 0)
                 add_("prop", "plate", x, side * 0.25, 0, on="table")
                 add_("prop", "wine_glass", x + 0.17, side * 0.33, 0, on="table")
         add_("prop", "bottle", 0.25, 0.0, 0, on="table")
@@ -15335,6 +15352,65 @@ def _lowest_z(ob):
     return float((points @ matrix[2, :3] + matrix[2, 3]).min())
 
 
+_AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+
+
+def _front_of(ob):
+    """The world direction (unit Vector) the front of ob points to, from its "front" property
+    ("-Y", "+X": an axis of the object); None without one or with a broken one."""
+    text = str(ob.get("front", "")).strip().upper()
+    if len(text) == 1:
+        text = "+" + text
+    if len(text) != 2 or text[0] not in "+-" or text[1] not in _AXES:
+        return None
+    axis = Vector(_AXES[text[1]]) * (1 if text[0] == "+" else -1)
+    turned = ob.matrix_world.to_3x3().normalized() @ axis
+    return turned.normalized() if turned.length > 1e-9 else None
+
+
+def _compass(direction):
+    """A direction as the nearest axis or two: "+x", "-y +x" (45 degrees between them)."""
+    parts = sorted(((abs(c), "{:s}{:s}".format("+" if c > 0 else "-", "xyz"[i]))
+                    for i, c in enumerate(direction) if abs(c) > 0.38), reverse=True)
+    return " ".join(name for _size, name in parts) or "?"
+
+
+def _ray_past(scene, depsgraph, origin, direction, reach, skip):
+    """(object name, distance) of the first surface along the ray that is not one of the names
+    in skip; None when nothing is nearer than reach."""
+    start, gone = Vector(origin), 0.0
+    for _ in range(16):
+        hit, where, _normal, _index, other, _matrix = scene.ray_cast(
+            depsgraph, start, direction, distance=reach - gone)
+        if not hit:
+            return None
+        gone += (where - start).length
+        if other is not None and other.original.name not in skip:
+            return other.original.name, gone
+        start = where + direction * 1e-4
+        gone += 1e-4
+        if gone >= reach:
+            return None
+    return None
+
+
+def _family(ob):
+    """Names of ob and everything under it (not its parent, a room's walls): what a ray of it
+    passes through."""
+    return {ob.name} | {child.name for child in _descendants(ob)}
+
+
+def _facing(ob, depsgraph=None, reach=5.0):
+    """(front direction, (name, meters) of what is right in front of it or None) of an object
+    with a "front" property, from the middle of its box; None without one."""
+    front = _front_of(ob)
+    if front is None:
+        return None
+    depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
+    middle = ob.matrix_world @ (sum((Vector(c) for c in ob.bound_box), Vector()) / 8)
+    return front, _ray_past(bpy.context.scene, depsgraph, middle, front, reach, _family(ob))
+
+
 def _facts(ob):
     """One to three lines about the object, what has its default value is left out. Where it is
     is said in the world, also for a child."""
@@ -15374,6 +15450,12 @@ def _facts(ob):
                                         ("viewport", ob.hide_viewport or not shown)) if hide]
     if hidden:
         details.append("hidden in " + " and ".join(hidden))
+    facing = _facing(ob)
+    if facing is not None:
+        front, seen = facing
+        details.append("front toward {:s}{:s}".format(_compass(front), ", {:s} {:s} m ahead"
+                                                      .format(seen[0], _num(seen[1]))
+                                                      if seen else ""))
     lines = [head] + (["  " + "; ".join(details)] if details else [])
     paths = _animated(ob) + _animated(ob.data, "data.")
     if paths:
