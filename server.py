@@ -205,7 +205,8 @@ _state = None
 # Running requests (main thread)
 
 def _memory_mb():
-    """Resident memory of Blender now, in MB; the peak on macOS. None if it can not be read."""
+    """Resident memory of Blender now, in MB; the peak where it can only read that (BSD).
+    None if it can not be read."""
     import os
     import sys
 
@@ -216,6 +217,10 @@ def _memory_mb():
         pass
     if os.name == "nt":
         return _memory_mb_windows()
+    if sys.platform == "darwin":
+        now = _memory_mb_mac()
+        if now is not None:
+            return now
     try:
         import resource
     except ImportError:
@@ -223,6 +228,40 @@ def _memory_mb():
     # Kilobytes on Linux, bytes on macOS.
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return round(peak / (1048576 if sys.platform == "darwin" else 1024))
+
+
+def _memory_mb_mac(found=[]):
+    """
+    The memory of this process on macOS as Activity Monitor shows it: phys_footprint of
+    task_info(TASK_VM_INFO) of the Mach kernel. getrusage gives only the peak there, and the
+    resident size counts what malloc freed but keeps for later (a freed 300 MB array stayed
+    in it): one big step counted as grown for good, ping's rss_mb never went down.
+    """
+    import ctypes
+    import sys
+
+    if not found:
+        try:
+            system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            task = ctypes.c_uint32.in_dll(system, "mach_task_self_")
+            task_info = system.task_info
+            task_info.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p,
+                                  ctypes.POINTER(ctypes.c_uint32)]
+            task_info.restype = ctypes.c_int
+        except (OSError, AttributeError, ValueError):
+            found.append(None)
+            return None
+        found.append((task, task_info))
+    if found[0] is None:
+        return None
+    task, task_info = found[0]
+    # struct task_vm_info, its size grows with the macOS version: room for more.
+    info = (ctypes.c_uint32 * 128)()
+    count = ctypes.c_uint32(128)
+    # TASK_VM_INFO is 22, KERN_SUCCESS 0; phys_footprint is the 64-bit value at byte 144.
+    if task_info(task.value, 22, info, ctypes.byref(count)) != 0 or count.value < 38:
+        return None
+    return round(int.from_bytes(bytes(info)[144:152], sys.byteorder) / 1048576)
 
 
 def _memory_mb_windows():
@@ -656,6 +695,8 @@ class _Timer:
     __slots__ = (
         "armed",
         "condition",
+        "seen",
+        "woken",
     )
 
     def __init__(self):
@@ -664,6 +705,13 @@ class _Timer:
         self.condition = threading.Condition()
         # The `_Watchdog` of the step that runs, while its time is not up.
         self.armed = None
+        # How often `arm` and `disarm` woke the thread, and up to which of those it has looked
+        # at `armed` since: until then it was told to wake but may not run yet. In its wait
+        # it then looks asleep to `_until_parked`, and ran Python once a step's operator let
+        # go of Python's lock: Blender 4.5 crashed (Windows, and Linux with
+        # BLENDER_AI_FIRST_TIMER=thread, every other run of test_channel).
+        self.woken = 0
+        self.seen = 0
         ready = threading.Event()
         threading.Thread(target=self._run, args=(ready,), name="ai_first_timer",
                          daemon=True).start()
@@ -674,17 +722,32 @@ class _Timer:
         """Stop the code of ``watchdog`` once its time is up (its thread, before the code)."""
         with self.condition:
             self.armed = watchdog
-            self.condition.notify_all()
+            self._wake()
+        self._until_seen()
         _until_parked()
 
     def disarm(self, watchdog):
         """The code of ``watchdog`` ended."""
         with self.condition:
-            if self.armed is not watchdog:
-                return
-            self.armed = None
-            self.condition.notify_all()
+            if self.armed is watchdog:
+                self.armed = None
+                self._wake()
+        self._until_seen()
+        # Also when the time was up: the timer fired and is on its way back to its wait.
         _until_parked()
+
+    def _wake(self):
+        """Under ``condition``."""
+        self.woken += 1
+        self.condition.notify_all()
+
+    def _until_seen(self):
+        import time
+
+        end = time.monotonic() + ASLEEP_WAIT
+        while self.seen != self.woken and time.monotonic() < end:
+            # Lets go of Python's lock: the thread gets there.
+            time.sleep(0.0005)
 
     def _run(self, ready):
         import time
@@ -692,6 +755,7 @@ class _Timer:
         ready.set()
         while True:
             with self.condition:
+                self.seen = self.woken
                 watchdog = self.armed
                 if watchdog is None:
                     self.condition.wait()
@@ -2546,6 +2610,10 @@ def _memory_return():
     import ctypes
     import sys
 
+    if sys.platform == "darwin":
+        # Its ctypes now, before the sandbox (`_memory_mb_mac`).
+        _memory_mb_mac()
+        return
     if not sys.platform.startswith("linux"):
         return
     try:
@@ -3074,29 +3142,44 @@ def _warm_up():
     A first picture right after the start, while the agent thinks: Blender opens its GPU
     context and compiles the shaders of Workbench there, 160 ms of the first look --fast,
     visible or preview. EEVEE too where a real GPU draws, whose first render compiles its
-    shaders (on llvmpipe EEVEE takes seconds a frame: not there). 32 x 32 pixels, the scene's
-    engine, size, samples and output path are put back. Returns what it drew, as a line.
+    shaders (on llvmpipe EEVEE takes seconds a frame: not there). Written to a PNG file in a
+    folder of its own, removed after. 32 x 32 pixels, the scene's engine, size, samples, output
+    path and file format are put back. Returns what it drew, as a line.
     """
     import gpu
+    import os
+    import shutil
+    import tempfile
     import time
 
     scene = bpy.context.scene
     if scene is None or scene.camera is None:
         return None
     render = scene.render
+    image = render.image_settings
     keep = [(render, name, getattr(render, name)) for name in (
         "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath")]
     keep.append((scene.eevee, "taa_render_samples", scene.eevee.taa_render_samples))
+    keep += [(image, name, getattr(image, name)) for name in (
+        "media_type", "file_format", "color_mode", "color_depth", "compression")
+        if hasattr(image, name)]
     drawn = []
+    folder = tempfile.mkdtemp(prefix="aif-warm-{:d}-".format(os.getpid()))
     try:
         render.resolution_x = render.resolution_y = 32
         render.resolution_percentage = 100
         scene.eevee.taa_render_samples = 1
+        # Written as look, visible and render write their frames: the first PNG Blender writes
+        # costs it 90 to 130 ms more than the next (Linux, 5.3), now and not in the first look.
+        if hasattr(image, "media_type"):
+            image.media_type = 'IMAGE'
+        image.file_format = 'PNG'
+        render.filepath = os.path.join(folder, "warm")
         engines = ["BLENDER_WORKBENCH"]
         for engine in engines:
             began = time.perf_counter()
             render.engine = engine
-            bpy.ops.render.render()
+            bpy.ops.render.render(write_still=True)
             drawn.append("{:s} in {:.0f} ms".format(
                 engine.replace("BLENDER_", "").title(), 1000 * (time.perf_counter() - began)))
             if engine == "BLENDER_WORKBENCH":
@@ -3109,11 +3192,13 @@ def _warm_up():
                     engines.append("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in names
                                    else "BLENDER_EEVEE")
     finally:
+        # The format first: it decides which color modes and depths there are.
         for owner, name, value in keep:
             try:
                 setattr(owner, name, value)
             except Exception:
                 pass
+        shutil.rmtree(folder, ignore_errors=True)
     return ", ".join(drawn)
 
 

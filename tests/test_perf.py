@@ -25,7 +25,8 @@ WARMED = re.compile(r"^AI-first: warmed up, Workbench in \d+ ms", re.M)
 SETTINGS = ("s = bpy.context.scene\n"
             "result = [s.render.engine, s.render.resolution_x, s.render.resolution_y, "
             "s.render.resolution_percentage, s.render.filepath, s.eevee.taa_render_samples, "
-            "bpy.app.version[0]]")
+            "s.render.image_settings.file_format, s.render.image_settings.color_mode, "
+            "s.render.image_settings.color_depth, bpy.app.version[0]]")
 
 
 def cache_files(session):
@@ -330,6 +331,10 @@ def test_no_egl(agent):
           gone == sys.platform.startswith("linux"), str(gone))
 
 
+# Process IDs of the Blenders first_look started.
+STARTED = []
+
+
 def first_look(blender, directory, warm):
     """(seconds of the first look --fast, whether it warmed up, the scene's render settings) of
     a Blender started with or without the warm-up."""
@@ -348,6 +353,7 @@ def first_look(blender, directory, warm):
         end = time.monotonic() + 15
         while warm and not WARMED.search(output(process)) and time.monotonic() < end:
             time.sleep(0.1)
+        STARTED.append(process.pid)
         connection = client.Blender(pid=process.pid)
         settings = connection.run(SETTINGS, kit=True)
         connection.close()
@@ -377,8 +383,11 @@ def test_warm(blender, base):
             1000 * cold, 1000 * warm))
         check("after start, before the agent's first code: a first picture, said in its output",
               warmed and not cold_warmed, "{} {}".format(warmed, cold_warmed))
-        check("the scene's engine, size, output path and samples are as they were",
+        check("the scene's engine, size, output path, samples and file format are as they were",
               settings == cold_settings, "{} {}".format(settings, cold_settings))
+        mine = tuple("aif-warm-{:d}-".format(pid) for pid in STARTED)
+        left = [name for name in os.listdir(tempfile.gettempdir()) if name.startswith(mine)]
+        check("the PNG it wrote is gone, its folder too", not left, str(left))
         check("the first look --fast is faster then", warm < cold,
               "{:.3f} s against {:.3f} s".format(warm, cold))
     saved = os.environ.get("BLENDER_AI_FIRST_GPU")
