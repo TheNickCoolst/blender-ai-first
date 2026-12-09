@@ -466,10 +466,12 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
       side size, its middle over at, standing on the ground; returns the empty
-  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground]   load() as a command, one
-      line on what came in
-  export FILE [--objects PATTERN] [--no-modifiers]   objects to obj stl ply fbx glb gltf usd
-      usdz abc, modifiers applied; read back and compared, one line
+  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground] [--probe] [--look PIC]   load()
+      as a command, one line on what came in; --probe: only what the file holds (textures
+      missing, animation, bones, cm or mm?), scene unchanged; --look: a picture of it alone
+  export FILE [--objects PATTERN] [--no-modifiers] [--from MODEL] [--look PIC] [--web]   objects
+      to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and compared, one
+      line; --from: convert a model file, scene unchanged; --web: an .html beside a glb or gltf
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -9009,9 +9011,12 @@ def _post_scene_nodes(scene, amounts):
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
            ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
-           ".usd": ("wm.usd_import", {}), ".usda": ("wm.usd_import", {}),
-           ".usdc": ("wm.usd_import", {}), ".usdz": ("wm.usd_import", {}),
-           ".abc": ("wm.alembic_import", {}),
+           # The scene keeps its frames: USD and Alembic readers set them to the file's (0-0).
+           ".usd": ("wm.usd_import", {"set_frame_range": False}),
+           ".usda": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdc": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdz": ("wm.usd_import", {"set_frame_range": False}),
+           ".abc": ("wm.alembic_import", {"set_frame_range": False}),
            # Motion capture: an armature with its motion, the scene's frames and fps kept.
            ".bvh": ("import_anim.bvh", {"update_scene_fps": False,
                                         "update_scene_duration": False})}
@@ -11016,11 +11021,12 @@ def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
     return [True, "\n".join(lines) + ("\n" if csv else "")]
 
 
-def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None):
-    """The import command: load(), then one line on what came in."""
+def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None, look=None):
+    """The import command: load(), then one line on what came in; look: a picture of it alone."""
     root = load(path, size, ground, at, name)
     obs = [ob for ob in _asset_tree(root) if ob is not root]
-    low, _high = _asset_box(obs)
+    if look:
+        _alone_picture(obs, look)
     return "{:s}: {:s}{:s}".format(root.name, _asset_facts(obs),
                                    ", on the ground" if ground else "")
 
@@ -11049,17 +11055,14 @@ _KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
           ".abc": (True, True, False)}
 
 
-def aif_export(path, pattern=None, modifiers=True):
+def aif_export(path, pattern=None, modifiers=True, look=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
     file by its ending, then read back into the file and compared, and what was read removed
-    again. Returns one line."""
+    again; look: a picture of what was read back, alone. Returns one line."""
     import fnmatch
-    ending = os.path.splitext(path)[1].lower()
-    if ending not in _EXPORT:
-        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    _export_ending(path)
     scene = bpy.context.scene
-    obs = [ob for ob in scene.objects if ob.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META',
-                                                     'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+    obs = [ob for ob in scene.objects if ob.type in _EXPORTED
            and (pattern is None or fnmatch.fnmatchcase(ob.name, pattern))]
     if pattern is not None:
         # The objects named and what hangs below them.
@@ -11067,6 +11070,73 @@ def aif_export(path, pattern=None, modifiers=True):
     if not any(ob.type == 'MESH' for ob in obs):
         raise ValueError("nothing to export{:s}: no mesh".format(
             "" if pattern is None else " matches " + pattern))
+    return _export_checked(path, obs, modifiers, look)
+
+
+# The kinds of objects an export takes along.
+_EXPORTED = {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META', 'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+# The kinds of data an importer brings in besides objects: removed with what was read.
+_IMPORTED_DATA = ("meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+                  "curves", "node_groups", "textures", "collections", "cache_files", "fonts")
+
+
+def _export_ending(path):
+    ending = os.path.splitext(path)[1].lower()
+    if ending not in _EXPORT:
+        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    return ending
+
+
+def _data_now():
+    """What bpy.data holds of the kinds an import brings: to remove what one brought later."""
+    return set(bpy.data.objects), {kind: set(getattr(bpy.data, kind)) for kind in _IMPORTED_DATA
+                                   if hasattr(bpy.data, kind)}
+
+
+def _data_back(before):
+    """Remove the objects that came after _data_now(), and the data they left unused."""
+    objects, datas = before
+    came = [ob for ob in bpy.data.objects if ob not in objects]
+    if came:
+        bpy.data.batch_remove(came)
+    # Twice: a mesh frees its materials, a material its images.
+    for _round in range(3):
+        for kind, known in datas.items():
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
+            if extra:
+                bpy.data.batch_remove(extra)
+
+
+def _read_in(path):
+    """The objects of a model file (by its ending, or a .blend's), into the scene as they are:
+    no empty above them, not moved or scaled. Returns them."""
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    ending = os.path.splitext(full)[1].lower()
+    if ending != ".blend" and ending not in _IMPORT:
+        raise ValueError("can not import {!r}: {:s} .blend".format(
+            ending, " ".join(sorted(_IMPORT))))
+    _object_mode()
+    before = set(bpy.data.objects)
+    if ending == ".blend":
+        with bpy.data.libraries.load(full, link=False) as (source, into):
+            into.objects = list(source.objects)
+        for ob in into.objects:
+            if ob is not None and ob.name not in bpy.context.collection.objects:
+                bpy.context.collection.objects.link(ob)
+    else:
+        import io
+        operator, settings = _IMPORT[ending]
+        with contextlib.redirect_stdout(io.StringIO()):
+            _asset_op(operator)(filepath=full, **settings)
+    return [ob for ob in bpy.data.objects if ob not in before]
+
+
+def _export_checked(path, obs, modifiers=True, look=None):
+    """obs into a file by its ending, read back and compared, what was read removed again;
+    look: a picture of what was read back. Returns one line."""
+    ending = _export_ending(path)
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
     if not modifiers:
@@ -11082,18 +11152,16 @@ def aif_export(path, pattern=None, modifiers=True):
     with ctx(obs):
         _asset_op(operator)(filepath=full, **settings)
     # Read back: what came in is compared and removed, with its data.
-    before = set(bpy.data.objects)
-    datas = {kind: set(getattr(bpy.data, kind)) for kind in ("meshes", "materials", "images",
-                                                            "cameras", "lights", "actions")}
+    before = _data_now()
     _object_mode()
     _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before]
+    came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
-    bpy.data.batch_remove(came)
-    for kind, known in datas.items():
-        extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
-        if extra:
-            bpy.data.batch_remove(extra)
+    try:
+        if look:
+            _alone_picture(came, look)
+    finally:
+        _data_back(before)
     facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
     keeps = _KEEPS.get(ending, (True, True, True))
     if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
@@ -11102,6 +11170,146 @@ def aif_export(path, pattern=None, modifiers=True):
             ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
             if lost else "")
     return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+
+
+def aif_convert(source, path, modifiers=True, look=None):
+    """export --from: a model file into another format, the scene as it was before. The file
+    is read in, written as path, read back and compared, and all of it removed. One line."""
+    if os.path.abspath(source) == os.path.abspath(path):
+        raise ValueError("--from and the file are the same: {:s}".format(path))
+    _export_ending(path)
+    before = _data_now()
+    try:
+        obs = [ob for ob in _read_in(source) if ob.type in _EXPORTED]
+        if not any(ob.type == 'MESH' for ob in obs):
+            raise ValueError("{:s} has no mesh to export".format(source))
+        line = _export_checked(path, obs, modifiers, look)
+    finally:
+        _data_back(before)
+    return line.replace(path + ":", "{:s} from {:s}:".format(path, source), 1)
+
+
+def _missing_images(images):
+    """Names of the files of images that are neither packed nor there."""
+    gone = []
+    for image in images:
+        if image.source != 'FILE' or image.packed_file is not None:
+            continue
+        where = bpy.path.abspath(image.filepath) if image.filepath else ""
+        if not where or not os.path.isfile(where):
+            gone.append(os.path.basename(image.filepath) or image.name)
+    return sorted(set(gone))
+
+
+def aif_probe(path, look=None):
+    """import --probe: what a model file holds, without keeping it: objects by kind, faces,
+    materials, textures (and those missing), size, animation, bones, and a hint where the size
+    looks like centimeters or millimeters. look: a picture of it alone. Lines."""
+    before = _data_now()
+    try:
+        obs = _read_in(path)
+        if not obs:
+            raise RuntimeError("{:s} holds no objects".format(path))
+        kinds = {}
+        for ob in obs:
+            kinds[ob.type.lower()] = kinds.get(ob.type.lower(), 0) + 1
+        lines = ["{:s}: {:s}".format(path, _asset_facts(obs)) + " ({:s})".format(", ".join(
+            "{:d} {:s}".format(n, kind) for kind, n in sorted(kinds.items(), key=lambda k: -k[1])))]
+        new_images = [i for i in bpy.data.images if i not in before[1].get("images", ())]
+        if new_images:
+            gone = _missing_images(new_images)
+            lines.append("textures: {:d}{:s}".format(len(new_images), "; missing: " + ", ".join(
+                gone[:5]) + (" and {:d} more".format(len(gone) - 5) if len(gone) > 5 else "")
+                if gone else ""))
+        actions = [a for a in bpy.data.actions if a not in before[1].get("actions", ())]
+        if actions:
+            first = min(a.frame_range[0] for a in actions)
+            last = max(a.frame_range[1] for a in actions)
+            lines.append("animation: {:d} actions, frames {:d}-{:d} ({:s})".format(
+                len(actions), int(first), int(last), ", ".join(
+                    re.sub(r"\.\d{3}$", "", a.name) for a in actions[:4]) +
+                (" ..." if len(actions) > 4 else "")))
+        for ob in obs:
+            if ob.type == 'ARMATURE':
+                lines.append("armature {:s}: {:d} bones".format(ob.name, len(ob.data.bones)))
+        # Without the .001 that a name in the scene gave them: as the file names them.
+        names = [re.sub(r"\.\d{3}$", "", ob.name) for ob in obs if ob.parent not in obs]
+        lines.append("top: " + ", ".join(names[:6]) + (
+            " and {:d} more".format(len(names) - 6) if len(names) > 6 else ""))
+        low, high = _asset_box(obs)
+        side = max(high - low)
+        if side > 50:
+            lines.append("{:s} m across: made in {:s}? import --size S sets the size".format(
+                _num(side), "millimeters" if side > 500 else "centimeters"))
+        elif 0 < side < 0.05:
+            lines.append("{:s} m across: tiny; import --size S sets the size".format(_num(side)))
+        if look:
+            _alone_picture(obs, look)
+            lines.append("picture: {:s}".format(look))
+    finally:
+        _data_back(before)
+    lines.append("the scene is as it was")
+    return "\n".join(lines)
+
+
+def _alone_picture(obs, path, width=320):
+    """A small picture of these objects alone, from the front left and a bit above, in a light
+    of its own: every other object, the scene's camera, world and render settings are as they
+    were afterwards. Cycles on the CPU, few samples: the same on every machine, GPU or none."""
+    import tempfile
+    scene = bpy.context.scene
+    render = scene.render
+    shown = [ob for ob in obs if _has_surface(ob)]
+    if not shown:
+        raise ValueError("nothing with a surface to show")
+    low, high = _asset_box(shown)
+    middle = (low + high) / 2
+    reach = max(0.01, (high - low).length)
+    cam_data = bpy.data.cameras.new("AIF alone")
+    cam = bpy.data.objects.new("AIF alone", cam_data)
+    sun_data = bpy.data.lights.new("AIF alone", 'SUN')
+    sun_data.energy = 3.0
+    sun = bpy.data.objects.new("AIF alone sun", sun_data)
+    world = bpy.data.worlds.new("AIF alone")
+    for ob in (cam, sun):
+        scene.collection.objects.link(ob)
+    try:
+        cam.location = middle + Vector((1.0, -1.4, 0.8)).normalized() * reach * 2
+        cam.rotation_euler = (middle - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        sun.rotation_euler = (math.radians(40), math.radians(15), math.radians(30))
+        tree = _nodes(world)
+        if tree is not None and "Background" in tree.nodes:
+            tree.nodes["Background"].inputs[0].default_value = (0.45, 0.47, 0.5, 1.0)
+            tree.nodes["Background"].inputs[1].default_value = 1.0
+        else:
+            world.color = (0.45, 0.47, 0.5)
+        keep = set(shown) | {cam, sun}
+        changes = [(ob, "hide_render", True) for ob in scene.objects
+                   if ob not in keep and not ob.hide_render]
+        changes += [(scene, "camera", cam), (scene, "world", world),
+                    (render, "engine", 'CYCLES'), (render, "resolution_x", width),
+                    (render, "resolution_y", width), (render, "resolution_percentage", 100),
+                    (render, "film_transparent", False), (render, "use_border", False),
+                    (render, "filepath", render.filepath),
+                    (scene.cycles, "device", 'CPU'), (scene.cycles, "samples", 16),
+                    (scene.cycles, "use_denoising", False),
+                    (scene.view_settings, "view_transform", 'Standard'),
+                    (scene.view_settings, "look", 'None'),
+                    (scene.view_settings, "exposure", 0.0), (scene.view_settings, "gamma", 1.0)]
+        with tempfile.TemporaryDirectory() as directory:
+            png = os.path.join(directory, "alone.png")
+            with _changed(changes), _png(render.image_settings):
+                bpy.context.view_layer.update()
+                frame(shown, cam, margin=0.08)
+                render.filepath = png
+                bpy.ops.render.render(write_still=True)
+            return aif_save_image(aif_pixels(png)[:, :, :3], path)
+    finally:
+        bpy.data.objects.remove(cam)
+        bpy.data.objects.remove(sun)
+        bpy.data.cameras.remove(cam_data)
+        bpy.data.lights.remove(sun_data)
+        bpy.data.worlds.remove(world)
 
 
 def aif_deliver(path):
