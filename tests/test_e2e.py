@@ -598,8 +598,9 @@ def end(agent, pid):
     running = processes_of(session)
     check("nothing of this session is left running", not running, str(running))
     # The compiled helpers stay for the next Blender (wave 26).
-    # Kept on purpose: the compiled helpers and what renders took (render --estimate learns).
-    left = sorted(set(os.listdir(session)) - {"kit-cache", "renders.jsonl"}) \
+    # Kept on purpose: the compiled helpers, what renders took (render --estimate learns) and
+    # the fingerprints of rendered frames (render keeps unchanged ones).
+    left = sorted(set(os.listdir(session)) - {"kit-cache", "renders.jsonl", "prints"}) \
         if os.path.isdir(session) else []
     check("no session, output, checkpoint or usage file is left behind", not left, " ".join(left))
     answer = agent("ping")

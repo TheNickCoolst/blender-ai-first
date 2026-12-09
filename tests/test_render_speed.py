@@ -9,6 +9,10 @@ on a big scene.
 - check: the z-fight test compares objects whose boxes overlap along two axes only, and the
   faces of a pair by sorted plane offsets, not each with each. A grid of 324 walls of 225 faces
   took minutes before; a z-fight there is still found.
+- denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
+  frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
+- video: waits for the background renders into its folder.
+- look: the same look of an unchanged frame, and critique after a look, render nothing.
 """
 import contextlib
 import io
@@ -87,6 +91,12 @@ def timed(*argv):
     return code, text, time.perf_counter() - began
 
 
+def apart(first, second):
+    """The largest difference of a pixel value between two pictures, as text."""
+    return run("import numpy as np\nresult = float(np.abs(aif_pixels({!r}) - aif_pixels({!r}))"
+               ".max())".format(os.path.abspath(first), os.path.abspath(second)))
+
+
 def differ(first, second, frames):
     """The largest difference of a pixel value between the frames of two folders (of the work
     folder; full paths: a relative one was not found on the Windows runner)."""
@@ -155,6 +165,80 @@ def test_check():
           "W z-fight" in text and "Patch and W00-00" in text, text.strip())
 
 
+def test_video_waits():
+    """video right after a render that went to the background: it waits for those frames and
+    cuts them all, no jobs or wait between."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    code, text = cli("render", "vid", "--detach", "1")
+    began = time.perf_counter()
+    code2, text2 = cli("video", "vid", "vid.mp4")
+    check("video right after render --detach: waits, then all frames",
+          code == 0 and code2 == 0 and "{:d} frames".format(len(FRAMES)) in text2,
+          text.strip() + " | " + text2.strip())
+    print("video waited {:.2f} s for the background render".format(
+        time.perf_counter() - began), flush=True)
+
+
+def test_denoise():
+    """render_setup cleans the passes that guide the denoiser the fast way; film() goes back;
+    a look denoises BALANCED for a while and puts the scene's settings back."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    prefilter = run("bpy.context.scene.cycles.denoising_prefilter")
+    check("render_setup: the denoiser's guiding passes cleaned FAST", "FAST" in prefilter,
+          prefilter)
+    run('film(denoise="accurate")')
+    back = run("bpy.context.scene.cycles.denoising_prefilter")
+    check('film(denoise="accurate"): ACCURATE again', "ACCURATE" in back, back)
+    code, text = cli("run", "-c", 'film(denoise="slow")')
+    check("film(denoise=...) another word: an error that names the choices",
+          code != 0 and "accurate" in text, text.strip()[-200:])
+    run('_aif["speed_samples"] = []\n'
+        'def _speed_samples(scene, *args):\n'
+        '    _aif["speed_samples"].append(scene.cycles.samples)\n'
+        'bpy.app.handlers.render_pre.append(_speed_samples)')
+    code, text = cli("look", "denoise.jpg")
+    after = run("c = bpy.context.scene.cycles\nresult = [c.denoising_prefilter, "
+                "c.denoising_quality, c.samples]")
+    seen = run('for h in list(bpy.app.handlers.render_pre):\n'
+               '    if h.__name__ == "_speed_samples":\n'
+               '        bpy.app.handlers.render_pre.remove(h)\n'
+               'result = _aif.pop("speed_samples")')
+    check("a look puts the denoiser's settings and the samples back", code == 0 and
+          "ACCURATE" in after and "HIGH" in after and after.endswith("16]"), after)
+    check("a look of a denoised scene renders half the samples (16 -> 8)", seen == "[8]", seen)
+
+
+def test_look_cache():
+    """The same look of an unchanged frame again, and critique after look: no new render, the
+    same picture and the same lines. A change in the scene renders again."""
+    run(NEW_FILE)
+    run(SCENE_ANIMATED)
+    code, _text, first = timed("look", "a.jpg")
+    code2, _text, again = timed("look", "b.jpg")
+    same = apart("a.jpg", "b.jpg")
+    check("the same look twice: the same picture", code == 0 and code2 == 0 and
+          float(same) == 0.0, same)
+    check("the second look renders nothing (5x faster)", again * 5 < first,
+          "{:.2f} s then {:.2f} s".format(first, again))
+    code, cached, seconds = timed("critique")
+    run('_aif["_LOOK_CACHE"].clear()')
+    code2, fresh, rendered = timed("critique")
+    check("critique after a look: the same lines as with a render of its own",
+          code == 0 and code2 == 0 and cached == fresh, cached + "\n" + fresh)
+    print("look {:.2f} s, again {:.2f} s; critique after look {:.2f} s, alone {:.2f} s".format(
+        first, again, seconds, rendered), flush=True)
+    run('bpy.data.objects["Ground"].scale.x = 0.5')
+    cli("look", "c.jpg")
+    moved = apart("a.jpg", "c.jpg")
+    check("after a change look renders again", float(moved) > 0.1, moved)
+    run('pbr("Box", "#3344cc")')
+    cli("look", "d.jpg")
+    color = apart("c.jpg", "d.jpg")
+    check("after a material change too", float(color) > 0.1, color)
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -167,6 +251,9 @@ def main():
         try:
             test_render(work)
             test_check()
+            test_video_waits()
+            test_denoise()
+            test_look_cache()
         finally:
             os.chdir(HERE)
             stop(process)
