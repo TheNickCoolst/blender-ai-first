@@ -1588,9 +1588,17 @@ def _lower_priority():
         os.nice(JOB_NICE)
     # Linux with autogroups: a new session is a group of its own, and the kernel shares the CPU
     # between groups first; a nice inside the group changes nothing against the agent's Blender.
-    with contextlib.suppress(OSError):
-        with open("/proc/self/autogroup", "w") as fh:
-            fh.write(str(JOB_NICE))
+    # Without root the kernel takes one such change in 100 ms on the whole machine, else EAGAIN
+    # (jobs started together): try again, for a second at most.
+    for _attempt in range(50):
+        try:
+            with open("/proc/self/autogroup", "w") as fh:
+                fh.write(str(JOB_NICE))
+            return
+        except BlockingIOError:
+            time.sleep(0.02)
+        except OSError:
+            return
 
 
 def job_priority():
