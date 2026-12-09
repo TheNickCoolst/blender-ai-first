@@ -363,6 +363,8 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
       headroom, tilt, exposure, separation, balance), faults (magenta textures, one flat
       color, grain); "-" lines with the fix; no FILE: a render W wide (320)
 ## shots: camera moves, composition, exposure over time
+  reference(path, objects=None, picture=None)   the outline against a photo's: overlap, which
+      way, how much bigger, what to do; picture: both in one
   dolly(distance=2.0, frames=None, cam=None, ease=True)   the camera moves that far toward
       what it looks at (negative: away) over frames (start, end), the scene's by default
   orbit(degrees=90, frames=None, cam=None, target=None, ease=True)   around target (None:
@@ -17374,6 +17376,84 @@ def _overlap(a, b):
     """Intersection over union of two masks, 0 to 1."""
     union = int((a | b).sum())
     return float((a & b).sum()) / union if union else 0.0
+
+
+def _mask_box(mask):
+    """(middle x, middle y, width, height) of a mask's outline as shares of the picture, y from
+    the top; None for an empty mask."""
+    import numpy as np
+    rows, cols = np.nonzero(mask)
+    if not len(rows):
+        return None
+    tall, wide = mask.shape
+    return ((cols.min() + cols.max() + 1) / 2 / wide, (rows.min() + rows.max() + 1) / 2 / tall,
+            (cols.max() - cols.min() + 1) / wide, (rows.max() - rows.min() + 1) / tall)
+
+
+def reference(path, objects=None, picture=None):
+    """Compare the outline of the objects in the camera's picture with the one in a reference
+    picture (alpha, or a plain background): how much they overlap, which way the subject sits
+    off and how much bigger or smaller it is, with what to change. picture: a file with the
+    reference faded and the scene's outline in red over it. Returns lines."""
+    import numpy as np
+    scene = bpy.context.scene
+    if scene.camera is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    if objects is None:
+        obs = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render]
+    else:
+        obs = [bpy.data.objects[o] if isinstance(o, str) else o for o in (
+            [objects] if isinstance(objects, (str, bpy.types.Object)) else objects)]
+    if not obs:
+        raise ValueError("reference: no object with a surface to compare")
+    render = scene.render
+    wide = 160
+    tall = max(1, round(wide * render.resolution_y * render.pixel_aspect_y /
+                        (render.resolution_x * render.pixel_aspect_x)))
+    want = _reference_mask(path, wide, tall)
+    got = _silhouette(scene, obs, wide)
+    if got.shape != want.shape:
+        rows = (np.arange(tall) * got.shape[0] / tall).astype(int)
+        cols = (np.arange(wide) * got.shape[1] / wide).astype(int)
+        got = got[rows][:, cols]
+    if not want.any():
+        raise ValueError("reference: no outline in {:s} (no alpha, no plain background)"
+                         .format(path))
+    lines = ["outlines overlap {:s} (1: the same)".format(_num(_overlap(got, want)))]
+    have, need = _mask_box(got), _mask_box(want)
+    if have is None:
+        lines.append("- the objects are not in the camera's picture: frame() them first")
+    else:
+        dx, dy = need[0] - have[0], need[1] - have[1]
+        if abs(dx) > 0.03:
+            lines.append("- in the reference the subject sits {:.0f}% of the picture further "
+                         "{:s}: pan the camera {:s} (or move the subject that way)".format(
+                             100 * abs(dx), "right" if dx > 0 else "left",
+                             "left" if dx > 0 else "right"))
+        if abs(dy) > 0.03:
+            lines.append("- in the reference the subject sits {:.0f}% of the picture {:s}: "
+                         "tilt the camera {:s}".format(100 * abs(dy), "lower" if dy > 0 else
+                                                       "higher", "up" if dy > 0 else "down"))
+        size = max(need[2] / have[2], need[3] / have[3])
+        if abs(size - 1) > 0.08:
+            lines.append("- the reference's subject is {:s}x as big: {:s}".format(
+                _num(size), "come closer or a longer lens" if size > 1 else
+                "step back or a shorter lens"))
+        shape = (need[2] / need[3]) / (have[2] / have[3])
+        if abs(shape - 1) > 0.15:
+            lines.append("- its outline is {:s}: turn the subject or the camera around it".format(
+                "wider for its height" if shape > 1 else "narrower for its height"))
+        if len(lines) == 1:
+            lines.append("+ placed and sized like the reference")
+    if picture:
+        base = aif_pixels(os.path.abspath(path))[:, :, :3]
+        rows = (np.arange(tall) * base.shape[0] / tall).astype(int)
+        cols = (np.arange(wide) * base.shape[1] / wide).astype(int)
+        shown = 0.5 + 0.5 * base[rows][:, cols]
+        shown[got] = 0.5 * shown[got] + 0.5 * np.array([1.0, 0.0, 0.0])
+        aif_save_image(shown.astype(np.float32), os.path.abspath(picture))
+        lines.append("{:s}: the reference faded, the scene's outline in red".format(picture))
+    return "\n".join(lines)
 
 
 def match_camera(reference, objects=None, reach=20):
