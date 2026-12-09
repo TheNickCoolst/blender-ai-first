@@ -1576,18 +1576,55 @@ def _open_output(path):
         return open(path, "wb")
 
 
-def launch(command, directory, environ=None):
+# Background jobs (render --detach, simulate --detach) run at a lower priority than the Blender
+# the agent works with: while a render takes every core, look and run stay quick (a look took
+# 2.6x as long beside a render at the same priority, 4 cores), and the job loses nothing while
+# the agent waits. BLENDER_AI_FIRST_JOB_PRIORITY=normal: the same priority.
+JOB_NICE = 10
+
+
+def _lower_priority():
+    with contextlib.suppress(OSError):
+        os.nice(JOB_NICE)
+    # Linux with autogroups: a new session is a group of its own, and the kernel shares the CPU
+    # between groups first; a nice inside the group changes nothing against the agent's Blender.
+    # Without root the kernel takes one such change in 100 ms on the whole machine, else EAGAIN
+    # (jobs started together): try again, for a second at most.
+    for _attempt in range(50):
+        try:
+            with open("/proc/self/autogroup", "w") as fh:
+                fh.write(str(JOB_NICE))
+            return
+        except BlockingIOError:
+            time.sleep(0.02)
+        except OSError:
+            return
+
+
+def job_priority():
+    """Keyword arguments for launch(): the priority of a background job."""
+    if os.environ.get("BLENDER_AI_FIRST_JOB_PRIORITY", "low").lower() == "normal":
+        return {}
+    return dict(low=True)
+
+
+def launch(command, directory, environ=None, low=False):
     """Start Blender so that it outlives this client. Returns (process, file of its output).
-    `environ`: its environment, None for that of this client."""
+    `environ`: its environment, None for that of this client. `low`: at a lower priority (its
+    children too)."""
     import subprocess
     os.makedirs(directory, mode=0o700, exist_ok=True)
     # Named after the process ID of Blender once that is known.
     output = os.path.join(directory, "blender-start-{:d}.out".format(os.getpid()))
     if os.name == "nt":
         detach = dict(creationflags=subprocess.DETACHED_PROCESS |
-                      subprocess.CREATE_NEW_PROCESS_GROUP)
+                      subprocess.CREATE_NEW_PROCESS_GROUP |
+                      (subprocess.BELOW_NORMAL_PRIORITY_CLASS if low else 0))
     else:
         detach = dict(start_new_session=True)
+        if low:
+            # In the child before Blender starts: the threads it starts later inherit it.
+            detach["preexec_fn"] = _lower_priority
     try:
         with _open_output(output) as fh:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=fh,
@@ -4168,7 +4205,7 @@ def detach_render(args, blender, out):
         with open(state, "w", encoding="utf-8") as fh:
             json.dump(dict(id=job_id, state="starting", done=0, total=len(mine), host=host,
                            directory=args.directory, started=started), fh)
-        process, _output = launch(command, folder, environ)
+        process, _output = launch(command, folder, environ, **job_priority())
         # In a file of its own: the job writes its state file meanwhile.
         with open(os.path.join(folder, job_id + ".pid"), "w", encoding="utf-8") as fh:
             fh.write(str(process.pid))
@@ -4273,7 +4310,7 @@ def detach_simulate(blender, out):
                        sims=info["sims"], directory=""), fh)
     command = [executable, script] if blender.session.get("module") else \
         [executable, "-b", "--factory-startup", "--python", script]
-    process, _output = launch(command, folder)
+    process, _output = launch(command, folder, **job_priority())
     with open(os.path.join(folder, job_id + ".pid"), "w", encoding="utf-8") as fh:
         fh.write(str(process.pid))
     out("{:s}: {:d} simulations over frames {:d}-{:d} baked in the background; go on, then "

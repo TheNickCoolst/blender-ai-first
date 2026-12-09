@@ -5,6 +5,7 @@
 Starts one headless Blender and drives it through client.py, the way an agent does. A second
 Blender renders in the background; the first stays free meanwhile.
 """
+import contextlib
 import os
 import re
 import sys
@@ -244,6 +245,73 @@ def test_last_state():
     blender.close()
 
 
+PROBE = """
+import os, sys
+if os.name == "nt":
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    value = kernel.GetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()))
+else:
+    value = os.getpriority(os.PRIO_PROCESS, 0)
+with open(sys.argv[1] + ".tmp", "w") as fh:
+    fh.write(str(value))
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+"""
+
+
+def priority_of(low, environ=None):
+    """The priority a process started by launch() sees: its nice (POSIX) or priority class."""
+    import clientlib
+    path = os.path.join(os.getcwd(), "priority-{:d}.txt".format(int(low)))
+    with contextlib.suppress(OSError):
+        os.remove(path)
+    process, _output = clientlib.launch([sys.executable, "-c", PROBE, path], os.getcwd(),
+                                        environ, low=low)
+    process.wait(timeout=60)
+    with open(path, encoding="utf-8") as fh:
+        return int(fh.read())
+
+
+def test_priority():
+    """Background jobs run below the agent's Blender: look beside a render stays quick."""
+    import clientlib
+    # Windows: BELOW_NORMAL_PRIORITY_CLASS, or the class of this process when it is as low
+    # already (IDLE, BELOW_NORMAL: on CI the tests may run so); nice elsewhere.
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        normal = kernel.GetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()))
+        low = normal if normal in (0x40, 0x4000) else 0x4000
+    else:
+        normal = os.getpriority(os.PRIO_PROCESS, 0)
+        low = min(normal + clientlib.JOB_NICE, 19)
+    check("launch(low=True): the process runs at a lower priority", priority_of(True) == low,
+          "{:d}, wanted {:d}".format(priority_of(True), low))
+    check("launch(): the same priority as this one", priority_of(False) == normal,
+          str(priority_of(False)))
+    check("background jobs ask for the low priority, BLENDER_AI_FIRST_JOB_PRIORITY=normal not",
+          clientlib.job_priority() == dict(low=True), str(clientlib.job_priority()))
+    os.environ["BLENDER_AI_FIRST_JOB_PRIORITY"] = "normal"
+    try:
+        check("BLENDER_AI_FIRST_JOB_PRIORITY=normal: the same priority",
+              clientlib.job_priority() == {}, str(clientlib.job_priority()))
+    finally:
+        del os.environ["BLENDER_AI_FIRST_JOB_PRIORITY"]
+    if sys.platform.startswith("linux") and os.path.exists("/proc/self/autogroup"):
+        # The CPU is shared between autogroups first: the job's group has to be lower too.
+        path = os.path.join(os.getcwd(), "autogroup.txt")
+        process, _output = clientlib.launch(
+            [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write("
+             "open('/proc/self/autogroup').read())", path], os.getcwd(), low=True)
+        process.wait(timeout=60)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        check("Linux: the job's autogroup is lower as well", text.strip().endswith(
+            "nice {:d}".format(clientlib.JOB_NICE)), text.strip())
+
+
 def test_help():
     code, text = cli("help", "render")
     check("help render: --detach, jobs, wait",
@@ -262,7 +330,7 @@ def main():
         os.chdir(work)
         try:
             for test in (test_detach, test_cancel, test_cancel_all, test_timeout, test_budget, test_bpy_retry,
-                         test_last_state, test_help):
+                         test_last_state, test_priority, test_help):
                 test()
             test_old_jobs(directory)
         finally:
