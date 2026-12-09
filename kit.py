@@ -282,7 +282,11 @@ mat takes a material, the name of one, or a color: "#c0392b" gets a pbr() of it.
       roughness, metalness, normal, height disp, opacity); returns {kind: path}
 Patterns sit on the object (they move with it, no UV map needed); scale: per unit of the mesh.
 A texture again into the same input replaces the one before.
-## surfaces: wood, marble, rust, decals, baked textures, palettes
+## surfaces: materials by name, wood, marble, rust, decals, baked textures, palettes
+  surface(kind=None, name=None, color=None, scale=1.0)   a material that reads as: concrete
+      brick tiles asphalt leather ceramic rubber paper brushed_steel rusty_iron painted_metal
+      terracotta marble wood grass sand snow water ice velvet carpet gold; color: another
+      base; scale: patterns finer (2), coarser (0.5); surface(): kinds
   wood(mat, scale=3, colors=("#c8996b", "#8a5a35"), distortion=4, into="color")   growth
       rings along the X of the mesh, scale per unit
   marble(mat, scale=1, colors=("#f2efe9", "#4e4943"), veins=0.5, into="color")   stone with
@@ -422,7 +426,7 @@ Again: replaced. Most key only what they move: the rest stays yours to key.
       empty "IK <bone>" at its tail: move or key it; pole: where the knee or elbow points
 Vertices that bone heat misses go to their nearest bone. check: W volume-loss where skin
 thins at a bent joint.
-## characters: people, faces, motion capture
+## characters: people, faces, motion capture, animals
   figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0,0,0), face=True)
       a simple person facing -Y, rigged (hips spine chest neck head, thigh shin foot,
       upper_arm forearm hand .L .R), arms down; returns (mesh, armature)
@@ -434,6 +438,13 @@ thins at a bent joint.
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+  animal(kind=None, color=None, name=None, loc=(0,0,0), rot_z=0, size=None)   dog cat horse
+      cow sheep pig fish, usual sizes, facing +x, on loc; size: its length; rigged (spine
+      neck head tail, front_ back_ thigh shin .L .R; fish spine.1-3 head); returns the
+      armature, the body "NAME body" its child; animal(): the sizes
+  gait(ob, distance=None, to=None, frames=None, step=None)   an animal() walks distance m
+      along its +x (or to a point, facing it) over frames: legs in a trot, tail swaying;
+      a fish swims; step: meters a stride
 ## people: figures that walk somewhere, stand, gesture; crowds
   walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
       where it stands through points [(x, y), ...], turning at corners, feet not sliding,
@@ -10679,6 +10690,614 @@ def interior(kind=None, width=None, depth=None, height=2.6, wall="#e8e6e1", floo
     walls.location = loc
     walls["aif_interior"] = kind
     return walls
+
+# -----------------------------------------------------------------------------
+# Animals: a dog, a cat, a horse, a cow, a sheep, a pig and a fish, each one rigged mesh of a
+# skeleton of points and radii (a Skin modifier, smoothed, made real), its bones named alike for
+# all four-legged ones; gait() walks one along its way, the legs in a trot, the fish swims. By
+# hand that is a sculpt, an armature and a walk of keys per leg.
+
+# The kinds of animal(): length (x, nose to tail), width (y), height (z) in meters, as grown.
+ANIMALS = {
+    "dog": (1.13, 0.27, 0.75), "cat": (0.5, 0.1, 0.4), "horse": (2.65, 0.62, 2.0),
+    "cow": (2.88, 0.9, 1.6), "sheep": (1.4, 0.51, 0.95), "pig": (1.37, 0.48, 0.8),
+    "fish": (0.44, 0.055, 0.155)}
+
+# The build of each four-legged kind, in parts of its height at the withers (the top of the
+# shoulders): xf, xr where the shoulders and hips are along x; chest, belly, rump: half
+# width and half depth of the body there (rt: the rump's top); neck: length, angle up
+# (degrees), half sizes at its base and top; head: length, angle down, half sizes of the
+# skull, muzzle and nose; legs: radii of the upper and lower front leg and the foot, of
+# the thigh and lower hind leg; tail: length, angle up (negative: hanging), base and tip
+# radius; ears: their kind and size; colors: coat, dark parts (hooves, nose, horns), mane.
+_ANIMAL_BUILD = {
+    "dog": dict(xf=0.33, xr=-0.33, chest=(0.16, 0.25), belly=(0.13, 0.19),
+                rump=(0.14, 0.19), rt=0.98, neck=(0.22, 50, (0.12, 0.14), (0.09, 0.1)),
+                head=(0.36, 8, (0.11, 0.11), (0.06, 0.065), (0.035, 0.035)),
+                legs=(0.07, 0.045, 0.05, 0.12, 0.045), paws=True,
+                tail=(0.45, 28, 0.04, 0.015), ears=("flop", 0.15),
+                colors=("#b07d4a", "#2b211b", None)),
+    "cat": dict(xf=0.42, xr=-0.42, chest=(0.15, 0.24), belly=(0.17, 0.24), rump=(0.17, 0.24),
+                rt=1.04, neck=(0.18, 45, (0.13, 0.15), (0.12, 0.13)),
+                head=(0.3, 4, (0.17, 0.16), (0.09, 0.08), (0.035, 0.03)),
+                legs=(0.07, 0.05, 0.06, 0.12, 0.05), paws=True,
+                tail=(0.95, 30, 0.04, 0.028), ears=("point", 0.12),
+                colors=("#8c8a86", "#d9908f", None)),
+    "horse": dict(xf=0.44, xr=-0.42, chest=(0.16, 0.21), belly=(0.18, 0.23), rump=(0.18, 0.2),
+                  rt=1.0, neck=(0.62, 60, (0.11, 0.18), (0.065, 0.09)),
+                  head=(0.6, 60, (0.075, 0.095), (0.058, 0.072), (0.055, 0.062)),
+                  legs=(0.06, 0.035, 0.045, 0.11, 0.036), paws=False,
+                  tail=(0.6, -68, 0.055, 0.07), ears=("point", 0.11),
+                  colors=("#7b4a2a", "#221a16", "#1e1714")),
+    "cow": dict(xf=0.5, xr=-0.5, chest=(0.24, 0.3), belly=(0.3, 0.36), rump=(0.26, 0.28),
+                rt=1.02, neck=(0.28, 14, (0.17, 0.25), (0.12, 0.15)),
+                head=(0.46, 48, (0.12, 0.13), (0.1, 0.1), (0.09, 0.085)),
+                legs=(0.07, 0.045, 0.055, 0.13, 0.045), paws=False,
+                tail=(0.72, -86, 0.04, 0.05), ears=("side", 0.12), horns=True,
+                spots=True, colors=("#f1ede6", "#2a221d", "#2a221d")),
+    "sheep": dict(xf=0.36, xr=-0.36, chest=(0.25, 0.3), belly=(0.27, 0.32),
+                  rump=(0.26, 0.29), rt=1.0, neck=(0.2, 35, (0.17, 0.2), (0.1, 0.12)),
+                  head=(0.36, 45, (0.09, 0.11), (0.06, 0.08), (0.05, 0.06)),
+                  legs=(0.045, 0.03, 0.035, 0.075, 0.03), paws=False,
+                  tail=(0.14, -50, 0.06, 0.04), ears=("side", 0.12), face=True, wool=True,
+                  colors=("#ece7dc", "#2b2623", None)),
+    "pig": dict(xf=0.45, xr=-0.45, chest=(0.3, 0.35), belly=(0.32, 0.39), rump=(0.3, 0.35),
+                rt=1.0, neck=(0.1, 10, (0.26, 0.3), (0.22, 0.26)),
+                head=(0.42, 12, (0.18, 0.2), (0.12, 0.12), (0.1, 0.1)),
+                legs=(0.065, 0.045, 0.05, 0.1, 0.045), paws=False,
+                tail=(0.22, 40, 0.025, 0.015), ears=("forward", 0.17), snout=True,
+                colors=("#ecaea6", "#c27a73", None)),
+}
+
+
+# Metaballs reach their surface at 0.574 of their radius alone (stiffness 2, threshold 0.6).
+_MB_REACH = 0.574
+
+
+def _ball_mesh(name, elements, resolution):
+    """A smooth closed mesh of metaball elements blended like clay: ("ball", center, r),
+    ("egg", center, (x, y, z) half sizes, pitch: degrees its x points down), ("rod", a, b,
+    r), r the surface's radius where they stand alone. Made real; returns the mesh."""
+    mb = bpy.data.metaballs.new(name + " balls")
+    mb.resolution = mb.render_resolution = resolution
+    mb.threshold = 0.6
+    for element in elements:
+        if element[0] == "egg":
+            _kind, at, size, pitch = element
+            big = max(size)
+            e = mb.elements.new(type='ELLIPSOID')
+            e.co = at
+            e.radius = big / _MB_REACH
+            e.size_x, e.size_y, e.size_z = (s / big for s in size)
+            # Its x turned down by pitch (negative: up), around y.
+            e.rotation = Quaternion((0.0, 1.0, 0.0), math.radians(pitch))
+        elif element[0] == "rod":
+            _kind, a, b, r = element
+            a, b = Vector(a), Vector(b)
+            e = mb.elements.new(type='CAPSULE')
+            e.co = (a + b) / 2
+            e.radius = r / _MB_REACH
+            # A capsule lies along its x; size_x is half its straight part, in meters.
+            e.size_x = (b - a).length / 2
+            e.rotation = Vector((1.0, 0.0, 0.0)).rotation_difference((b - a).normalized()) \
+                if (b - a).length > 1e-6 else Quaternion()
+        else:
+            _kind, at, r = element
+            e = mb.elements.new(type='BALL')
+            e.co = at
+            e.radius = r / _MB_REACH
+        e.stiffness = 2.0
+    holder = bpy.data.objects.new(name + " balls", mb)
+    bpy.context.collection.objects.link(holder)
+    try:
+        bpy.context.view_layer.update()
+        evaluated = holder.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = bpy.data.meshes.new_from_object(evaluated)
+    finally:
+        bpy.data.objects.remove(holder)
+        bpy.data.metaballs.remove(mb)
+    mesh.name = name
+    return mesh
+
+
+def _quadruped(kind):
+    """The body of a four-legged animal() with its withers 1 high, facing +x, as metaball
+    elements; its bones [(name, head, tail, parent)] and marks {"dark": [(point, reach)],
+    "mane": [...], "eyes": [(point, radius)]}."""
+    b = _ANIMAL_BUILD[kind]
+    parts = []
+    marks = {"dark": [], "mane": [], "eyes": []}
+    xf, xr = b["xf"], b["xr"]
+    (cw, cd), (bw, bd), (rw, rd) = b["chest"], b["belly"], b["rump"]
+    rt = b["rt"]
+    leg = 1.0 - 2 * cd
+    span = (xf - xr) / 3
+    # The body: chest, belly, loin, rump, eggs that overlap into one trunk.
+    rump = Vector((xr, 0.0, rt - rd))
+    chest = Vector((xf, 0.0, 1.0 - cd))
+    for at, (w, d) in ((rump, (rw, rd)),
+                       (Vector(((xr * 2 + xf) / 3, 0.0, (rt + 1.0) / 2 - (rd + bd) / 2)),
+                        ((rw + bw) / 2, (rd + bd) / 2)),
+                       (Vector(((xr + xf * 2) / 3, 0.0, 1.0 - bd)), (bw, bd)),
+                       (chest, (cw, cd))):
+        parts.append(("egg", at, (span * 0.95, w, d), 0.0))
+    # Neck up and forward from the top of the chest, the head down and forward from the poll.
+    length, lift, base, top = b["neck"]
+    a = math.radians(lift)
+    along = Vector((math.cos(a), 0.0, math.sin(a)))
+    neck_base = Vector((xf + cw * 0.3, 0.0, 1.0 - cd * 0.6))
+    poll = neck_base + along * length
+    parts.append(("egg", neck_base.lerp(poll, 0.3), (length * 0.42, base[0], base[1]),
+                  -lift))
+    parts.append(("egg", neck_base.lerp(poll, 0.75), (length * 0.32, top[0], top[1]), -lift))
+    hl, down, skull, muzzle, nose_r = b["head"]
+    d = math.radians(down)
+    ahead = Vector((math.cos(d), 0.0, -math.sin(d)))
+    up = Vector((math.sin(d), 0.0, math.cos(d)))
+    skull_at = poll + ahead * hl * 0.2
+    muzzle_at = poll + ahead * hl * 0.68
+    nose_at = poll + ahead * hl * 0.93
+    parts.append(("egg", skull_at, (hl * 0.28, skull[0], skull[1]), down))
+    parts.append(("rod", skull_at + ahead * hl * 0.1, muzzle_at, muzzle[1]))
+    parts.append(("egg", muzzle_at, (hl * 0.22, muzzle[0], muzzle[1]), down))
+    parts.append(("egg", nose_at, (hl * 0.1, nose_r[0], nose_r[1]), down))
+    tip = nose_at + ahead * hl * 0.07
+    marks["dark"].append((tip, nose_r[1] * (1.4 if b.get("snout") else 0.8)))
+    if b.get("face"):
+        marks["dark"].append((skull_at.lerp(nose_at, 0.45), hl * 0.62))
+    side = Vector((0.0, 1.0, 0.0))
+    for sy in (1, -1):
+        at = skull_at + ahead * hl * 0.12 + up * skull[1] * 0.3 + side * sy * skull[0] * 0.8
+        marks["eyes"].append((at, skull[1] * 0.17))
+    # Ears: flat eggs on the top of the skull.
+    kind_ear, size = b["ears"]
+    for sy in (1, -1):
+        root = skull_at - ahead * hl * 0.08 + up * skull[1] * 0.8 + side * sy * skull[0] * 0.5
+        thin = max(size * 0.14, 0.022)
+        if kind_ear == "point":
+            parts.append(("rod", root, root + up * size * 0.7 + side * sy * size * 0.25,
+                          size * 0.22))
+            parts.append(("rod", root + up * size * 0.5, root + up * size + side * sy * size *
+                          0.3, size * 0.1))
+        elif kind_ear == "flop":
+            hang = root + side * sy * (skull[0] * 0.5) - up * size * 0.75 + ahead * size * 0.1
+            parts.append(("egg", root.lerp(hang, 0.5) + side * sy * thin * 0.3,
+                          (size * 0.32, thin, size * 0.55), down))
+        elif kind_ear == "forward":
+            parts.append(("egg", root + up * size * 0.35 + ahead * size * 0.3 + side * sy *
+                          size * 0.2, (size * 0.4, size * 0.3, thin), down - 35))
+        else:
+            parts.append(("egg", root - up * skull[1] * 0.3 + side * sy * size * 0.55,
+                          (size * 0.32, size * 0.55, thin), 0.0))
+        if b.get("horns"):
+            base_h = root + ahead * hl * 0.06 + up * skull[1] * 0.1
+            mid_h = base_h + side * sy * 0.08 + up * 0.03
+            tip_h = mid_h + side * sy * 0.05 + up * 0.08 + ahead * 0.02
+            parts += [("rod", base_h, mid_h, 0.03), ("rod", mid_h, tip_h, 0.016)]
+            marks["dark"].append((tip_h, 0.08))
+    # A horse's mane: a ridge along the top of the neck.
+    if b["colors"][2] and kind == "horse":
+        normal = Vector((-math.sin(a), 0.0, math.cos(a)))
+        for t in (0.1, 0.27, 0.44, 0.61, 0.78, 0.92):
+            at = neck_base.lerp(poll, t) + normal * (base[1] + (top[1] - base[1]) * t) * 1.0
+            parts.append(("egg", at, (length * 0.12, 0.028, 0.07), -lift))
+            marks["mane"].append((at + normal * 0.02, 0.075))
+    # The tail, from the top of the rump, thinning.
+    tl, tail_up, t0, t1 = b["tail"]
+    ta = math.radians(tail_up)
+    tail_root = Vector((xr - rw * 0.8, 0.0, rt - rd * 0.3))
+    out = Vector((-math.cos(ta), 0.0, math.sin(ta)))
+    before = tail_root
+    tail_pts = []
+    for i in range(1, 6):
+        t = i / 5
+        bend = Vector((0.0, 0.0, 0.0))
+        if kind == "cat":
+            bend = Vector((0.0, 0.0, 0.35)) * t * t
+        elif kind == "pig":
+            bend = Vector((0.0, math.sin(t * 6) * 0.05, math.cos(t * 6) * 0.05 - 0.05))
+        at = tail_root + out * tl * t + bend
+        parts.append(("rod", before, at, t0 + (t1 - t0) * t))
+        tail_pts.append(at)
+        before = at
+    if b["colors"][2]:
+        marks["mane"] += [(p, t1 * 2.2) for p in tail_pts[1:]]
+    # Legs: a muscle where each meets the body, then upper and lower leg and the foot.
+    fu, fl, foot, hu, hl2 = b["legs"]
+    paw = b["paws"]
+    bones = [("spine", tuple(rump), tuple(chest), None),
+             ("neck", tuple(neck_base), tuple(poll), "spine"),
+             ("head", tuple(poll), tuple(tip), "neck"),
+             ("tail", tuple(tail_root), tuple(tail_pts[-1]), "spine")]
+    for sy, name in ((1, "L"), (-1, "R")):
+        y = sy * cw * 0.6
+        shoulder = Vector((xf - 0.02, y, 1.0 - cd * 0.8))
+        elbow = Vector((xf - 0.07, y, leg + cd * 0.1))
+        knee = Vector((xf - 0.035, y, leg * 0.4))
+        ankle = Vector((xf - 0.02, y, foot * 1.2))
+        toe = Vector((xf + (foot * 1.0 if paw else foot * 0.15), y, foot * 0.6))
+        parts += [("egg", shoulder.lerp(elbow, 0.45), (fu * 1.9, fu * 1.2, cd * 0.55), 15.0),
+                  ("rod", elbow, knee, fu), ("rod", knee, ankle, fl),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("front_thigh." + name, tuple(shoulder), tuple(knee), "spine"),
+                  ("front_shin." + name, tuple(knee), (toe.x, y, 0.0),
+                   "front_thigh." + name)]
+        y = sy * rw * 0.62
+        hip = Vector((xr + 0.03, y, rt - rd * 0.75))
+        stifle = Vector((xr + 0.1, y, leg + rd * 0.1))
+        hock = Vector((xr - 0.08, y, leg * 0.36))
+        ankle = Vector((xr - 0.05, y, foot * 1.2))
+        toe = Vector((xr + (foot * 0.8 if paw else -0.05 + foot * 0.15), y, foot * 0.6))
+        parts += [("egg", hip.lerp(stifle, 0.5), (hu * 1.4, hu, rd * 0.75), -20.0),
+                  ("rod", stifle, hock, hu * 0.55), ("rod", hock, ankle, hl2),
+                  ("rod", ankle, toe, foot * 0.75 if paw else foot)]
+        bones += [("back_thigh." + name, tuple(hip), tuple(hock), "spine"),
+                  ("back_shin." + name, tuple(hock), (toe.x, y, 0.0),
+                   "back_thigh." + name)]
+        if not paw:
+            for x in (xf + foot * 0.15, xr - 0.05 + foot * 0.15):
+                marks["dark"].append((Vector((x, y, 0.0)), foot * 1.9))
+    return parts, bones, marks
+
+
+def _skin_mesh(name, points, edges, radii, root=0, levels=2):
+    """A smooth closed mesh round a skeleton: points (Vectors), edges (index pairs) and a
+    radius per point, through a Skin and a Subdivision modifier, made real. Returns the mesh."""
+    data = bpy.data.meshes.new(name + " skeleton")
+    data.from_pydata([tuple(p) for p in points], edges, [])
+    skin = data.skin_vertices[0].data if data.skin_vertices else None
+    holder = bpy.data.objects.new(name + " skeleton", data)
+    bpy.context.collection.objects.link(holder)
+    try:
+        holder.modifiers.new("Skin", 'SKIN')
+        skin = data.skin_vertices[0].data
+        for i, radius in enumerate(radii):
+            r = radius if isinstance(radius, (tuple, list)) else (radius, radius)
+            skin[i].radius = r
+            skin[i].use_root = i == root
+        sub = holder.modifiers.new("Smooth", 'SUBSURF')
+        sub.levels = sub.render_levels = levels
+        bpy.context.view_layer.update()
+        evaluated = holder.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = bpy.data.meshes.new_from_object(evaluated)
+    finally:
+        bpy.data.objects.remove(holder)
+        bpy.data.meshes.remove(data)
+    mesh.name = name
+    return mesh
+
+
+def _fish_skeleton(l, w, h):
+    """The points, edges, radii of a fish and its bones [(name, head, tail, parent)], in
+    meters, facing +x, its middle over x 0."""
+    pts, edges, radii = [], [], []
+
+    def point(p, r, after=None):
+        pts.append(Vector(p))
+        radii.append(r)
+        if after is not None:
+            edges.append((after, len(pts) - 1))
+        return len(pts) - 1
+
+    body = h * 0.42
+    chain = []
+    for i, (t, r) in enumerate(((-0.5, 0.05), (-0.38, 0.22), (-0.15, 0.75), (0.1, 1.0),
+                                (0.32, 0.85), (0.45, 0.45), (0.5, 0.12))):
+        chain.append(point((t * l * 0.9 - l * 0.05, 0.0, h / 2), (body * r * 0.5, body * r),
+                           chain[-1] if chain else None))
+    bones = [("spine.1", (-l * 0.5, 0, h / 2), (-l * 0.25, 0, h / 2), None),
+             ("spine.2", (-l * 0.25, 0, h / 2), (0.0, 0, h / 2), "spine.1"),
+             ("spine.3", (0.0, 0, h / 2), (l * 0.2, 0, h / 2), "spine.2"),
+             ("head", (l * 0.2, 0, h / 2), (l * 0.45, 0, h / 2), "spine.3")]
+    return pts, edges, radii, bones
+
+
+def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
+    """A rigged animal of its usual size (ANIMALS: length x, width y, height z), standing on
+    loc, facing +x turned by rot_z degrees. kind: dog cat horse cow sheep pig fish; animal()
+    alone: {kind: size}. size: its length in meters. color: its fur (None: its usual). Returns
+    the armature; the body "NAME body" its child, bones spine neck head tail and
+    front_/back_ thigh shin .L .R (the fish: spine.1-3, head); gait() moves it."""
+    if kind is None:
+        return dict(ANIMALS)
+    if not isinstance(kind, str) or kind not in ANIMALS:
+        import difflib
+        close = difflib.get_close_matches(str(kind), ANIMALS, 1)
+        raise ValueError("animal: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(ANIMALS)))
+    if size is not None and not (isinstance(size, (int, float)) and 0.01 <= size <= 100):
+        raise ValueError("animal: size is its length in meters, 0.01 to 100")
+    import bmesh
+    l, w, h = ANIMALS[kind]
+    factor = 1.0 if size is None else size / l
+    name = name or kind.capitalize()
+    if not isinstance(name, str):
+        raise TypeError("animal: name is a text, not {!r}".format(name))
+    if kind == "fish":
+        pts, edges, radii, bones = _fish_skeleton(l, w, h)
+        marks = {"dark": [], "mane": [], "eyes": []}
+        mesh = _skin_mesh(name + " body", pts, edges, radii, levels=2)
+    else:
+        parts, bones, marks = _quadruped(kind)
+        mesh = _ball_mesh(name + " body", parts, 0.022)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    # Its own sizes: the skin grows past the points by their radii. One scale for all axes,
+    # by its height (a fish: by its length).
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])
+    scale = l / (high.x - low.x) if kind == "fish" else h / (high.z - low.z)
+    middle = (low + high) / 2
+    move = Matrix.Diagonal(Vector((scale, scale, scale, 1.0))) @ \
+        Matrix.Translation((-middle.x, -middle.y, -low.z))
+    for vert in bm.verts:
+        vert.co = move @ vert.co
+    bones = [(b, tuple(move @ Vector(head)), tuple(move @ Vector(tail)), parent)
+             for b, head, tail, parent in bones]
+    marks = {part: [(move @ Vector(at), reach * scale) for at, reach in spots]
+             for part, spots in marks.items()}
+    if kind == "fish":
+        fur, dark, mane = "#c98a3a", "#f2e6cf", None
+        # The belly light, fins: thin closed fans at the tail and on the back.
+        for face in bm.faces:
+            face.material_index = 1 if face.calc_center_median().z < h * 0.38 else 0
+        for base, length, tilt in [((-l * 0.44, 0.0, h / 2), l * 0.3, spread)
+                                   for spread in (-35, 35)] + [((l * 0.05, 0.0, h * 0.8),
+                                                                l * 0.25, 35)]:
+            base = Vector(base)
+            start = len(bm.verts)
+            _leaf(bm, base, math.pi, length, h * 0.3, 0.0, length, 0)
+            turn = Matrix.Rotation(math.radians(tilt), 3, "Y") @ Matrix.Rotation(
+                math.radians(90), 3, "X")
+            for vert in _faces_from(bm, start, 0):
+                vert.co = base + turn @ (vert.co - base)
+        head_head, head_tail = Vector(bones[-1][1]), Vector(bones[-1][2])
+        marks["eyes"] = [(head_head + (head_tail - head_head) * 0.55 +
+                          Vector((0, sy * w * 0.38, h * 0.08)), h * 0.05) for sy in (1, -1)]
+    else:
+        fur, dark, mane = _ANIMAL_BUILD[kind]["colors"]
+        # Hooves, nose, horns dark; a horse's mane and tail their own color.
+        for face in bm.faces:
+            c = face.calc_center_median()
+            if any((c - at).length < reach for at, reach in marks["dark"]):
+                face.material_index = 1
+            elif any((c - at).length < reach for at, reach in marks["mane"]):
+                face.material_index = 3
+    # Eyes: dark beads.
+    for at, r in marks["eyes"]:
+        made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+        for vert in made["verts"]:
+            vert.co += at
+        for face in {f for v in made["verts"] for f in v.link_faces}:
+            face.material_index = 2
+            face.smooth = True
+    # Ears, fins and eyes reach past the body: fit the whole to its size again.
+    low = Vector([min(v.co[i] for v in bm.verts) for i in range(3)])
+    high = Vector([max(v.co[i] for v in bm.verts) for i in range(3)])
+    middle = (low + high) / 2
+    scale = (l / (high.x - low.x) if kind == "fish" else h / (high.z - low.z)) * factor
+    fit = Matrix.Diagonal(Vector((scale, scale, scale, 1.0))) @ \
+        Matrix.Translation((-middle.x, -middle.y, -low.z))
+    for vert in bm.verts:
+        vert.co = fit @ vert.co
+    bones = [(b, tuple(fit @ Vector(head)), tuple(fit @ Vector(tail)), parent)
+             for b, head, tail, parent in bones]
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    for face in mesh.polygons:
+        face.use_smooth = True
+    looks = [_animal_coat(kind, name, color if color is not None else fur),
+             pbr(name + " dark", dark, 0.55), plastic("Eye", "#1c120c", 0.05, coat=1.0),
+             fabric(name + " mane", mane or dark, 0.9)]
+    for look in looks:
+        mesh.materials.append(look)
+    body = _shape_object(name + " body", mesh, None)
+    arm = rig(body, bones, name=name)
+    arm.location = loc
+    arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
+    arm["aif_animal"] = kind
+    arm["aif_stride"] = (l * factor) * (0.6 if kind != "fish" else 1.0)
+    return arm
+
+
+def _animal_coat(kind, name, color):
+    """The material of an animal's body: fur (a cow's with dark patches, a sheep's woolly),
+    a fish's shiny scales."""
+    if kind == "fish":
+        return pbr(name + " scales", color, 0.35)
+    mat = fabric(name + " fur", color, 0.8)
+    build = _ANIMAL_BUILD[kind]
+    if build.get("spots"):
+        tree = mat.node_tree
+        bsdf = _principled(mat)
+        coords = tree.nodes.new("ShaderNodeTexCoord")
+        spots = tree.nodes.new("ShaderNodeTexNoise")
+        spots.inputs["Scale"].default_value = 2.5
+        spots.inputs["Detail"].default_value = 1.0
+        ramp = tree.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.interpolation = 'CONSTANT'
+        ramp.color_ramp.elements[0].color = (0.03, 0.025, 0.022, 1.0)
+        ramp.color_ramp.elements[1].position = 0.5
+        ramp.color_ramp.elements[1].color = (*col(color), 1.0)
+        tree.links.new(coords.outputs["Object"], spots.inputs["Vector"])
+        tree.links.new(spots.outputs["Fac"], ramp.inputs["Fac"])
+        tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    if build.get("wool"):
+        noise(mat, scale=40, detail=4, into="bump")
+    return mat
+
+
+def _animal_arm(ob):
+    """The armature of an animal(): itself, or the one its body is bound to."""
+    ob = bpy.data.objects.get(ob) if isinstance(ob, str) else ob
+    if isinstance(ob, bpy.types.Object) and ob.type == 'MESH' and ob.parent is not None:
+        ob = ob.parent
+    if not isinstance(ob, bpy.types.Object) or "aif_animal" not in ob:
+        raise TypeError("gait: an animal() (its armature, its body or its name), not "
+                        "{!r}".format(ob))
+    return ob
+
+
+def gait(ob, distance=None, to=None, frames=None, step=None):
+    """The animal ob (from animal()) walks distance meters along its +x, or to the point to,
+    turned to face it, over frames (start, end), the scene's by default: the legs in a trot
+    (fore and hind of opposite sides together), the body bobbing, the tail swaying; a fish
+    swims with a wave down its body. step: meters a stride (None: its usual). Returns ob."""
+    arm = _animal_arm(ob)
+    scene = bpy.context.scene
+    start, end = frames or (scene.frame_start, scene.frame_end)
+    if not (isinstance(start, int) and isinstance(end, int)) or end <= start:
+        raise ValueError("gait: frames (start, end), whole numbers, end after start")
+    if (distance is None) == (to is None):
+        raise ValueError("gait: give distance (meters along its +x) or to (a point)")
+    stride = step if step is not None else arm["aif_stride"]
+    if not isinstance(stride, (int, float)) or stride <= 0:
+        raise ValueError("gait: step is meters over 0")
+    scene.frame_set(start)
+    here = arm.location.copy()
+    if to is not None:
+        goal = Vector((to[0], to[1], here.z))
+        if (goal - here).xy.length > 1e-6:
+            arm.rotation_euler.z = math.atan2(goal.y - here.y, goal.x - here.x)
+            key(arm, start, "rotation_euler", interp="CONSTANT")
+        distance = (goal - here).length
+    else:
+        if not isinstance(distance, (int, float)):
+            raise TypeError("gait: distance is meters, not {!r}".format(distance))
+        ahead = arm.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        ahead.z = 0
+        goal = here + ahead.normalized() * distance
+    key(arm, start, location=tuple(here))
+    key(arm, end, location=tuple(goal))
+    side = Vector((0.0, 1.0, 0.0))
+    up = Vector((0.0, 0.0, 1.0))
+
+    def turn(pb, axis, degrees):
+        local = (pb.bone.matrix_local.to_3x3().inverted() @ axis).normalized()
+        pb.rotation_mode = 'QUATERNION'
+        pb.rotation_quaternion = Quaternion(local, math.radians(degrees))
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+    bones = arm.pose.bones
+    fish = arm["aif_animal"] == "fish"
+    for frame in range(start, end + 1):
+        t = (frame - start) / (end - start)
+        phase = 2 * math.pi * abs(distance) * t / stride
+        if fish:
+            for i, name in enumerate(("spine.1", "spine.2", "spine.3", "head")):
+                turn(bones[name], up, 14 * (1 - i / 4) * math.sin(phase * 2 - i * 0.9))
+            continue
+        for leg, offset in (("front_{:s}.L", 0.0), ("back_{:s}.R", 0.0),
+                            ("front_{:s}.R", math.pi), ("back_{:s}.L", math.pi)):
+            swing = math.sin(phase + offset)
+            turn(bones[leg.format("thigh")], side, -24 * swing)
+            lift = max(0.0, math.cos(phase + offset))
+            bend = 35 * lift if leg.startswith("back") else -35 * lift
+            turn(bones[leg.format("shin")], side, bend)
+        turn(bones["spine"], side, 1.5 * math.sin(2 * phase))
+        turn(bones["head"], side, 4 * math.sin(2 * phase + 0.6))
+        turn(bones["tail"], up, 15 * math.sin(phase))
+    return arm
+
+# -----------------------------------------------------------------------------
+# Surfaces by name: concrete, tiles, leather, asphalt, water and more, each a pbr() with the
+# patterns and bumps that make it read as that stuff (noise, bricks, cells). By hand each is
+# five nodes and numbers an agent guesses.
+
+def _tiles(mat, scale):
+    """Square tiles in a grid with thin grout: bricks() made square and not offset."""
+    bricks(mat, 4 * scale, ("#f1f0ec", "#e4e2dc"), "#9d988f")
+    bricks(mat, 4 * scale, into="bump")
+    for node in mat.node_tree.nodes:
+        if node.type == 'TEX_BRICK':
+            node.offset = 0.0
+            node.squash = 1.0
+            node.inputs["Brick Width"].default_value = 0.5
+            node.inputs["Row Height"].default_value = 0.5
+            node.inputs["Mortar Size"].default_value = 0.025
+    return mat
+
+
+# Each kind: (base color, roughness, metallic, then a function of (material, scale)).
+SURFACES = {
+    "concrete": ("#8f8d88", 0.85, 0, lambda m, s: noise(noise(
+        m, 6 * s, 3, ("#9b9994", "#7a7873")), 60 * s, 4, into="bump")),
+    "brick": ("#a04a32", 0.8, 0, lambda m, s: bricks(bricks(m, 2.5 * s), 2.5 * s,
+                                                     into="bump")),
+    "tiles": ("#f1f0ec", 0.2, 0, lambda m, s: _tiles(m, s)),
+    "asphalt": ("#3b3b3d", 0.9, 0, lambda m, s: noise(noise(
+        m, 30 * s, 2, ("#454547", "#2f2f31")), 200 * s, 2, into="bump")),
+    "leather": ("#6b3f24", 0.5, 0, lambda m, s: voronoi(m, 80 * s, into="bump")),
+    "ceramic": ("#f4f2ee", 0.08, 0, lambda m, s: _coat(m, 0.8)),
+    "rubber": ("#262626", 0.9, 0, lambda m, s: m),
+    "paper": ("#f3f0e8", 0.95, 0, lambda m, s: noise(m, 120 * s, 3, into="bump")),
+    "brushed_steel": ("#a19e99", 0.3, 1, lambda m, s: noise(m, 4 * s, 2, (0.22, 0.4),
+                                                            into="roughness")),
+    "rusty_iron": ("#5d5b59", 0.6, 1, lambda m, s: rust(m, 0.7, scale=3 * s)),
+    "painted_metal": ("#2e5e8c", 0.4, 0, lambda m, s: rust(m, 0.12, scale=4 * s)),
+    "terracotta": ("#b5603a", 0.85, 0, lambda m, s: noise(m, 8 * s, 2, ("#bd6a42",
+                                                                         "#a35634"))),
+    "marble": ("#f2efe9", 0.15, 0, lambda m, s: marble(m, s)),
+    "wood": ("#a87a4f", 0.5, 0, lambda m, s: wood(m, 3 * s)),
+    "grass": ("#4d7a2b", 0.9, 0, lambda m, s: noise(noise(
+        m, 10 * s, 3, ("#5a8a32", "#3e6624")), 150 * s, 2, into="bump")),
+    "sand": ("#d8c08f", 0.95, 0, lambda m, s: noise(noise(
+        m, 3 * s, 2, ("#dcc595", "#c9ae7c")), 300 * s, 1, into="bump")),
+    "snow": ("#f4f6f8", 0.55, 0, lambda m, s: noise(m, 15 * s, 3, into="bump")),
+    "water": ("#2a5d7a", 0.02, 0, lambda m, s: noise(_clear(m, 1.33), 12 * s, 2,
+                                                     into="bump")),
+    "ice": ("#dfeef5", 0.15, 0, lambda m, s: noise(_clear(m, 1.31), 5 * s, 3,
+                                                   into="roughness", colors=(0.05, 0.3))),
+    "velvet": ("#6e1423", 1.0, 0, lambda m, s: _sheen(m)),
+    "carpet": ("#8a7a68", 1.0, 0, lambda m, s: noise(_sheen(m), 400 * s, 1, into="bump")),
+    "gold": ("#ffc356", 0.2, 1, lambda m, s: m),
+}
+
+
+def _coat(mat, amount):
+    _principled(mat).inputs["Coat Weight"].default_value = amount
+    return mat
+
+
+def _sheen(mat):
+    bsdf = _principled(mat)
+    bsdf.inputs["Sheen Weight"].default_value = 1.0
+    bsdf.inputs["Sheen Roughness"].default_value = 0.4
+    return mat
+
+
+def _clear(mat, ior):
+    """See-through like glass(), with that index of refraction."""
+    color = _principled(mat).inputs["Base Color"].default_value[:3]
+    return glass(mat.name, _hex(color), _principled(mat).inputs["Roughness"].default_value,
+                 ior)
+
+
+def surface(kind=None, name=None, color=None, scale=1.0):
+    """A material that reads as kind: concrete brick tiles asphalt leather ceramic rubber paper
+    brushed_steel rusty_iron painted_metal terracotta marble wood grass sand snow water ice
+    velvet carpet gold; surface() alone: the kinds. name: its name (None: the kind's,
+    "Concrete"). color: another base color; scale: patterns finer (2) or coarser (0.5).
+    Patterns sit on the object, per meter of its mesh. Made again: rebuilt in place. Returns
+    the material."""
+    if kind is None:
+        return list(SURFACES)
+    if not isinstance(kind, str) or kind not in SURFACES:
+        import difflib
+        close = difflib.get_close_matches(str(kind), SURFACES, 1)
+        raise ValueError("surface: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(SURFACES)))
+    if not isinstance(scale, (int, float)) or not 0.001 <= scale <= 1000:
+        raise ValueError("surface: scale is a number, 0.001 to 1000")
+    if name is not None and (not isinstance(name, str) or not name):
+        raise TypeError("surface: name is a text, not {!r}".format(name))
+    base, roughness, metallic, finish = SURFACES[kind]
+    mat = pbr(name or kind.replace("_", " ").capitalize(),
+              base if color is None else color, roughness, metallic)
+    mat = finish(mat, scale)
+    mat["aif_surface"] = kind
+    return mat
 
 # -----------------------------------------------------------------------------
 # Wave 10, rigging: an armature from a list of bones, the mesh bound to it with automatic
