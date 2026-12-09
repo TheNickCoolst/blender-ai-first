@@ -7533,11 +7533,36 @@ def _walk_sign(arm, name, axis, want):
     return moved / (bone.length or 1.0)
 
 
+def _walk_signs(arm, name, want):
+    """_walk_sign of the three axes with one scene update, not nine: the bone's matrix is its
+    parents' and rest's (P) times its own basis, so its tail at any rotation is P @ basis @ (0,
+    length, 0), the bone itself not turned (each update evaluates the whole scene: a crowd of
+    12 walkers spent 0.45 s in them). A bone with constraints: _walk_sign."""
+    from mathutils import Matrix, Vector
+    bone = arm.pose.bones[name]
+    if bone.constraints:
+        return [_walk_sign(arm, name, axis, want) for axis in (0, 1, 2)]
+    base = _walk_base(arm, name)
+    bpy.context.view_layer.update()
+    parents = bone.matrix @ bone.matrix_basis.inverted_safe()
+    # The rest length: the matrix scales it (bone.length is the posed one).
+    tip = Vector((0.0, bone.bone.length, 0.0))
+
+    def tail(euler):
+        return parents @ Matrix.LocRotScale(bone.location, euler, bone.scale) @ tip
+    before = tail(base)
+    moved = []
+    for axis in (0, 1, 2):
+        turn = base.copy()
+        turn[axis] += math.radians(10.0)
+        moved.append((tail(turn) - before).dot(want) / (bone.length or 1.0))
+    return moved
+
+
 def _walk_axis(arm, name, want):
     """(axis, sign) of the Euler angle of the bone that swings its tail most along want: X or Z
     at rest, Y too for a bone turned already (an arm hanging down)."""
-    axis, moved = max(((axis, _walk_sign(arm, name, axis, want)) for axis in (0, 1, 2)),
-                      key=lambda pair: abs(pair[1]))
+    axis, moved = max(enumerate(_walk_signs(arm, name, want)), key=lambda pair: abs(pair[1]))
     return (axis, 1 if moved >= 0 else -1) if abs(moved) > 0.02 else (0, 1)
 
 
