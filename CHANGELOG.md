@@ -5,6 +5,7 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- `interior()`: the chairs of the kitchen and dining room faced away from the table, now they face it. Furniture, props, vehicles and buildings carry a `front` property (an own model: `ob["front"] = "-Y"`); `inspect` says where the front points and what is ahead; `check` warns `tipped` (tipped over, upside down), `faces-away` (a chair with its back to its table) and `faces-wall` (the front against a wall, room behind).
 - Extensions: `extensions/NAME.py` adds commands (`@command(...)`), `extensions/NAME.blender.py` adds helpers, with `help` entries; more folders by `BLENDER_AI_FIRST_EXTENSIONS`. See [docs/extensions.md](docs/extensions.md).
 - Tests on a machine that cannot draw (`BLENDER_AI_FIRST_GPU=off`, macOS Intel nightly): what needs drawing is skipped (`skip` lines), not failed.
 - `vehicle()`: car, van, truck, bike and boat in their usual sizes, each wheel its own child; `drive()` moves one along its +x or to a point, the wheels rolling without slipping.
@@ -21,6 +22,8 @@ come from its summary. Item numbers refer to the list of ideas.
 - Props, help topic `props`: `prop()` makes 23 small things of their usual sizes (mug, cup, glass, wine glass, bottle, plate, bowl, vase, book, a row of books, laptop, phone, monitor, tv, potted plant, candle, wall clock, picture frame, rug, crate, barrel, cardboard box, pillow), each one closed object with fitting materials (coffee in the mug, a lit screen); `on=` sets it on a table or shelf.
 - `interior()`: a furnished room in one call: living, bedroom, office, kitchen, dining; windows and a door, furniture and props placed, a ceiling light, the camera in a corner.
 - `room()` with doors or windows no longer leaves an empty material slot (check said `no-material`).
+- `animal()`: dog, cat, horse, cow (spotted), sheep (woolly), pig and fish, rigged with the same bone names for all four-legged ones; `gait()` walks one along its way in a trot (diagonal legs together, tail swaying) or lets the fish swim.
+- `surface()`: 22 materials by name (concrete, brick, tiles, asphalt, leather, ceramic, rubber, paper, brushed steel, rusty iron, painted metal, terracotta, marble, wood, grass, sand, snow, water, ice, velvet, carpet, gold) with their patterns and bumps.
 
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).
