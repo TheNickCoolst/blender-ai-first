@@ -176,6 +176,10 @@ result = [s.type, len(system.particles), round(min(r.z for r in roots), 3),
           ok and found[0] == "HAIR" and found[1] == 300 and found[2] >= -0.02 and
           abs(found[3] - 0.08) < 0.01 and found[4] == "CURL" and found[5] == "Ball Hair",
           str(found))
+    # Hair without dynamics stands as grown: check said W sim-unbaked and asked for bake().
+    _code, text = cli("check")
+    check("check: hair that does not move is no simulation to bake", "sim-unbaked" not in text,
+          text.strip().replace("\n", " | ")[:300])
     passed, text = failed('hair("Ball", above=5)', "no point of Ball is above")
     check("hair above everything: one line, how high it reaches", passed, text)
     passed, text = failed('grass(bpy.data.objects["Camera"])', "grass grows on a mesh")
@@ -237,6 +241,12 @@ result = [len(pieces), len([o for o in bpy.data.objects if o.get("aif_piece_of")
                              g.rigid_body_constraint.breaking_threshold == 20 for g in glue)]''')
     check("shatter again with glue: the old pieces gone, breakable joints between neighbours",
           found == [6, 6, True, True], str(found))
+    get('vase = prop("vase", name="Vase", loc=(0, 2, 0))\n'
+        'shatter(vase, pieces=10, seed=3, when=30)\nbake()\n'
+        'camera((0, -6, 2.5), (0, 1, 0.5))')
+    code, text = cli("check")
+    check("pieces of a block and of a vase, still whole, do not flicker with each other",
+          not re.search(r"z-fight.*Piece \d+ and", text), text.strip())
     passed, text = failed('soft("Jelly", stiffness=2)', "stiffness and damping 0 to 1")
     check("soft too stiff: one line", passed, text)
 
@@ -283,6 +293,20 @@ result = _aif["_qc36_sims"](bpy.context.scene)''')
     check("a body thrown at 140 m/s: E sim-explodes with its speed and frame",
           isinstance(found, list) and any(f[:2] == ["E", "sim-explodes"] and
                                           "Ball: it moves" in f[2] for f in found), str(found))
+    found = get('''
+ball.animation_data_clear()
+ball.rigid_body.kinematic = False
+ball.location = (0, 0, 2)
+bake()
+box = add("cube", pbr("Box", "#4060c0"), "Late box", loc=(2, 0, 3), size=0.5)
+rigid(box)
+result = [_aif["_qc36_sims"](bpy.context.scene), bpy.context.scene.rigidbody_world.point_cache.is_baked]''')
+    check("a rigid body made after bake(): it hangs still in the air, E sim-stale names it",
+          isinstance(found, list) and found[1] and any(
+              f[:2] == ["E", "sim-stale"] and "Late box" in f[2] and "Ball" not in f[2]
+              for f in found[0]), str(found))
+    found = get('bake()\nresult = _aif["_qc36_sims"](bpy.context.scene)')
+    check("baked again: it falls, nothing found", found == [], str(found))
 
 
 def test_simulate(work):

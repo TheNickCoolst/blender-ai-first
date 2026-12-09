@@ -59,7 +59,8 @@ else uses it. You see the scene only through the commands below.
 - Do not `stop` Blender unless the user asks.
 - After `run` one line on stderr says what changed: `+` added, `-` removed, `~ N moved`;
   `Name.001 (copy: step ran twice?)` means you ran a step again.
-- Stale variables after a long session: `reset` (keeps the helpers). `ping` shows `rss_mb`;
+- Which variables you have, and which point to removed data: `vars`. Stale ones after a long
+  session: `reset` (keeps the helpers). `ping` shows `rss_mb`;
   growing step after step means data piles up.
 - Warnings about your code come on stderr: fix them, they mean deprecated or wrong API.
 - Unsure of a bpy name (5.x renamed much: Emission Color, channelbags, compositor nodes):

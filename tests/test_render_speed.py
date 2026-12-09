@@ -9,6 +9,15 @@ on a big scene.
 - check: the z-fight test compares objects whose boxes overlap along two axes only, and the
   faces of a pair by sorted plane offsets, not each with each. A grid of 324 walls of 225 faces
   took minutes before; a z-fight there is still found.
+- check of what moves: the BVH trees of what stands still near it are built once for all the
+  frames looked at, not in each (a town with a crowd walking 1.36 -> 1.02 s); a tree of a mesh
+  that moved or changed is built again.
+- check under rain: with many instances (rain drops, particles) the rays down that find what an
+  object stands on go through a BVH tree per mesh and boxes, not scene.ray_cast (which goes
+  through every instance on every ray): the same findings, the time printed.
+- walk_cycle (crowd, walk_to, idle, gesture): which way a bone swings is worked out from its
+  matrix with one scene update, not nine (crowd() 0.75 -> 0.38 s); the same answer as turning
+  the bone, also for posed, scaled, moved and constrained bones.
 - denoise: render_setup cleans the passes that guide the denoiser FAST (half the time of a
   frame, the same picture), a look BALANCED at half the samples; film(denoise="accurate") goes back.
 - video: waits for the background renders into its folder.
@@ -165,6 +174,143 @@ def test_check():
           "W z-fight" in text and "Patch and W00-00" in text, text.strip())
 
 
+TREES = '''
+cache = {}
+depsgraph = bpy.context.evaluated_depsgraph_get()
+tree = _aif["_qc21_tree"]
+wall = bpy.data.objects["Wall"]
+first = tree(wall.evaluated_get(depsgraph), True, cache)
+again = tree(wall.evaluated_get(depsgraph), True, cache) is first
+other = tree(wall.evaluated_get(depsgraph), False, cache) is not first
+wall.location.x += 0.5
+depsgraph = bpy.context.evaluated_depsgraph_get()
+moved = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+wall.location.x -= 0.5
+wall.data.vertices[0].co.z += 0.3
+depsgraph = bpy.context.evaluated_depsgraph_get()
+changed = tree(wall.evaluated_get(depsgraph), True, cache) is not first
+result = [again, other, moved, changed, len(cache)]
+'''
+
+
+def test_check_trees():
+    run(NEW_FILE)
+    run('clear(1)\nadd("cube", None, "Wall", scale=(0.1, 2, 1))')
+    again, other, moved, changed, count = json.loads(run(TREES).splitlines()[-1])
+    check("check: the tree of a mesh that stands still is built once", again)
+    check("... shrunk and not shrunk are two trees", other)
+    check("... built again when it moved", moved)
+    check("... and when its points changed", changed and count == 4, str(count))
+# Things that stand, float and sink, under rain: 22 000 rain drops are instances.
+SCENE_RAIN = '''
+clear(24)
+ground = add("plane", pbr("Ground", "#667755"), "Ground", scale=(20, 20, 1))
+stone = pbr("Stone", "#888888")
+for i in range(12):
+    add("cube", stone, "Stand%d" % i, loc=(i * 1.5 - 9, 2, 0.5), scale=0.5)
+add("cube", stone, "Floats", loc=(0, -3, 2.0), scale=0.5)
+add("sphere", stone, "Sunk", loc=(4, -3, 0.0), scale=0.5)
+table = furniture("table", loc=(-4, -3, 0))
+prop("mug", on=table, loc=(-4, -3, 0))
+weather("rain", area=30)
+camera((0, -25, 8), (0, 0, 0.5))
+'''
+
+QC_BOTH = '''
+import time
+def _qc_with(n):
+    _aif["_RAYS_INSTANCES"] = n
+    began = time.perf_counter()
+    found = _aif["qc_run"]()
+    return found, time.perf_counter() - began
+try:
+    scene_rays, slow = _qc_with(10 ** 9)
+    boxes, fast = _qc_with(1000)
+finally:
+    _aif["_RAYS_INSTANCES"] = 1000
+instances = sum(i.is_instance for i in bpy.context.evaluated_depsgraph_get().object_instances)
+result = [scene_rays, boxes, slow, fast, instances]
+'''
+
+# Rays over a grid and from the top of what floats and what is sunk: the same surface as
+# scene.ray_cast. Not from objects standing on something: there two faces lie in one plane (the
+# bottom of a cube, the ground) and scene.ray_cast meets either first, by chance.
+RAYS_SAME = '''
+import random
+from mathutils import Vector
+scene = bpy.context.scene
+depsgraph = bpy.context.evaluated_depsgraph_get()
+rays = _aif["_DownRays"](depsgraph)
+under = _aif["_surface_under"]
+spots = [("-", x * 1.7 - 17, y * 1.3 - 13, 9.0) for x in range(20) for y in range(20)]
+for ob in (bpy.data.objects["Floats"], bpy.data.objects["Sunk"]):
+    box = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    spots.append((ob.name, sum(v.x for v in box) / 8, sum(v.y for v in box) / 8,
+                  max(v.z for v in box) + 1e-3))
+differ = []
+for lowest in (False, True):
+    for name, x, y, z in spots:
+        a = under(scene, depsgraph, name, x, y, z, lowest)
+        b = rays.under(name, x, y, z, lowest)
+        if (a is None) != (b is None) or a and (abs(a[0] - b[0]) > 1e-3 or a[2] != b[2]):
+            differ.append([name, round(x, 2), round(y, 2), lowest, a, b])
+result = [len(spots) * 2, differ]
+'''
+
+
+def test_check_rain():
+    run(NEW_FILE)
+    run(SCENE_RAIN)
+    scene_rays, boxes, slow, fast, instances = json.loads(run(QC_BOTH))
+    check("the rain is many instances", instances > 5000, str(instances))
+    check("check under rain: the same findings with boxes and BVH trees as with scene.ray_cast",
+          scene_rays == boxes, "{} | {}".format(scene_rays, boxes))
+    codes = " ".join(code + " " + text for _level, code, text in boxes)
+    check("check under rain still finds what floats and what is sunk",
+          "Floats" in codes and "Sunk" in codes, codes)
+    check("check under rain: faster than with scene.ray_cast", fast < slow,
+          "{:.2f} s, before {:.2f} s".format(fast, slow))
+    print("check under rain ({:d} instances): {:.2f} s, with scene.ray_cast {:.2f} s".format(
+        instances, fast, slow), flush=True)
+    text = run(RAYS_SAME)
+    count, differ = json.loads(text.splitlines()[-1])
+    check("{:d} rays down: the same surface as scene.ray_cast".format(count), not differ,
+          str(differ[:4]))
+SIGNS = '''
+from mathutils import Vector
+fig, arm = figure(name="Signs", loc=(1, 2, 0))
+arm.rotation_euler = (0, 0, 1)
+arm.scale = (1.3, 1.3, 1.3)
+bones = arm.pose.bones
+bones["upper_arm.L"].rotation_mode = "XYZ"
+bones["upper_arm.L"].rotation_euler = (0.3, 0.5, 1.0)
+bones["spine"].rotation_mode = "QUATERNION"
+bones["spine"].rotation_quaternion = (0.9, 0.1, 0.2, 0.1)
+bones["thigh.R"].scale = (1, 1.2, 1)
+bones["shin.L"].location = (0, 0.05, 0)
+arm.data.bones["forearm.R"].inherit_scale = "NONE"
+arm.data.bones["shin.R"].use_inherit_rotation = False
+bones["hand.L"].constraints.new("COPY_ROTATION").target = bpy.data.objects["Wall"]
+differ, count = [], 0
+for bone in bones:
+    for want in (Vector((0, -1, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
+        turned = [_aif["_walk_sign"](arm, bone.name, axis, want) for axis in (0, 1, 2)]
+        worked = _aif["_walk_signs"](arm, bone.name, want)
+        count += 1
+        if max(abs(a - b) for a, b in zip(turned, worked)) > 1e-4:
+            differ.append([bone.name, turned, worked])
+result = [count, differ]
+'''
+
+
+def test_walk_signs():
+    run(NEW_FILE)
+    run('clear(1)\nadd("cube", None, "Wall")')
+    count, differ = json.loads(run(SIGNS).splitlines()[-1])
+    check("{:d} bones and ways: the swing worked out as turning the bone finds it".format(count),
+          count > 30 and not differ, str(differ[:3]))
+
+
 def test_video_waits():
     """video right after a render that went to the background: it waits for those frames and
     cuts them all, no jobs or wait between."""
@@ -247,6 +393,12 @@ def test_look_cache():
     cli("look", "d.jpg")
     color = apart("c.jpg", "d.jpg")
     check("after a material change too", float(color) > 0.1, color)
+    run('over = pbr("Over", "#22cc33")\nfor layer in bpy.context.scene.view_layers:\n'
+        '    layer.material_override = over')
+    cli("look", "e.jpg")
+    run('for layer in bpy.context.scene.view_layers:\n    layer.material_override = None')
+    override = apart("d.jpg", "e.jpg")
+    check("after a material override of the view layer too", float(override) > 0.1, override)
 
 
 def main():
@@ -261,6 +413,9 @@ def main():
         try:
             test_render(work)
             test_check()
+            test_check_trees()
+            test_check_rain()
+            test_walk_signs()
             test_video_waits()
             test_denoise()
             test_look_cache()

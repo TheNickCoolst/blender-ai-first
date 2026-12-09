@@ -284,6 +284,15 @@ def test_resting():
     expect("a sphere at z = 0 on a ground at z = 0, half sunk", gate(), 0, ["W sunk"], "Buoy")
     run("buoy.location.z = -0.3")
     expect("its middle under the ground: buried on purpose, as a hill", gate(), 0, [])
+    run("buoy.location.z = -1.5")
+    expect("all of it under the ground: nobody sees it", gate(), 0, ["W buried"],
+           "Buoy (all under Ground)")
+    run("buoy.location.z = -0.3\n"
+        "chair = add('cube', bpy.data.materials['Red'], 'Chair', loc=(2, -2, -0.2), size=1)\n"
+        "chair['front'] = (0, -1, 0)")
+    expect("its middle under the ground, of a thing that stands on its feet (a chair, a "
+           "person): a mistake", gate(), 0, ["W buried"], "Chair (half under Ground)")
+    run("delete('Chair')")
     run("buoy.location = (-3, 30, 8)\nbuoy.scale = (3, 1.5, 1.5)")
     expect("a cloud high above the ground flies on purpose", gate(), 0, [])
     run("delete('Buoy')\ntext('Hello', bpy.data.materials['Red'], 'Title', loc=(-1, -2, 1.2))")

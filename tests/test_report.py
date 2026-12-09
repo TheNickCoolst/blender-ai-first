@@ -47,6 +47,13 @@ def test_ready(work):
           "frames counted", "![first look.jpg](first%20look.jpg)" in found and
           "- [film.mp4](film.mp4), 2 KB" in found and "- `frames/`: 3 frames" in found,
           found[:600])
+    check("no .blend saved, the file is report.md: the title is just Report",
+          found.startswith("# Report\n"), found[:60])
+    cli("save", "out/Product shot.blend")
+    cli("report", "out/report.md")
+    titled = read(os.path.join(work, "out", "report.md"))
+    check("saved: the report is named after the .blend",
+          titled.startswith("# Report: Product shot\n"), titled[:60])
     check("the scene and the steps: the cube, a | in code does not break the table",
           "Box | One mesh" in found and "| `add(\"cube\", \"#c0392b\", name=\"Box \\| One\")" in
           found.replace("'", '"') and "commands" in found.rpartition("## Cost")[2], found[-900:])

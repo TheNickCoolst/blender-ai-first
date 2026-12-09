@@ -48,6 +48,12 @@ def test_sizes():
           ok and all(found[k][5] == LEGS for k in found if k != "fish") and
           found["fish"][5] == ["head", "spine.1", "spine.2", "spine.3"],
           str({k: row[5] for k, row in found.items()} if ok else found)[:400])
+    # Their eyes were #1c120c and a horse's hooves and mane darker than charcoal: check said
+    # albedo for every animal.
+    get('camera((12, -20, 4), (12, 0, 0.8))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: no color of an animal is darker or brighter than real surfaces (albedo)",
+          "albedo" not in text, text.strip().replace("\n", " | ")[:300])
 
 
 def test_options():
@@ -65,6 +71,10 @@ def test_options():
     check("a misspelt kind: the one meant", passed, text)
     passed, text = failed('animal("cat", size=0)', "size")
     check("size 0: one line", passed, text)
+    # Where the cat's skin branches met it left two faces of no area: check said mesh-health.
+    found = get('result = [k for k in animal() if k != "fish" and any(p.area < 1e-12 for p in '
+                'bpy.data.objects[animal(k, name="Health " + k).name + " body"].data.polygons)]')
+    check("no animal has faces of no area (check: mesh-health)", found == [], str(found))
 
 
 def test_gait():
@@ -103,11 +113,44 @@ def test_gait():
     check("a fish swims to (2, 2), turned 45 degrees, its tail bending",
           isinstance(fish, list) and close(fish[0], [2, 2, 1]) and close([fish[1]], [45]) and
           fish[2] > 0.02, str(fish))
+    # Trotting, the thighs turn far: the skin there thinned to half (W volume-loss) for the
+    # dog, cat, cow, sheep and pig.
+    get('for i, kind in enumerate(("dog", "cat", "cow", "sheep", "pig")):\n'
+        '    gait(animal(kind, name="Trot " + kind, loc=(i * 4, 6, 0)), 3, frames=(1, 49))\n'
+        'camera((8, -14, 4), (8, 3, 0.6))\nlight("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: trotting animals keep their legs round (no volume-loss)",
+          "volume-loss" not in text, text.strip().replace("\n", " | ")[:300])
     passed, text = failed('gait(bpy.data.objects["Cube"] if "Cube" in bpy.data.objects '
                           'else add("cube", None), 2)', "an animal()")
     check("not an animal: one line", passed, text)
     passed, text = failed('gait("Dog")', "give distance")
     check("neither distance nor to: one line", passed, text)
+
+
+def test_keeps_frame():
+    new_scene()
+    # crowd(motion="walk") left the scene at frame -14 (a walk_cycle start before the first
+    # frame): look, critique and render then showed that frame. gait() too, at its start.
+    found = get('clear(60)\n'
+                'scene = bpy.context.scene\n'
+                'found = {}\n'
+                'def keeps(label, make):\n'
+                '    scene.frame_set(10)\n'
+                '    make()\n'
+                '    found[label] = scene.frame_current\n'
+                'body, arm = figure(name="A", face=False)\n'
+                'keeps("walk_cycle", lambda: walk_cycle(arm, start=-5))\n'
+                'body, arm = figure(name="B", face=False, loc=(3, 0, 0))\n'
+                'keeps("walk_to", lambda: walk_to(arm, [(3, -3)], start=20))\n'
+                'body, arm = figure(name="C", face=False, loc=(6, 0, 0))\n'
+                'keeps("gesture", lambda: gesture(arm, "wave", frame=40))\n'
+                'keeps("crowd", lambda: crowd(3, area=(6, 6), at=(0, 10, 0), motion="walk"))\n'
+                'dog = animal("dog", loc=(0, -5, 0))\n'
+                'keeps("gait", lambda: gait(dog, distance=3, frames=(5, 40)))\n'
+                'result = found')
+    check("walk_cycle, walk_to, gesture, crowd, gait keep the frame the scene is at",
+          isinstance(found, dict) and set(found.values()) == {10}, str(found))
 
 
 def test_surfaces():
@@ -152,7 +195,8 @@ def main():
         try:
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
-            for test in (test_sizes, test_options, test_gait, test_surfaces, test_help):
+            for test in (test_sizes, test_options, test_gait, test_keeps_frame, test_surfaces,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)
