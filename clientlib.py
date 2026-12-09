@@ -1525,7 +1525,8 @@ def wait_answer(process, timeout=START_TIMEOUT):
                     blender.close()
             except (RuntimeError, OSError, ValueError, KeyError):
                 pass
-        time.sleep(0.05)
+        # Short: start answers that much sooner, on average half of it (a look costs ~10 us).
+        time.sleep(0.01)
     return None
 
 
@@ -1605,6 +1606,8 @@ def start_blender(args, out):
     crash = crash_report()
     if crash:
         out(crash, sys.stderr)
+    with contextlib.suppress(OSError):
+        remove_old_jobs(session_dir())
     state = bring_up(path, args.no_gpu, out, args.sandbox)
     if state is None:
         return 1
@@ -1788,6 +1791,28 @@ def forget(pid, key, checkpoints=True):
     if checkpoints:
         shutil.rmtree(os.path.join(directory, "checkpoints-" + key), ignore_errors=True)
     remove_leftovers(directory)
+    remove_old_jobs(directory)
+
+
+def remove_old_jobs(directory):
+    """The job folders of Blenders that are gone, once no job in them runs: their scripts, output
+    and the copies of the scene the jobs load (one .blend each, left behind by a job that was
+    killed). Nothing reads them after their Blender, they piled up session after session."""
+    import shutil
+    live = {"jobs-" + session_key(session) for session in sessions(named=False)}
+    for name in os.listdir(directory) if os.path.isdir(directory) else []:
+        folder = os.path.join(directory, name)
+        if not name.startswith("jobs-") or name in live:
+            continue
+        running = False
+        with contextlib.suppress(OSError):
+            for entry in os.listdir(folder):
+                if entry.endswith(".pid"):
+                    with contextlib.suppress(OSError, ValueError):
+                        with open(os.path.join(folder, entry), encoding="utf-8") as fh:
+                            running = running or pid_alive(int(fh.read().strip()))
+        if not running:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 # -----------------------------------------------------------------------------
