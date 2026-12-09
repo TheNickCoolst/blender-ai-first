@@ -2298,6 +2298,23 @@ def checkpoint(args, blender, out):
     return 0
 
 
+def scene_diff(blender, out, name):
+    """scene --diff NAME: the scene against checkpoint NAME's numbers. Returns the exit code."""
+    directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
+    path = os.path.join(directory, name + ".json")
+    if not os.path.isfile(path):
+        names = checkpoint_names(directory)
+        if name in names:
+            out("checkpoint {:s} has no numbers to compare (an older version made it): "
+                "restore {:s}, then checkpoint {:s} again".format(name, name, name), sys.stderr)
+        else:
+            out("No checkpoint {:s}, there are{:s}".format(
+                name, ": " + " ".join(names) if names else " none"), sys.stderr)
+        return 1
+    out(blender.run("result = _aif['aif_scene_diff']({!r}, {!r})".format(path, name), kit=True))
+    return 0
+
+
 def save_checkpoint(blender, name):
     """Keep the scene as checkpoint `name` of this Blender (a copy: its open file stays)."""
     directory = os.path.join(session_dir(), "checkpoints-" + blender.key())
@@ -2310,6 +2327,13 @@ def save_checkpoint(blender, name):
     # Blender keeps a file it replaces as NAME.blend1, a checkpoint needs no history.
     with contextlib.suppress(OSError):
         os.remove(path + "1")
+    # Its numbers, for scene --diff NAME. Never a reason for the checkpoint to fail.
+    try:
+        blender.run("result = _aif['aif_scene_print_save']({!r})".format(
+            os.path.join(directory, name + ".json")), kit=True)
+    except BlenderError:
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(directory, name + ".json"))
     # How far the history was: restore NAME takes the steps after it out.
     with contextlib.suppress(OSError):
         with open(os.path.join(directory, name + ".steps"), "w", encoding="utf-8") as fh:
@@ -2784,7 +2808,8 @@ def build_parser():
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
-    commands.add_parser("scene", help="short summary of the scene")
+    commands.add_parser("scene", help="short summary of the scene").add_argument(
+        "--diff", metavar="NAME", help="what changed since checkpoint NAME")
     commands.add_parser("gc", help="remove data nothing uses, memory comes back")
     history = commands.add_parser("history", help="the steps that worked, as replay runs them")
     history.add_argument("count", nargs="?", type=int, default=20, metavar="N",
@@ -3316,6 +3341,8 @@ def command(args, blender, out, stdin):
         line = blender.run("result = _aif['aif_gc']()", kit=True)
         after = blender.ping()["result"].get("rss_mb")
         out("{:s}; Blender {} -> {} MB".format(line, before, after))
+    elif name == "scene" and args.diff:
+        return scene_diff(blender, out, args.diff), 0
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
     elif name == "look":
