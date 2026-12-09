@@ -2818,11 +2818,19 @@ def build_parser():
     importer.add_argument("--at", default="0,0,0", metavar="X,Y,Z")
     importer.add_argument("--name")
     importer.add_argument("--no-ground", action="store_true", help="leave its height as it is")
+    importer.add_argument("--probe", action="store_true", help="only say what the file holds, "
+                          "the scene stays as it is")
+    importer.add_argument("--look", metavar="PICTURE", help="a picture of the model alone")
 
     exporter = commands.add_parser("export", help="objects into a model file, read back")
     exporter.add_argument("file")
     exporter.add_argument("--objects", metavar="PATTERN", help="names, * and ? work")
     exporter.add_argument("--no-modifiers", action="store_true")
+    exporter.add_argument("--from", dest="source", metavar="MODEL", help="convert that model "
+                          "file, the scene stays as it is")
+    exporter.add_argument("--look", metavar="PICTURE", help="a picture of what was read back")
+    exporter.add_argument("--web", action="store_true", help="glb, gltf: a page beside it "
+                          "that shows the model in a browser")
 
     deliver = commands.add_parser("deliver", help="a .blend with all its files packed in")
     deliver.add_argument("file")
@@ -2974,6 +2982,60 @@ def target(path):
     path = os.path.abspath(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     return path
+
+
+def picture_ok(path, out):
+    """True when path is None or ends as a picture look writes (.jpg, .png); else one line."""
+    if path is None or os.path.splitext(path)[1].lower() in (".jpg", ".jpeg", ".png"):
+        return True
+    out("--look writes a .jpg or .png picture, not {:s}".format(path), sys.stderr)
+    return False
+
+
+# The viewer of web_page(): Google's <model-viewer>, a version that stays as it is.
+MODEL_VIEWER = "https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"
+# Larger .glb files are not put into the page: it would load slowly and be hard to send.
+WEB_INLINE_MB = 20
+
+
+def web_page(model):
+    """An HTML page beside a .glb or .gltf file that shows it in a browser, turning with the
+    mouse. A .glb under WEB_INLINE_MB goes into the page, one file to send; else the page
+    names the file next to it. The viewer is loaded from the web when the page opens.
+    Returns the path of the page."""
+    import base64
+    import html
+    page = os.path.splitext(model)[0] + ".html"
+    name = os.path.basename(model)
+    if model.lower().endswith(".glb") and os.path.getsize(model) <= WEB_INLINE_MB * 1e6:
+        with open(model, "rb") as fh:
+            source = "data:model/gltf-binary;base64," + base64.b64encode(fh.read()).decode()
+    else:
+        source = name
+    title = html.escape(os.path.splitext(name)[0])
+    text = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<script type="module" src="{viewer}"></script>
+<style>
+html, body {{ margin: 0; height: 100%; background: #1d1f22; color: #ddd; font: 14px sans-serif; }}
+model-viewer {{ width: 100%; height: calc(100% - 2em); --poster-color: transparent; }}
+p {{ margin: 0; height: 2em; line-height: 2em; text-align: center; }}
+</style>
+</head>
+<body>
+<model-viewer src="{source}" alt="{title}" camera-controls auto-rotate shadow-intensity="1"
+  exposure="1" environment-image="neutral" ar></model-viewer>
+<p>{title} &middot; drag to turn, scroll to zoom</p>
+</body>
+</html>
+""".format(title=title, viewer=MODEL_VIEWER, source=html.escape(source, quote=True))
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return page
 
 
 def duration(seconds):
@@ -3214,14 +3276,46 @@ def command(args, blender, out, stdin):
         if len(at) != 3:
             out("--at is X,Y,Z, like 0,0,0", sys.stderr)
             return 1, 0
-        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r})".format(
-            args.file, args.size, not args.no_ground, at, args.name), kit=True, timeout=0))
+        if not picture_ok(args.look, out):
+            return 1, 0
+        if args.look:
+            target(args.look)
+        if args.probe:
+            out(blender.run("result = _aif['aif_probe']({!r}, {!r})".format(
+                args.file, args.look), kit=True, timeout=0))
+            return 0, 0
+        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
+            args.file, args.size, not args.no_ground, at, args.name, args.look), kit=True,
+            timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
     elif name == "export":
+        ending = os.path.splitext(args.file)[1].lower()
+        if args.web and ending not in (".glb", ".gltf"):
+            out("--web shows a .glb or .gltf file, not {:s}".format(ending or args.file),
+                sys.stderr)
+            return 1, 0
+        if args.source and args.objects:
+            out("--from converts a whole file: --objects picks in the scene", sys.stderr)
+            return 1, 0
+        if not picture_ok(args.look, out):
+            return 1, 0
         target(args.file)
+        if args.look:
+            target(args.look)
         # Relative, as the agent typed it: Blender runs in the agent's directory, and the line
         # it reads back is shorter.
-        out(blender.run("result = _aif['aif_export']({!r}, {!r}, {!r})".format(
-            args.file, args.objects, not args.no_modifiers), kit=True, timeout=0))
+        if args.source:
+            code = "result = _aif['aif_convert']({!r}, {!r}, {!r}, {!r})".format(
+                args.source, args.file, not args.no_modifiers, args.look)
+        else:
+            code = "result = _aif['aif_export']({!r}, {!r}, {!r}, {!r})".format(
+                args.file, args.objects, not args.no_modifiers, args.look)
+        out(blender.run(code, kit=True, timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
+        if args.web:
+            out("page: {:s}".format(web_page(args.file)))
     elif name == "deliver":
         if not args.file.lower().endswith(".blend"):
             out("deliver writes a .blend file", sys.stderr)
@@ -3398,10 +3492,28 @@ def command(args, blender, out, stdin):
 
 # The second Blender of render --detach: opens the copy of the scene, renders frame after frame,
 # writes how far it is after each, stops when its cancel file appears.
-JOB_SCRIPT = r'''
+# The first lines of a job script (JOB_SCRIPT, SIM_SCRIPT). Windows on ARM, now and then (about
+# 1 start in 100 on CI): the bpy module does not load, "DLL load failed while importing bpy", and
+# the job ended at 0 frames; the next process loads it (start retries the same way). The job runs
+# once more in a process of its own, which this one waits for: the process ID the client keeps
+# stays alive while the job runs, its output goes on in the same file.
+JOB_IMPORT = r'''
 import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+try:
+    import bpy
+except ImportError as ex:
+    _tries = int(os.environ.get("AIF_JOB_TRIES", "0"))
+    if "DLL load failed" not in str(ex) or _tries >= 2:
+        raise
+    import subprocess
+    print("bpy did not load, once more: " + str(ex), flush=True)
+    time.sleep(0.5)
+    sys.exit(subprocess.call([sys.executable] + sys.argv,
+                             env=dict(os.environ, AIF_JOB_TRIES=str(_tries + 1))))
+'''
+
+
+JOB_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 if JOB.get("relative"):
     # On another machine (render --detach A,B): its files are next to this script.
     for name in ("directory", "blend", "state", "here", "cache"):
@@ -3717,10 +3829,7 @@ def detach_render(args, blender, out):
 
 # simulate --detach: a second Blender bakes the simulations of a copy of the scene and saves it
 # baked; simulate --apply loads that file in place of the scene when the scene is as it was.
-SIM_SCRIPT = r'''
-import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+SIM_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 {loader}
 
 def write(**state):
