@@ -58,6 +58,16 @@ SCENES = {
                 'camera((0, -9, 1), (0, 0, 1))\n'
                 'bpy.data.objects["Camera Target"].location.x += 3.2\n',
                 "- the detail sits on the left"),
+    # An image texture whose file is gone renders Blender's magenta.
+    "missing": (BASE + FRAMED + 'tree = bpy.data.materials["Red"].node_tree\n'
+                'image = bpy.data.images.new("Gone", 8, 8)\nimage.source = "FILE"\n'
+                'image.filepath = "//gone.png"\ntex = tree.nodes.new("ShaderNodeTexImage")\n'
+                'tex.image = image\ntree.links.new(tex.outputs["Color"], '
+                'next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED").inputs[0])\n',
+                "- 1"),
+    "empty": ('clear(24)\nrender_setup(320, 180, samples=4, engine="CYCLES")\n'
+              'world("#9aa3ad", 1)\ncamera((0, 0, 5), (0, 0, 10))\n',
+              "- one flat color (0.6"),
 }
 
 
@@ -80,6 +90,12 @@ def test_scenes():
             check("a framed, lit subject: 10/10, nothing to fix, the rest as + and ~ lines",
                   code == 0 and head and head.group(2) == "nothing to fix" and not fixes and
                   all(line[:2] in ("+ ", "~ ") for line in lines[1:]), "\n".join(lines))
+        elif name == "missing":
+            check("missing: a picture with Blender's magenta of a missing image says so, "
+                  "with what to do", code == 0 and any(
+                      re.match(r"- \d+(\.\d+)?% bright magenta: Blender's color of an image "
+                               r"texture whose file is missing", line) for line in fixes),
+                  "\n".join(lines))
         else:
             check("{:s}: {:s}".format(name, wanted), code == 0 and head and
                   any(re.match(wanted, line) if wanted.startswith("^") else
@@ -114,6 +130,21 @@ def test_lines():
                                               "camera(...)"), text)
     now = get("result = bpy.context.scene.frame_current")
     check("the frame is put back afterwards", now == 1, str(now))
+    get(NEW)
+    get(BASE + FRAMED + 'render_setup(320, 180, samples=1, engine="CYCLES")\n'
+        'bpy.context.scene.cycles.use_denoising = False\n')
+    cli("still", "out/grain.png", "--frame", "12")
+    code, grainy = cli("imgstats", "out/grain.png")
+    get('render_setup(320, 180, samples=32, engine="CYCLES")')
+    cli("still", "out/clean.png", "--frame", "12")
+    code, clean = cli("imgstats", "out/clean.png")
+    noise = [float(re.search(r"noise ([\d.]+)", t).group(1)) if "noise " in t else None
+             for t in (grainy, clean)]
+    check("imgstats: noise of 1 sample without the denoiser over 0.02, denoised under 0.01",
+          None not in noise and noise[0] > 0.02 and noise[1] < 0.01, grainy + clean)
+    code, text = cli("critique", "out/grain.png", "--frame", "12")
+    check("critique of the grainy picture: a ~ note with the fix, not a fault",
+          code == 0 and "~ grainy (noise" in text and "more samples" in text, text)
     code, text = cli("help", "critique")
     check("help critique says what it judges", code == 0 and "critique [FILE]" in text and
           "headroom" in text, text)

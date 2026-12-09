@@ -79,7 +79,14 @@ def test_live(agent, url):
     agent("run", "-c", "bpy.data.objects['Box1'].location.x = 3")
     found = wait_for(url, lambda s: s["rev"] > rev)
     check("an object moved: sent again", found["rev"] > rev, str(found))
-    made = json.loads(get(url, "objects")[2]).get("Box1", {})
+    # The viewer may see the move before the client wrote the step into the history: it names
+    # that step once the history has it (LiveScene.late), a moment later.
+    end = time.monotonic() + 10
+    while True:
+        made = json.loads(get(url, "objects")[2]).get("Box1", {})
+        if (made.get("changed") or {}).get("code") or time.monotonic() > end:
+            break
+        time.sleep(0.2)
     check("/objects: the step that made Box1 and the one that moved it last",
           (made.get("made") or {}).get("code") == "add('cube', '#c0392b', 'Box1')" and
           (made.get("changed") or {}).get("code") == "bpy.data.objects['Box1'].location.x = 3",

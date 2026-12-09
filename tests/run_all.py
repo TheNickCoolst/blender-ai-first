@@ -41,7 +41,9 @@ TESTS = ["test_static.py", "test_channel.py", "test_server.py", "test_fuzz.py", 
          "test_nogpu.py", "test_output.py", "test_package.py", "test_parallel.py",
          "test_parts.py", "test_arrange.py", "test_surfaces.py", "test_lookdev.py",
          "test_shots.py", "test_motion.py", "test_animate.py", "test_characters.py",
-         "test_people.py", "test_script.py", "test_sims.py", "test_outdoors.py", "test_encode.py",
+         "test_people.py", "test_script.py", "test_sims.py", "test_outdoors.py",
+         "test_titles.py", "test_delivery.py", "test_looks.py", "test_exchange.py",
+         "test_encode.py",
          "test_physics.py", "test_qc.py", "test_qc_fixes.py", "test_qc_more.py",
          "test_recipes.py", "test_rigging.py", "test_roadmap.py", "test_shapes.py",
          "test_speed.py", "test_textures.py", "test_tokens.py", "test_undo.py", "test_verify.py",
@@ -59,7 +61,8 @@ SERIAL = {"test_speed.py", "test_perf.py", "test_parallel.py", "test_longrun.py"
 # Seconds of the slow files (Windows CI, bpy 5.3, one at a time): with --jobs N they start first.
 SLOW = {"test_qc.py": 120, "test_qc_more.py": 94, "test_bench.py": 88, "test_nogpu.py": 77,
         "test_kit.py": 52, "test_help.py": 45, "test_characters.py": 32, "test_roadmap.py": 30,
-        "test_visual.py": 15, "test_headless.py": 14}
+        "test_visual.py": 15, "test_headless.py": 14, "test_looks.py": 40,
+        "test_titles.py": 16}
 
 
 def annotation(name, lines):

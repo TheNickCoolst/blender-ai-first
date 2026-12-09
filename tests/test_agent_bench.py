@@ -32,7 +32,14 @@ def say(event):
 def bash(line):
     say(dict(type="assistant", message=dict(content=[dict(type="tool_use", name="Bash",
                                                          input=dict(command=line))])))
-    done = subprocess.run(line, shell=True, capture_output=True, text=True)
+    try:
+        done = subprocess.run(line, shell=True, capture_output=True, text=True, timeout=150)
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.stdout or b"").decode(errors="replace") if isinstance(exc.stdout, bytes) \
+            else (exc.stdout or "")
+        say(dict(type="user", message=dict(content=[dict(type="tool_result",
+            content=out + "\n" + line + ": no answer in 150 s")])))
+        return None
     say(dict(type="user", message=dict(content=[dict(type="tool_result",
                                                      content=done.stdout + done.stderr)])))
     return done.returncode
@@ -71,8 +78,15 @@ say(dict(type="result", subtype="success", is_error=False, num_turns=7, total_co
 
 def bench(blender, fake, log, mode, *extra):
     environ = dict(os.environ, FAKE_MODE=mode, FAKE_LOG=log)
-    done = subprocess.run([sys.executable, BENCH, blender, "--claude", fake] + list(extra),
-                          env=environ, capture_output=True, text=True, timeout=900)
+    # Below run_all's 600 s for the whole file: a run that hangs fails with what it printed
+    # (CI, bpy 4.2: "do --briefs night" once hung until run_all stopped the file).
+    try:
+        done = subprocess.run([sys.executable, BENCH, blender, "--claude", fake] + list(extra),
+                              env=environ, capture_output=True, text=True, timeout=240)
+    except subprocess.TimeoutExpired as exc:
+        def text(data):
+            return data.decode(errors="replace") if isinstance(data, bytes) else (data or "")
+        return None, text(exc.stdout), text(exc.stderr) + "\nagent_bench ran past 240 s"
     return done.returncode, done.stdout, done.stderr
 
 

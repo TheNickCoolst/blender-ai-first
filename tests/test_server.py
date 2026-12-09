@@ -548,6 +548,9 @@ def test_timer_thread(blender, base, started):
     process, session = launch(headless_command(blender), directory,
                               BLENDER_AI_FIRST_TIMER="thread")
     started.append(process)
+    # Blender answers first: the time is the step's, not that of a fresh Blender still busy
+    # starting (macOS CI: 6.6 and 7.6 s for the 3 s step).
+    raw(session, code="x = 0")
     began = time.monotonic()
     answer = raw(session, code="while True:\n    pass", timeout=3)[0]
     took = time.monotonic() - began
