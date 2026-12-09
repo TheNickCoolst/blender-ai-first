@@ -104,6 +104,33 @@ def test_stats():
           any(line.startswith("scene 1x: ") for line in lines), text.strip())
 
 
+def test_budget():
+    cli("stats", "--budget", "0")
+    cli("stats", "--reset")
+    code, text = cli("stats", "--budget", "600")
+    check("stats --budget N: the usual line with the share of the budget",
+          code == 0 and text.strip().endswith(", 0% of the budget of 600"), text.strip())
+    said = []
+    for _ in range(12):
+        text = cli("look", "out/budget.jpg", "--fast", "--width", "320")[1]
+        said += [line for line in text.splitlines() if line.startswith("budget: ")]
+    check("a command that passes 50, 80, 100 percent says so once each, in one line",
+          [line.split("%")[0] for line in said if line] and len(said) <= 3 and
+          all(line.startswith("budget: ") and "of 600 tokens used" in line for line in said) and
+          "finish what you have, then stop" in said[-1], " | ".join(said))
+    text = cli("scene")[1]
+    check("past 100 percent nothing more is said", "budget: " not in text, text[-120:])
+    code, text = cli("stats", "--reset")
+    code, text = cli("stats")
+    check("stats --reset counts from zero, the budget stays", code == 0 and
+          ", 0% of the budget of 600" in text, text.strip())
+    code, text = cli("stats", "--budget", "-5")
+    check("a budget below 0: one line, exit 2", code == 2 and "0 or more" in text, text.strip())
+    cli("stats", "--budget", "0")
+    code, text = cli("stats")
+    check("stats --budget 0: no budget", code == 0 and "budget" not in text, text.strip())
+
+
 def test_crop():
     cli("look", "out/whole.jpg", "--width", "320")
     whole = get(BLUE.format("out/whole.jpg"))
@@ -138,7 +165,7 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_do, test_stats, test_crop, test_help):
+            for test in (test_do, test_stats, test_budget, test_crop, test_help):
                 test()
         finally:
             os.chdir(HERE)

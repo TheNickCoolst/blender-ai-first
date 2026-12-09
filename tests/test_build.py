@@ -56,7 +56,7 @@ objects:
   - {add: plane, name: Ground, mat: Floor, size: 30, collider: true}
   - {add: cube, name: Box, mat: Crate, loc: [0, 0, 0.5], size: 1, rigid: {shape: BOX}}
   - {add: sphere, name: Ball, mat: #2f63b5, loc: [0.35, 0, 5], radius: 0.45,
-     rigid: {shape: SPHERE, mass: 8}}
+     rigid: {shape: SPHERE, mass: 2}}
   - add: cube
     name: Spinner
     mat: Crate

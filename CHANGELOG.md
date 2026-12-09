@@ -6,6 +6,7 @@ come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
 - `prop()`: a kitchen: toaster, kettle, microwave, fridge, pot, pan, apple, bread, cake, pizza. Round street props (lamp_post, trash_can, planter, bollard) no longer claim a front.
+- `animal()`: birds: bird (a robin), duck, chicken, with beak, legs and toes, tail feathers, a hen's comb; `gait()` walks them with short steps.
 - `interior()`: the chairs of the kitchen and dining room faced away from the table, now they face it. Furniture, props, vehicles and buildings carry a `front` property (an own model: `ob["front"] = "-Y"`); `inspect` says where the front points and what is ahead; `check` warns `tipped` (tipped over, upside down), `faces-away` (a chair with its back to its table) and `faces-wall` (the front against a wall, room behind).
 - `interior()`: skirting boards, window frames with crossbars and sills, a door casing, curtains on a rod; daylight from the sun through the windows and a bright sky as well as the ceiling light.
 - `prop()`: eight things for outside: bench, lamp_post, mailbox, trash_can, hydrant, planter, bollard, fence.

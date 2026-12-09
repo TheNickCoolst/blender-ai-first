@@ -1364,7 +1364,31 @@ class Usage:
             data = {}
         return {key: int(data.get(key, 0)) for key in self.KEYS}
 
+    # Shares of a budget (stats --budget) that are said once each when a command passes them.
+    BUDGET_MARKS = (50, 80, 100)
+
+    def raw(self):
+        """The file of this session as it is, {} for none or another session's."""
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) and data.get("session") == self.session else {}
+
+    def write(self, data):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump(dict(data, session=self.session), fh)
+
+    @staticmethod
+    def tokens(data):
+        """About how many tokens the counts cost: 4 characters or 28x28 pixels each."""
+        return round((data["written"] + data["read"]) / 4 + data["pixels"] / 784)
+
     def add(self, name=None, **counts):
+        """Count a command. Returns the line that says a share of the budget was passed by it,
+        else None."""
+        kept = self.raw()
         data = self.read()
         for key, value in counts.items():
             data[key] += value
@@ -1373,9 +1397,27 @@ class Usage:
             row = by.setdefault(name, [0, 0, 0, 0])
             for index, key in enumerate(("commands", "written", "read", "pixels")):
                 row[index] += counts.get(key, 0)
-        with open(self.path, "w", encoding="utf-8") as fh:
-            json.dump(dict(data, session=self.session, by=by), fh)
+        budget, said = int(kept.get("budget") or 0), int(kept.get("said") or 0)
+        line = None
+        if budget > 0:
+            used = self.tokens(data)
+            passed = [mark for mark in self.BUDGET_MARKS if 100 * used >= mark * budget]
+            if passed and passed[-1] > said:
+                said = passed[-1]
+                line = ("budget: {:d}% of {:d} tokens used (about {:d}){:s}; stats --by-command "
+                        "says where they went").format(
+                            round(100 * used / budget), budget, used,
+                            ": finish what you have, then stop" if said >= 100 else "")
+        self.write(dict(data, by=by, budget=budget, said=said))
         remove_leftovers(os.path.dirname(self.path))
+        return line
+
+    def set_budget(self, tokens):
+        kept = self.raw()
+        data = self.read()
+        used = self.tokens(data)
+        said = max([m for m in self.BUDGET_MARKS if tokens and 100 * used >= m * tokens] or [0])
+        self.write(dict(data, by=kept.get("by", {}), budget=max(0, tokens), said=said))
 
     def by_command(self):
         """{command: [times, written, read, pixels]} of this session."""
@@ -1394,16 +1436,21 @@ class Usage:
             for name, (times, written, read, pixels) in rows) or "nothing counted yet"
 
     def reset(self):
-        """From zero, for a fresh measurement."""
-        with open(self.path, "w", encoding="utf-8") as fh:
-            json.dump({"session": self.session}, fh)
+        """From zero, for a fresh measurement; a budget stays."""
+        budget = int(self.raw().get("budget") or 0)
+        self.write({"budget": budget} if budget else {})
 
     def text(self):
         data = self.read()
+        budget = int(self.raw().get("budget") or 0)
         return ("{commands:d} commands, {written:d} characters written, {read:d} characters read, "
                 "{pictures:d} pictures with {pixels:d} pixels (about {tokens:d} tokens at one per "
-                "28x28 pixels), {requests:d} requests to Blender").format(
-                    tokens=round(data["pixels"] / 784), **data)
+                "28x28 pixels), {requests:d} requests to Blender; about {total:d} tokens in all{"
+                "budget}").format(
+                    tokens=round(data["pixels"] / 784), total=self.tokens(data),
+                    budget=", {:d}% of the budget of {:d}".format(
+                        round(100 * self.tokens(data) / budget), budget) if budget else "",
+                    **data)
 
 
 class Output:
@@ -2913,6 +2960,8 @@ def build_parser():
     stats = commands.add_parser("stats", help="what the session cost the agent so far")
     stats.add_argument("--reset", action="store_true", help="then count from zero")
     stats.add_argument("--by-command", action="store_true", help="which commands cost what")
+    stats.add_argument("--budget", type=int, metavar="TOKENS",
+                       help="warn at 50, 80 and 100 percent of it; 0: no budget")
 
     batch = commands.add_parser("do", help="several commands in one call")
     batch.add_argument("commands", help='"scene; check; look out/a.jpg --fast"')
@@ -3851,7 +3900,10 @@ try:
     # scene ends with the job.
     scene.render.use_persistent_data = True
     began = time.time()
-    with kit["_png"](scene.render.image_settings):
+    # A draft is a preview: Cycles draws it where only a software GPU would (look, aif_render).
+    import contextlib
+    with kit["_png"](scene.render.image_settings), (
+            kit["_previewing"]() if JOB.get("draft") else contextlib.nullcontext()):
         for frame in JOB["frames"]:
             if os.path.exists(JOB["state"] + ".cancel"):
                 write(state="cancelled", done=done, seconds=time.time() - began)
@@ -4086,7 +4138,8 @@ def detach_render(args, blender, out):
                 shutil.copyfile(first, blend)
             job = dict(id=job_id, frames=mine, directory=directory, shown=args.directory,
                        blend=blend, state=state, here=HERE, started=started, kit=version,
-                       cache=os.path.join(session_dir(), KIT_CACHE))
+                       cache=os.path.join(session_dir(), KIT_CACHE),
+                       draft=bool(getattr(args, "draft", False)))
             with open(script, "w", encoding="utf-8") as fh:
                 fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
             command = [executable, script] if blender.session.get("module") else \
@@ -4100,7 +4153,8 @@ def detach_render(args, blender, out):
             shutil.copyfile(first, os.path.join(stage, "scene.blend"))
             job = dict(id=job_id, frames=mine, directory="frames", shown=args.directory,
                        blend="scene.blend", state="state.json", here=".", started=started,
-                       kit=version, cache=KIT_CACHE, relative=True)
+                       kit=version, cache=KIT_CACHE, relative=True,
+                       draft=bool(getattr(args, "draft", False)))
             with open(os.path.join(stage, "job.py"), "w", encoding="utf-8") as fh:
                 fh.write(JOB_SCRIPT.format(job=json.dumps(job), loader=KIT_LOADER))
             local = dict(id=job_id, frames=mine, directory=directory, shown=args.directory,
@@ -5065,6 +5119,11 @@ def main_command(args, argv, out, stdin):
     blender.output_progress = lambda text: out("... " + text, sys.stderr)
     usage = Usage(blender)
     if args.command == "stats":
+        if args.budget is not None:
+            if args.budget < 0:
+                print("stats --budget takes tokens, 0 or more", file=sys.stderr)
+                return 2
+            usage.set_budget(args.budget)
         print(usage.text_by_command() if args.by_command else usage.text())
         if args.reset:
             usage.reset()
@@ -5085,7 +5144,9 @@ def main_command(args, argv, out, stdin):
     counts = dict(commands=1, written=len(COMMAND_PREFIX + shlex.join(argv)) + extra,
                   read=out.read, pictures=out.pictures, pixels=out.pixels,
                   requests=blender.requests)
-    usage.add(args.command, **counts)
+    passed = usage.add(args.command, **counts)
+    if passed:
+        print(passed, file=sys.stderr)
     blender.close()
     return code
 
