@@ -18401,6 +18401,11 @@ def _frame_print(scene, frame):
              _tree_print(scene.world.node_tree if scene.world else None, seen),
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
+    # The view layers: a material that overrides all (material_override), samples, passes.
+    for layer in scene.view_layers:
+        override = layer.material_override
+        parts.append((_rna_values(layer, 0), override and (
+            _rna_values(override, 0), _tree_print(_used_tree(override), seen))))
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
     materials, meshes = {}, set()
     for instance in depsgraph.object_instances:

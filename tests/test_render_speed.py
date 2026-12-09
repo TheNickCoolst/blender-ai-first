@@ -279,6 +279,12 @@ def test_look_cache():
     cli("look", "d.jpg")
     color = apart("c.jpg", "d.jpg")
     check("after a material change too", float(color) > 0.1, color)
+    run('over = pbr("Over", "#22cc33")\nfor layer in bpy.context.scene.view_layers:\n'
+        '    layer.material_override = over')
+    cli("look", "e.jpg")
+    run('for layer in bpy.context.scene.view_layers:\n    layer.material_override = None')
+    override = apart("d.jpg", "e.jpg")
+    check("after a material override of the view layer too", float(override) > 0.1, override)
 
 
 def main():
