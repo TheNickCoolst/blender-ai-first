@@ -39,3 +39,24 @@ ns = {}
 exec("import numpy as _np\n_big = _np.ones(300 * 1024 * 1024 // 8)", ns)
 during = rss(); exec("del _big", ns); print("exec ns", during, rss())
 print("mallinfo2/ stats:"); libc.malloc_stats()
+import time
+for name in (None, "libtbbmalloc.so.2"):
+    try:
+        lib = ctypes.CDLL(name)
+        f = lib.scalable_allocation_command
+        print("found scalable_allocation_command in", name)
+        break
+    except (OSError, AttributeError) as ex:
+        print("not in", name, ex)
+f.argtypes = [ctypes.c_int, ctypes.c_void_p]
+big = np.ones(300 * 1024 * 1024 // 8)
+during = rss(); del big; after = rss()
+t = time.perf_counter(); r = f(1, None); dt = (time.perf_counter() - t) * 1000
+print("clean all buffers", during, after, "->", rss(), "ret", r, "%.2f ms" % dt)
+# idle cost
+t = time.perf_counter(); r = f(1, None); print("clean again %.3f ms" % ((time.perf_counter() - t) * 1000), r)
+# from another thread allocation, freed in main
+import threading
+box = []
+th = threading.Thread(target=lambda: box.append(np.ones(300 * 1024 * 1024 // 8))); th.start(); th.join()
+during = rss(); box.clear(); after = rss(); f(1, None); print("other thread", during, after, "->", rss())
