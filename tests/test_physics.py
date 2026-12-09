@@ -71,6 +71,43 @@ def test_rigid():
     check("rigid() again changes the settings, no second body", found == [2, 5.0], str(found))
 
 
+# Bodies that rest on colliders at the start: a stack of boxes, a convex hull, a cylinder, a
+# box on a table. How far each rose at most, and where it ends, from where it started.
+RESTING = '''
+ground = add("plane", "#777777", "Ground", size=30)
+collider(ground)
+for i in range(3):
+    rigid(add("cube", "#b5562f", "Stack%d" % i, loc=(0, 0, 0.5 + i), size=1), shape="BOX")
+rigid(add("cube", "#5577aa", "Hull", loc=(3, 0, 0.5), size=1))
+rigid(add("cylinder", "#55aa77", "Can", loc=(-3, 0, 0.5), radius=0.3, depth=1))
+collider(add("cube", "#aaaa55", "Table", loc=(0, 3, 0.25), scale=(1, 1, 0.25), size=2))
+rigid(add("cube", "#aa55aa", "OnTable", loc=(0, 3, 0.75), size=0.5))
+bake()
+scene = bpy.context.scene
+names = ["Stack0", "Stack2", "Hull", "Can", "OnTable"]
+first, peak, last = {}, {}, {}
+for frame in range(1, 31):
+    scene.frame_set(frame)
+    for name in names:
+        z = _aif["_lowest_z"](bpy.data.objects[name])
+        first.setdefault(name, z)
+        peak[name] = max(peak.get(name, z), z)
+        last[name] = z
+scene.frame_set(1)
+result = {name: [round(peak[name] - first[name], 3), round(last[name] - first[name], 3)]
+          for name in names}
+'''
+
+
+def test_resting():
+    new_scene(30)
+    found = get(RESTING)
+    check("what rests on a collider at the start stays there: no jump, no gap under it "
+          "(Bullet's 4 cm margin of mesh and hull shapes)",
+          isinstance(found, dict) and len(found) == 5 and all(
+              rise <= 0.01 and abs(end) <= 0.01 for rise, end in found.values()), str(found))
+
+
 def test_mesh_source():
     """A collider's shape comes from its base mesh: Blender 5.3 crashed now and then (1 bake in
     a few hundred) reading the deformed mesh that the Collision modifier rebuilds every frame on
@@ -155,7 +192,8 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_rigid, test_mesh_source, test_range, test_cloth, test_nothing, test_help):
+            for test in (test_rigid, test_resting, test_mesh_source, test_range, test_cloth,
+                         test_nothing, test_help):
                 test()
         finally:
             os.chdir(HERE)

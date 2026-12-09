@@ -8,7 +8,7 @@ description: >-
   made in Blender or 3D: a render, a model, an animation, a product visualization, a title,
   a turntable, a scene from a YAML description, or to automate Blender with Python (bpy).
 summary: Headless Blender for AI agents. Build, look, check, render and deliver 3D scenes and animations by command, no GUI.
-version: 1.0.0
+version: 1.0.1
 tags: [blender, 3d, rendering, animation, bpy, headless, automation, product-visualization, physics-simulation, video]
 keywords: [blender, blender python, bpy, 3d modeling, 3d render, render automation, headless blender, cycles, eevee, turntable, product shot, rigid body, cloth simulation, keyframe animation, mp4, glb, gltf, fbx, usd, blender ai, blender agent, text to 3d scene]
 use_cases:

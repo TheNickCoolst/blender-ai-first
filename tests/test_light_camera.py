@@ -75,6 +75,21 @@ def test_lights():
         lit = brightness()
         check("lights({!r}): the ball is lit, not black, not blown out".format(style),
               isinstance(lit, float) and 0.03 < lit < 0.8, str(lit))
+    sky = ('bg = next(n for n in bpy.context.scene.world.node_tree.nodes '
+           'if n.type == "BACKGROUND")\n'
+           'result = [round(c, 3) for c in bg.inputs["Color"].default_value[:3]] + '
+           '[round(bg.inputs["Strength"].default_value, 2)]')
+    found = []
+    for code in ('lights("studio")', 'lights("night")', 'lights("outdoor")',
+                 'world("#000000", 0)\nlights("outdoor")'):
+        new_scene()
+        get('add("sphere", "#b0b0b0", "Ball", loc=(0, 0, 1))\n' + code)
+        found.append(get(sky))
+    check("lights night and outdoor: their sky while the world is Blender's grey; studio and "
+          "a world the agent set stay as they are",
+          found[0] == [0.051, 0.051, 0.051, 1.0] and found[1][3] == 0.08 and
+          found[1][2] > found[1][0] and found[2][3] == 0.6 and found[3] == [0, 0, 0, 0],
+          str(found))
     code, text = cli("run", "--quiet", "-c", 'lights("disco")')
     check("a style that is not there: one line with those there are",
           code == 1 and "no style 'disco', use: studio product outdoor night" in text,
@@ -245,6 +260,54 @@ def test_match_camera():
           found)
 
 
+def test_reference():
+    new_scene()
+    get(MATCH)
+    get("film(transparent=True)")
+    cli("still", "out/ref.png")
+    found = get('result = reference("out/ref.png")')
+    check("reference: the same view, overlap near 1, placed and sized like it",
+          isinstance(found, str) and float(found.split()[2]) > 0.9 and
+          "+ placed and sized like the reference" in found, str(found))
+    get('bpy.data.objects["Camera"].location = (0, -14, 2)\n'
+        'bpy.data.objects["Camera Target"].location = (2.5, 0, 1)')
+    found = get('result = reference("out/ref.png", picture="out/ref_over.png")')
+    check("from further away, aimed to the right: lower overlap, the reference sits further right "
+          "and is bigger, what to do, and the picture written",
+          isinstance(found, str) and float(found.split()[2]) < 0.7 and
+          "further right: pan the camera left" in found and "x as big: come closer" in found and
+          os.path.exists("out/ref_over.png"), str(found))
+    get('bpy.data.objects["Camera"].location = (0, -9, 2)\n'
+        'bpy.data.objects["Camera Target"].location = (1, 0, 1)')
+    get('bpy.data.objects["Box"].hide_render = True\nbpy.data.objects["Head"].hide_render = True')
+    cli("still", "out/none.png")
+    get('bpy.data.objects["Box"].hide_render = False\nbpy.data.objects["Head"].hide_render = False')
+    found = get('reference("out/none.png")')
+    check("a reference without an outline: one line", "no outline in out/none.png" in str(found),
+          str(found))
+    get("film(transparent=False)")
+
+
+def test_relief():
+    new_scene()
+    get('add("plane", pbr("Back", "#888888"), "Wall", loc=(0, 3, 2), rot=(90, 0, 0), size=10)\n'
+        'camera((0, -6, 1.5), (0, 0, 1.5))')
+    found = get('result = relief()')
+    check("relief: a wall alone is one depth, it says the picture reads flat and what to add",
+          isinstance(found, str) and ": one depth" in found and "reads flat" in found, str(found))
+    get('add("cube", pbr("Red", "#c0392b"), "Box", loc=(0, 0, 1))\n'
+        'add("plane", pbr("Floor", "#888888"), "Floor", size=60)\n'
+        'add("cone", pbr("Green", "#22aa66"), "Tree", loc=(-1.2, -3.5, 0.6))')
+    found = get('result = relief(picture="out/relief.png")')
+    check("a thing in front, the subject, the wall behind: three layers, deep; the picture "
+          "written", isinstance(found, str) and "near (to " in found and
+          "+ 3 layers in depth" in found and os.path.exists("out/relief.png"), str(found))
+    get('for ob in list(bpy.data.objects):\n    if ob.type == "MESH": bpy.data.objects.remove(ob)')
+    found = get('result = relief()')
+    check("nothing in the picture: one line", isinstance(found, str) and
+          found.startswith("nothing in the picture"), str(found))
+
+
 def test_help():
     code, text = cli("help", "camera")
     check("help camera: aim, focus, turntable, follow and frame with frames",
@@ -267,7 +330,9 @@ def main():
         os.chdir(work)
         try:
             for test in (test_lights, test_aim_and_focus, test_turntable, test_follow,
-                         test_exposure, test_frame_all, test_match_camera, test_help):
+                         test_exposure, test_frame_all, test_match_camera, test_reference,
+                         test_relief,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)
