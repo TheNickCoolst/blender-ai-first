@@ -3983,9 +3983,9 @@ def _furniture_parts(bm, kind, w, d, h):
         boards = 5
         for i in range(boards):
             z = 0.06 + (h - 0.08) * i / (boards - 1)
-            _block(bm, (-w / 2 + 0.02, -d / 2, z), (w / 2 - 0.02, d / 2 - 0.006, z + 0.02))
+            _block(bm, (-w / 2 + 0.02, -d / 2, z), (w / 2 - 0.02, d / 2 - 0.012, z + 0.02))
         _block(bm, (-w / 2 + 0.02, -d / 2 + 0.01, 0), (w / 2 - 0.02, -d / 2 + 0.03, 0.06))
-        _block(bm, (-w / 2 + 0.02, d / 2 - 0.006, 0.06), (w / 2 - 0.02, d / 2, h))
+        _block(bm, (-w / 2 + 0.02, d / 2 - 0.012, 0.06), (w / 2 - 0.02, d / 2, h))
     elif kind == "bed":
         _legs(bm, w, d, 0.15, 0.06, 0.02)
         _block(bm, (-w / 2, -d / 2, 0.15), (w / 2, d / 2 - 0.06, 0.32))
