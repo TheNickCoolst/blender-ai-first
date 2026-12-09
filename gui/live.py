@@ -7,8 +7,9 @@ a Blender of `python3 client.py start`, follows the newest one, and sends the sc
 (GLB) to the page whenever it changed: after every step of the agent, and when anything moved,
 was added or removed in between. The page keeps your camera, lights up what changed, lists the
 agent's last steps, says which step made an object you click, goes back to earlier states of
-the scene (the timeline) and shows the newest picture the agent made (`look`, `render`, in
-DIR, else in `out/` of the folder Blender was started in). Several pages at once are fine.
+the scene (the timeline) and shows the newest picture or video the agent made (`look`,
+`render`, `video`, in DIR, else in `out/` of the folder Blender was started in) and how far its
+renders in the background are (`jobs`). Several pages at once are fine.
 
 Only the standard library. It talks to Blender as client.py does, with requests that are not
 steps of the agent: `undo`, the history and the agent's variables stay as they are. A big
@@ -16,7 +17,8 @@ scene is exported less often: never more than a third of the time goes to export
 
 Endpoints: `/` the page, `/scene.glb?rev=N` a scene (newest without rev), `/state` JSON,
 `/events` the same as server-sent events, one per change, `/objects` which step made and last
-changed each object, `/step?n=N` the code of step N, `/picture` the newest picture.
+changed each object, `/step?n=N` the code of step N, `/picture` the newest picture, `/video`
+the newest video (with HTTP ranges, so the page can seek in it).
 """
 import argparse
 import collections
@@ -41,6 +43,10 @@ KEEP_BYTES = 200 * 1024 * 1024
 # A request that waits longer than this waits behind a step of the agent.
 BUSY_AFTER = 0.4
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+# What a browser plays.
+VIDEOS = (".mp4", ".webm", ".m4v")
+# A render job that ended stays on the page this long.
+JOB_ENDED_SHOWN = 30.0
 WAITING = "waiting for Blender (python3 client.py start)"
 
 # Runs in Blender as one expression, in a namespace of its own: the agent's variables and
@@ -95,8 +101,9 @@ def _in_blender(code, **values):
             "({{'bpy': bpy, 'os': __import__('os')}})".format(head + code))
 
 
-def newest_picture(directory):
-    """(mtime, path) of the newest picture in `directory` and the folders right in it."""
+def newest_picture(directory, kinds=PICTURES):
+    """(mtime, path) of the newest picture (file of `kinds`) in `directory` and the folders
+    right in it."""
     best = (0.0, None)
     try:
         entries = list(os.scandir(directory))
@@ -106,9 +113,9 @@ def newest_picture(directory):
         try:
             if entry.is_dir():
                 for inner in os.scandir(entry.path):
-                    if inner.name.lower().endswith(PICTURES) and inner.is_file():
+                    if inner.name.lower().endswith(kinds) and inner.is_file():
                         best = max(best, (inner.stat().st_mtime, inner.path))
-            elif entry.name.lower().endswith(PICTURES):
+            elif entry.name.lower().endswith(kinds):
                 best = max(best, (entry.stat().st_mtime, entry.path))
         except OSError:
             continue
@@ -133,6 +140,9 @@ class Live:
         self.busy = False
         self.home = None
         self.picture = None  # {"path", "name", "mtime"}
+        self.video = None  # the same, of the newest video
+        self.jobs = []  # renders in the background: {"id", "state", "done", "total", "line"}
+        self.ended = {}  # job id: when live.py saw it end
         self.made = {}  # object name: [step that made it, step that changed it last]
         # What the last look found made and changed, and the step it named for them (`late`).
         self.seen = ([], [], 0)
@@ -148,7 +158,10 @@ class Live:
                     "timeline": [[rev, kept["step"], kept["time"], kept["objects"]]
                                  for rev, kept in self.revisions.items()],
                     "picture": {"name": self.picture["name"], "mtime": self.picture["mtime"]}
-                    if self.picture else None}
+                    if self.picture else None,
+                    "video": {"name": self.video["name"], "mtime": self.video["mtime"]}
+                    if self.video else None,
+                    "jobs": self.jobs}
 
     def publish(self, **changes):
         with self.lock:
@@ -164,7 +177,8 @@ class Live:
 
     def _mark(self):
         return (self.rev, self.state, len(self.steps), self.error, self.busy,
-                self.picture and self.picture["mtime"])
+                self.picture and self.picture["mtime"], self.video and self.video["mtime"],
+                json.dumps(self.jobs))
 
     def glb(self, rev=None):
         with self.lock:
@@ -218,6 +232,7 @@ class Live:
                 # Another Blender: its scenes, steps and objects are not those of the last.
                 self.revisions.clear()
                 self.made = {}
+                self.ended = {}
                 self.key = key
         self.publish(state="connected", pid=pid, home=home)
         last, objects, after = None, {}, 0.0
@@ -329,14 +344,56 @@ class Live:
         while not self.stopped:
             directory = self.pictures or (os.path.join(self.home, "out") if self.home else None)
             if directory:
-                mtime, path = newest_picture(directory)
-                # Only once the file is written: no change for half a second.
-                if path and time.time() - mtime > 0.5 and (
-                        not self.picture or self.picture["path"] != path or
-                        self.picture["mtime"] != mtime):
-                    self.publish(picture={"path": path, "mtime": mtime, "name": os.path.relpath(
-                        path, os.path.dirname(directory))})
+                for name, kinds in (("picture", PICTURES), ("video", VIDEOS)):
+                    mtime, path = newest_picture(directory, kinds)
+                    shown = getattr(self, name)
+                    # Only once the file is written: no change for half a second.
+                    if path and time.time() - mtime > 0.5 and (
+                            not shown or shown["path"] != path or shown["mtime"] != mtime):
+                        self.publish(**{name: {"path": path, "mtime": mtime,
+                                               "name": os.path.relpath(
+                                                   path, os.path.dirname(directory))}})
+            jobs = self.job_lines()
+            if jobs != self.jobs:
+                self.publish(jobs=jobs)
             time.sleep(1.0)
+
+    def job_lines(self):
+        """The renders and bakes in the background of the Blender followed: those that run, and
+        those that ended in the last JOB_ENDED_SHOWN seconds while live.py looked."""
+        key = self.key
+        if not key:
+            return []
+
+        class Session:
+            @staticmethod
+            def key():
+                return key
+
+        try:
+            states = clientlib.job_states(Session)
+        except (OSError, ValueError, KeyError):
+            return self.jobs
+        now = time.monotonic()
+        shown = []
+        for state in states:
+            ident = state.get("id", "?")
+            running = state.get("state") in ("starting", "running")
+            if not running:
+                if ident not in self.ended:
+                    # A job that had ended before live.py looked is old news.
+                    self.ended[ident] = now if any(job["id"] == ident for job in self.jobs) \
+                        else 0.0
+                if now - self.ended[ident] > JOB_ENDED_SHOWN:
+                    continue
+            try:
+                line = clientlib.job_line(dict(state))
+            except (KeyError, TypeError, ValueError):
+                line = "{:s}: {:s}".format(ident, str(state.get("state")))
+            shown.append({"id": ident, "state": state.get("state"), "kind": state.get(
+                "kind", "render"), "done": state.get("done", 0), "total": state.get("total", 0),
+                "line": line})
+        return shown
 
 
 def handler(live):
@@ -399,6 +456,8 @@ def handler(live):
                 self.send_json(step if step else {"error": "no such step"}, 200 if step else 404)
             elif path == "/picture":
                 self.picture()
+            elif path == "/video":
+                self.video()
             elif path == "/events":
                 self.events()
             else:
@@ -415,6 +474,58 @@ def handler(live):
             kind = {".png": "image/png", ".webp": "image/webp"}.get(
                 os.path.splitext(shown["path"])[1].lower(), "image/jpeg")
             self.send(200, kind, data)
+
+        def video(self):
+            """The newest video, in parts when the browser asks for a range (to seek)."""
+            shown = live.video
+            try:
+                fh = open(shown["path"], "rb")
+            except (OSError, TypeError):
+                self.send(404, "text/plain", b"no video yet")
+                return
+            with fh:
+                size = os.fstat(fh.fileno()).st_size
+                kind = {".webm": "video/webm"}.get(os.path.splitext(shown["path"])[1].lower(),
+                                                   "video/mp4")
+                first, last = 0, size - 1
+                ranged = self.headers.get("Range", "")
+                if ranged.startswith("bytes="):
+                    start, _, end = ranged[6:].split(",")[0].strip().partition("-")
+                    try:
+                        if start:
+                            first = int(start)
+                            last = min(int(end), size - 1) if end else size - 1
+                        else:
+                            first = max(0, size - int(end))
+                    except ValueError:
+                        first, last = 0, size - 1
+                    if first > last or first >= size:
+                        self.send(416, "text/plain", b"", [("Content-Range",
+                                                           "bytes */{:d}".format(size))])
+                        return
+                self.send_response(206 if ranged.startswith("bytes=") else 200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(last - first + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                if ranged.startswith("bytes="):
+                    self.send_header("Content-Range", "bytes {:d}-{:d}/{:d}".format(
+                        first, last, size))
+                self.end_headers()
+                if self.command == "HEAD":
+                    return
+                fh.seek(first)
+                left = last - first + 1
+                try:
+                    while left > 0:
+                        chunk = fh.read(min(left, 1 << 20))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+                except OSError:
+                    pass  # The page stopped loading it.
 
         def events(self):
             self.send_response(200)

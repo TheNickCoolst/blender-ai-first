@@ -266,6 +266,20 @@ def test_resting():
     expect("the crate half in the ground", gate(), 0, ["W sunk"], "Crate (0.5 deep in Ground)")
     run("crate.location = (0, 0, 2.5)")
     expect("the crate on the box is no finding", gate(), 0, [])
+    # A wall with a ledge over the picture: its box holds the picture, as a room's walls do.
+    run("crate.location = (-2, -2, 1)\ncrate.scale = (1, 0.05, 1)\nimport bmesh\n"
+        "bm = bmesh.new()\n"
+        "for lo, hi in (((-3.5, -1.975, 0), (-0.5, -1.875, 3)), ((-3.5, -2.5, 2.9), "
+        "(-0.5, -1.875, 3))):\n"
+        "    made = bmesh.ops.create_cube(bm, size=1)['verts']\n"
+        "    bmesh.ops.scale(bm, vec=[h - l for l, h in zip(lo, hi)], verts=made)\n"
+        "    bmesh.ops.translate(bm, vec=[(l + h) / 2 for l, h in zip(lo, hi)], verts=made)\n"
+        "wall = bpy.data.objects.new('Wall', bpy.data.meshes.new('Wall'))\n"
+        "bm.to_mesh(wall.data)\nwall.data.materials.append(bpy.data.materials['Red'])\n"
+        "bpy.context.collection.objects.link(wall)")
+    expect("a picture flat on a wall hangs, it does not float", gate(), 0, [])
+    run("delete('Wall')\ncrate.scale = (1, 1, 1)")
+    expect("without the wall it floats again", gate(), 0, ["W floating"], "Crate")
     run("delete('Crate')\nbuoy = add('sphere', bpy.data.materials['Red'], 'Buoy', loc=(-2, -2, 0))")
     expect("a sphere at z = 0 on a ground at z = 0, half sunk", gate(), 0, ["W sunk"], "Buoy")
     run("buoy.location.z = -0.3")

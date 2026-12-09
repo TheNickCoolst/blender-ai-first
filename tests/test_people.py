@@ -73,8 +73,25 @@ def test_walk_to():
           again[1] == end, str(again))
     passed, text = failed('walk_to(arm, [])', "at least one")
     check("no points: one line that says so", passed, text)
-    passed, text = failed('walk_to(body, [(0, 0)])', "no armature")
-    check("a mesh: says it needs an armature", passed, text)
+    both = get('pair = figure(face=False, name="Pair", loc=(10, 0, 0))\n'
+               'result = [walk_to(pair, [(10, -2)]), walk_to(pair[0], [(10, -2)]), '
+               'bpy.data.objects["Pair Rig"].animation_data is not None]')
+    check("figure()'s (mesh, armature) or its mesh walk as its armature",
+          isinstance(both, list) and both[0] == both[1] > 1 and both[2], str(both))
+    passed, text = failed('cube = add("cube", None, "Lone")\nwalk_to(cube, [(0, 0)])',
+                          "no armature")
+    check("a mesh of no armature: says it needs an armature", passed, text)
+    passed, text = failed('walk_to([arm, arm], [(0, 0)])', "not one armature")
+    check("a list of two armatures: one line, not one of them taken", passed, text)
+
+
+def test_figure_check():
+    new_scene()
+    get('figure(name="Face")\ncamera((0, -3, 1.7), (0, 0, 1.6))\n'
+        'light("SUN", "Sun", 3, rot=(50, 0, 30))')
+    _code, text = cli("check")
+    check("check: a figure's face has no colors no real surface has (eyes not too black)",
+          "albedo" not in text, text.strip().replace("\n", " | ")[:300])
 
 
 def test_idle_gesture():
@@ -201,7 +218,8 @@ def main():
         try:
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
-            for test in (test_walk_to, test_idle_gesture, test_crowd, test_chase, test_help):
+            for test in (test_walk_to, test_figure_check, test_idle_gesture, test_crowd,
+                         test_chase, test_help):
                 test()
         finally:
             os.chdir(HERE)

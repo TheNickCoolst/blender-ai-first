@@ -15,6 +15,7 @@ is not installed. On Windows and macOS gui/start.cmd and gui/start.command start
 This is an unofficial build, not made or endorsed by T3 Tools Inc.; see gui/README.md.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -23,12 +24,18 @@ import signal
 import subprocess
 import sys
 import threading
+import time
+import urllib.request
 import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "t3code-app")
 PATCH = os.path.join(HERE, "t3code.patch")
 REPO = "https://github.com/pingdotgg/t3code.git"
+# What the last setup set up: the commit and the patch. A pull of this repo that changes one of
+# them makes `run` set T3 Code up again; the copy of the patch lets setup take the old one back.
+STAMP = os.path.join(APP, ".git", "blender-ai-first-setup.json")
+APPLIED = os.path.join(APP, ".git", "blender-ai-first-applied.patch")
 
 
 def pinned():
@@ -85,6 +92,42 @@ def versions():
                 file=sys.stderr)
 
 
+def patch_hash():
+    with open(PATCH, "rb") as fh:
+        # The same patch with Windows line ends (git autocrlf) is the same patch.
+        return hashlib.sha256(fh.read().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def current():
+    """The commit and patch hash a setup now would set up."""
+    return {"commit": pinned(), "patch": patch_hash()}
+
+
+def needs_setup():
+    """Why `run` sets T3 Code up first, else "": nothing there yet, or the commit or the patch
+    changed since the last setup (a pull of this repo)."""
+    if not os.path.isfile(os.path.join(APP, "package.json")) or not os.path.isdir(
+            os.path.join(APP, "node_modules")):
+        return "first start: setting up T3 Code (a few minutes)"
+    try:
+        with open(STAMP, encoding="utf-8") as fh:
+            done = json.load(fh)
+    except (OSError, ValueError):
+        done = {}
+    if done == current():
+        return ""
+    return "the GUI changed since its last setup (T3CODE_COMMIT or t3code.patch): setting it " \
+        "up again"
+
+
+def ours(git):
+    """The changes in gui/t3code-app are the patch: the one of now, or the one the last setup
+    applied (this repo was pulled since)."""
+    return any(os.path.isfile(patch) and subprocess.run(
+        [git, "apply", "--reverse", "--check", patch], cwd=APP, capture_output=True).returncode
+        == 0 for patch in (PATCH, APPLIED))
+
+
 def setup(args):
     git = tool("git")
     commit = pinned()
@@ -94,9 +137,7 @@ def setup(args):
         call([git, "remote", "add", "origin", REPO])
     changed = subprocess.run([git, "status", "--porcelain", "--untracked-files=all", "apps"],
                              cwd=APP, capture_output=True, text=True).stdout.strip()
-    ours = changed and subprocess.run([git, "apply", "--reverse", "--check", PATCH], cwd=APP,
-                                      capture_output=True).returncode == 0
-    if changed and not (ours or args.force):
+    if changed and not (ours(git) or args.force):
         sys.exit("gui/t3code-app has changes: `diff` keeps them as the patch, setup --force "
                  "drops them")
     if changed:
@@ -106,36 +147,112 @@ def setup(args):
     call([git, "fetch", "-q", "--depth", "1", "origin", commit])
     call([git, "checkout", "-q", "--detach", commit])
     call([git, "apply", "--whitespace=nowarn", PATCH])
+    shutil.copyfile(PATCH, APPLIED)
     versions()
     call(pnpm() + ["install"])
+    with open(STAMP, "w", encoding="utf-8") as fh:
+        json.dump(current(), fh)
     print("ready: python3 gui/t3code.py run")
 
 
+def live_running(port, timeout=1.0):
+    """A live.py answers on the port already (another GUI, or one started by hand)."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:{:d}/state".format(port),
+                                    timeout=timeout) as response:
+            return "rev" in json.loads(response.read())
+    except (OSError, ValueError):
+        return False
+
+
+def spawn(argv, **options):
+    """A process that stop() ends with everything it started (pnpm starts node, node starts
+    vite and the server). On Linux and macOS in a group of its own; on Windows in the console's,
+    where Ctrl-C reaches all of them anyway (a CTRL_BREAK to a group of its own did not end
+    every child)."""
+    if os.name != "nt":
+        options["start_new_session"] = True
+    return subprocess.Popen(argv, **options)
+
+
+def stop(process, grace=20.0):
+    """End `process` and its children: gently first, after `grace` seconds by force."""
+    if process is None or process.poll() is not None:
+        return
+    if os.name != "nt":
+        # On Windows the Ctrl-C of the console reached it already.
+        try:
+            os.killpg(process.pid, signal.SIGINT)
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=grace)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    if os.name == "nt":
+        # kill() ends pnpm.cmd alone; its node processes would keep the ports.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                       capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def start_live(port):
+    """live.py on `port`, or None when one runs there already."""
+    if live_running(port):
+        print("live view: the one on port {:d} that runs already".format(port), flush=True)
+        return None
+    live = spawn([sys.executable, os.path.join(HERE, "live.py"), "--port", str(port)])
+    end = time.monotonic() + 3.0
+    while time.monotonic() < end and live.poll() is None and not live_running(port, 0.3):
+        time.sleep(0.1)
+    if live.poll() is not None:
+        print("warning: the live view did not start (port {:d} taken? run --port N takes "
+              "another); the 3D tab stays empty".format(port), file=sys.stderr, flush=True)
+    return live
+
+
+def _interrupt(*_args):
+    raise KeyboardInterrupt
+
+
 def run(args):
-    if not os.path.isfile(os.path.join(APP, "package.json")) or not os.path.isdir(
-            os.path.join(APP, "node_modules")):
-        print("first start: setting up T3 Code (a few minutes)", flush=True)
+    # The terminal closed or a kill: end T3 Code and live.py as Ctrl-C does, they run in
+    # process groups of their own and would stay.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _interrupt)
+    why = needs_setup()
+    if why:
+        print(why, flush=True)
         setup(argparse.Namespace(force=False))
     env = dict(os.environ)
     url = "http://127.0.0.1:{:d}/".format(args.port)
     env.setdefault("VITE_BLENDER_LIVE_URL", url)
-    live = subprocess.Popen([sys.executable, os.path.join(HERE, "live.py"), "--port",
-                             str(args.port)])
-    app = subprocess.Popen(pnpm() + ["dev:desktop" if args.desktop else "dev"], cwd=APP,
-                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    live = start_live(args.port)
+    app = spawn(pnpm() + ["dev:desktop" if args.desktop else "dev"], cwd=APP, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     threading.Thread(target=relay, args=(app.stdout, not args.desktop and not args.no_browser),
                      daemon=True).start()
     try:
         app.wait()
     except KeyboardInterrupt:
-        app.send_signal(signal.SIGINT)
-        try:
-            app.wait(timeout=20)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            app.kill()
+        print("stopping…", flush=True)
     finally:
-        live.terminate()
-        live.wait(timeout=10)
+        # Ctrl-C again while it stops: stop by force.
+        try:
+            stop(app)
+        except KeyboardInterrupt:
+            stop(app, grace=0)
+        stop(live, grace=5)
     return app.returncode or 0
 
 
