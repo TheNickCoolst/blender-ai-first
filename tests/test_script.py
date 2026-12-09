@@ -8,6 +8,7 @@ Checked by numbers: markers and frame ranges, the share of the picture a subject
 cameras move, which criteria check says are met, the sizes of the pictures.
 """
 import os
+import re
 import sys
 import tempfile
 
@@ -79,6 +80,22 @@ def test_shot():
                 'result = [len([o for o in bpy.data.objects if o.name.startswith("Shot Side")]), '
                 'len(bpy.context.scene.timeline_markers)]')
     check("again: replaced, its marker too", found == [2, 1], str(found))
+    # recipe brief: a ball 2 m wide at z 0.5 is half in the ground; the low shot stood under
+    # the ground (z -0.35, below the ball's bottom), and check said nothing.
+    found = get('big = add("sphere", pbr("Big", "#c0392b"), "Big", loc=(0, -6, 0.5))\n'
+                'cam = shot("Low", 1, 24, subject="Big", framing="full", side="low")\n'
+                'result = round(cam.matrix_world.translation.z, 2)')
+    check("shot low of a subject sunk into the ground: the camera above the ground",
+          isinstance(found, float) and found >= 0.1, str(found))
+    get('bpy.data.objects["Shot Low"].location.z = -0.4')
+    _code, text = cli("check")
+    check("check: a camera under the ground plane, W camera-under",
+          "W camera-under" in text and "Shot Low under Ground" in text,
+          text.strip().replace("\n", " | ")[:300])
+    get('for o in [o for o in bpy.data.objects if o.name.startswith(("Shot Low", "Big"))]:\n'
+        '    bpy.data.objects.remove(o)\n'
+        'for m in [m for m in bpy.context.scene.timeline_markers if m.camera is None]:\n'
+        '    bpy.context.scene.timeline_markers.remove(m)')
     for code, needle in (('shot("X", 1, 9, subject="Ball", framing="huge")', "wide full medium"),
                          ('shot("X", 1, 9, subject="Ball", side="under")', "three-quarter"),
                          ('shot("X", 1, 9, subject="Ball", move="zoom")', "push pull orbit"),
@@ -173,6 +190,11 @@ def test_accept():
     check("check: all met, in one line, exit 0", code == 0 and
           "ok accept: 9 of 9 met: Ball visible;" in text and "E accept" not in text,
           text.strip())
+    # fills is the share of the width or height, visible the share of the area: a mug that
+    # "fills 15%+" covered 2.8 % in visible. The met line says what fills measured.
+    check("check: a met fills criterion says how much and of what", re.search(
+        r"Ball fills 40%\+ in shot 2 \(\d+(-\d+)? % of width or height\)", text) is not None,
+        text.strip())
     code, text = cli("criteria", "Box visible in shot 2", "Ball fills 90%+ at 1", "Bal moves")
     check("criteria, accept as a command: adds them, lists all", code == 0 and
           text.startswith("12 criteria:\n  Ball visible") and "  Bal moves" in text,

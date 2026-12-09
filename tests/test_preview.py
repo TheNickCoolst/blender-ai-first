@@ -7,6 +7,7 @@ with EEVEE there.
 
     python3 tests/test_preview.py /path/to/blender       # or a Python with the bpy module
 """
+import json
 import os
 import sys
 import tempfile
@@ -58,6 +59,24 @@ def test(directory):
           seconds < 8.0, "{:.1f} s".format(seconds))
     code, text = cli("look", os.path.join(directory, "b.jpg"))
     check("the note comes once", code == 0 and NOTE not in text, repr(text[-300:]))
+    # Half the samples of the scene's EEVEE (64), as a look of a Cycles scene: the denoiser
+    # hides it at a look's size, a room lit from inside 7 -> 3.5 s.
+    run("_aif['preview_samples'] = []\n"
+        "def _preview_seen(scene, *args):\n"
+        "    _aif['preview_samples'].append(scene.cycles.samples)\n"
+        "bpy.app.handlers.render_pre.append(_preview_seen)\n"
+        "bpy.data.objects['Cube'].location.x += 0.1")
+    try:
+        cli("look", os.path.join(directory, "c.jpg"))
+    finally:
+        seen = run("bpy.app.handlers.render_pre.remove(_preview_seen)\n"
+                   "import _cycles\n"
+                   "result = [_aif.pop('preview_samples'), bpy.context.scene.eevee"
+                   ".taa_render_samples, bool(getattr(_cycles, 'with_openimagedenoise', 0))]")
+    samples, eevee, denoise = json.loads(seen)
+    check("the preview renders half the scene's EEVEE samples (denoised)",
+          samples == [max(8, min(64, eevee) // 2) if denoise else min(64, eevee)],
+          seen.strip())
     code, text = cli("critique")
     check("critique renders with it too", code == 0 and "composition" in text, repr(text[:200]))
     # Toon: Cycles has no Shader to RGB, EEVEE stays (the test only checks the choice: a

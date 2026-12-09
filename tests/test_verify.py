@@ -114,6 +114,60 @@ def test_help():
                                                  "\n  diff A B", "\n  measure A B")), text[:200])
 
 
+WHY = '''
+clear(1)
+light("SUN", "Sun", 3, rot=(50, 0, 30))
+add("cube", pbr("Red", "#c0392b"), "Box", loc=(0, 0, 1))
+add("cube", pbr("Gray", "#808080"), "Wall", loc=(0, -3, 1), scale=(1.5, 0.1, 2))
+add("sphere", pbr("Gray", "#808080"), "Side", loc=(30, 0, 1))
+add("sphere", pbr("Gray", "#808080"), "Back", loc=(0, -20, 1))
+add("cone", pbr("Gray", "#808080"), "Off", loc=(-3, 2, 1))
+bpy.data.objects["Off"].hide_render = True
+add("sphere", pbr("Gray", "#808080"), "Seen", loc=(3.5, 0, 1))
+add("ico", pbr("Gray", "#808080"), "Dot", loc=(-3.5, 0, 1), scale=0.004)
+add("cube", pbr("Gray", "#808080"), "Far", loc=(4, 300, 1))
+empty = bpy.data.objects.new("Marker", None)
+bpy.context.collection.objects.link(empty)
+camera((0, -8, 1), (0, 0, 1))
+bpy.context.scene.camera.data.clip_end = 100
+'''
+
+
+def test_why():
+    new_scene()
+    get(WHY)
+    found = {}
+    for name in ("Box", "Side", "Back", "Off", "Seen", "Dot", "Far", "Marker", "Camera", "Bx"):
+        code, text = cli("inspect", name, "--why")
+        found[name] = text.strip()
+    expected = {
+        "Box": "Box is not seen as it should be:\n- in view but behind Wall",
+        "Side": "Side is not seen as it should be:\n- outside the picture, right of it: "
+                "frame() or aim the camera",
+        "Back": "Back is not seen as it should be:\n- behind the camera",
+        "Off": "Off is not seen as it should be:\n- hidden from renders: hide_render is on",
+        "Far": "Far is not seen as it should be:\n- past the camera's clip_end (100 m): "
+               "camera.data.clip_end larger",
+        "Marker": "Marker is never seen: an empty has no surface to render",
+        "Camera": "Camera is never seen: a camera has no surface to render",
+        "Bx": "no object Bx; like it: Box",
+    }
+    for name, text in expected.items():
+        check("inspect {:s} --why: {:s}".format(name, text.splitlines()[-1]),
+              found[name] == text, found[name])
+    check("inspect --why of a seen object: its share of the picture",
+          found["Seen"].startswith("Seen is seen: ") and found["Seen"].endswith(
+              "% of the picture"), found["Seen"])
+    check("a tiny one: says so, with what to do", found["Dot"].startswith(
+        "Dot is not seen as it should be:\n- tiny") and "frame()" in found["Dot"],
+        found["Dot"])
+    get('bpy.data.objects.remove(bpy.data.objects["Sun"])\nworld("#000000", 0)')
+    code, text = cli("inspect", "Seen", "--why")
+    check("no light, a black world: nothing lights it", text.strip() ==
+          "Seen is not seen as it should be:\n- nothing lights it: no light, a black world; "
+          "light(...) or world()", text.strip())
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -125,7 +179,7 @@ def main():
         os.chdir(work)
         try:
             for test in (test_visible, test_imgstats_and_diff, test_measure, test_checks,
-                         test_help):
+                         test_why, test_help):
                 test()
         finally:
             os.chdir(HERE)

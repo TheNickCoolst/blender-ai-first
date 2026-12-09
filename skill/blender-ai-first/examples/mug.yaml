@@ -1,0 +1,28 @@
+# A product still: a ceramic mug on a seamless backdrop, soft light, shallow focus.
+# Copy it to out/mug.yaml in the work folder, then: python3 client.py build out/mug.yaml --plan
+#                                                    python3 client.py build out/mug.yaml
+frames: 1
+render: {width: 1280, height: 720, samples: 64, engine: AUTO}
+world: {color: "#20242a", strength: 0.3}
+materials:
+  Backdrop: {pbr: "#d9d4cc", roughness: 0.9}
+  Glaze: {pbr: "#c0392b", roughness: 0.15}
+objects:
+  - add: plane
+    name: Floor
+    mat: Backdrop
+    size: 20
+  # lathe(name, profile): the first value is the helper's first argument; here the profile,
+  # (radius, height) pairs turned around Z: outer wall, rim, inner wall, a floor 8 cm thick.
+  - lathe: [[0, 0], [0.42, 0], [0.45, 0.05], [0.45, 1.0], [0.4, 1.0], [0.4, 0.08], [0, 0.08]]
+    name: Mug
+    mat: Glaze
+camera: {loc: [2.6, -3.4, 1.6], target: Mug, lens: 70}
+steps:
+  - {lights: product}
+  - {lens_for: Mug, fill: 0.45}     # zoom until the mug fills about 45% of the width
+  - {focus: null, target: Mug, fstop: 2.8}
+accept:
+  - Mug visible
+  - Mug fills 15%+
+  - no E
