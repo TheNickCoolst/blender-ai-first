@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove all objects, unused data; set frame range
+  clear(frames=1, fps=24)   remove objects, unused data; set frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -351,7 +351,11 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   exposure(target=0.45, width=48, every=None)   set the view exposure so the picture's mean
       is about target, by small test renders; every=N: keyed every N frames, the
       brightness kept as the light changes; returns the stops
-Moves go on top of the motion the camera has and add up; one aimed at a target stays aimed.
+  chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+      look=1.0)   the camera follows target from behind, turning with its way lag seconds
+      late, looking at it; keyed frame by frame
+Moves go on top of the motion the camera has and add up (chase() keys its own); one aimed
+at a target stays aimed.
 ## animation: keyframes
   key(ob, frame, *paths, interp="LINEAR", **values)   set values and keyframe them:
       key(ob, 24, location=(0,0,2)); one axis: location_z=2; rot=, rot_z= in degrees;
@@ -411,6 +415,18 @@ thins at a bent joint.
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+## people: figures that walk somewhere, stand, gesture; crowds
+  walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
+      where it stands through points [(x, y), ...], turning at corners, feet not sliding,
+      then stands; returns the frame it arrives at
+  idle(arm, frames=96, amount=1.0, start=None, seed=0)   stands alive: breathes, sways from
+      foot to foot; looped; arms and head stay free
+  gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
+      from frame on, back to how it stood; returns the frame it ends at
+  crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
+      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
+      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
       falls and collides (ACTIVE) or stays (PASSIVE); shape MESH BOX SPHERE too
@@ -493,10 +509,12 @@ Rain, snow, clouds: help outdoors.
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
       side size, its middle over at, standing on the ground; returns the empty
-  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground]   load() as a command, one
-      line on what came in
-  export FILE [--objects PATTERN] [--no-modifiers]   objects to obj stl ply fbx glb gltf usd
-      usdz abc, modifiers applied; read back and compared, one line
+  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground] [--probe] [--look PIC]   load()
+      as a command, one line on what came in; --probe: only what the file holds (textures
+      missing, animation, bones, cm or mm?), scene unchanged; --look: a picture of it alone
+  export FILE [--objects PATTERN] [--no-modifiers] [--from MODEL] [--look PIC] [--web]   objects
+      to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and compared, one
+      line; --from: convert a model file, scene unchanged; --web: an .html beside a glb or gltf
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -8575,6 +8593,573 @@ def emit(ob, count=200, frames=None, lifetime=48, speed=2.0, size=0.05, shape=No
 
 
 # -----------------------------------------------------------------------------
+# Characters in motion: a figure that walks to places with its feet on the ground, stands
+# breathing, waves and nods; a crowd of them; a camera that follows one. By hand each is the
+# armature turned about the wrong point, a walk that slides, hundreds of keys.
+
+def _people_anchor(arm):
+    """The point of the armature (its own space) a figure stands on: under its hips, else
+    under the middle of its bones."""
+    root = _walk_find(arm).get(("root", None))
+    if root:
+        head = arm.data.bones[root].head_local
+        return Vector((head.x, head.y, 0.0))
+    bones = list(arm.data.bones)
+    if not bones:
+        return Vector((0.0, 0.0, 0.0))
+    middle = sum((b.head_local for b in bones), Vector()) / len(bones)
+    return Vector((middle.x, middle.y, 0.0))
+
+
+def _people_heading(direction):
+    """The turn about Z (radians) that makes a figure facing -Y face direction (x, y)."""
+    return math.atan2(direction[0], -direction[1])
+
+
+def _people_place(arm, anchor, where, heading):
+    """(location, rotation_euler) of arm so its anchor is over where (x, y), turned heading
+    radians about Z, its height and tilt kept."""
+    from mathutils import Euler
+    rot = arm.rotation_euler.copy() if arm.rotation_mode == 'XYZ' else \
+        arm.matrix_world.to_euler('XYZ')
+    rot.z = heading
+    offset = Euler(rot, 'XYZ').to_matrix() @ Vector((anchor.x * arm.scale.x,
+                                                     anchor.y * arm.scale.y, 0.0))
+    return (Vector((where[0] - offset.x, where[1] - offset.y, arm.location.z)), rot)
+
+
+def _people_stands(arm, anchor):
+    """(x, y) where the figure of arm stands now, and its heading in radians."""
+    at = arm.matrix_world @ anchor
+    front = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+    return (at.x, at.y), _people_heading(front)
+
+
+def _people_keys(ob, path, rows, interp='LINEAR'):
+    """Key ob's path at many frames at once: rows [(frame, value or (x, y, z))]. Faster than
+    keyframe_insert frame by frame."""
+    for frame, value in rows:
+        setattr(ob, path, value)
+        ob.keyframe_insert(path, frame=frame)
+    for curve in _fcurves(ob):
+        if curve.data_path == path:
+            for point in curve.keyframe_points:
+                point.interpolation = interp
+
+
+def _people_bake(arm, paths, first, last, settle):
+    """The looped curves of paths (walk_cycle's) become keys on every frame from first to last
+    without the loop, then the bones go back to how they stand over settle frames and stay."""
+    import numpy as np
+    for curve in list(_fcurves(arm)):
+        if curve.data_path not in paths:
+            continue
+        before = [tuple(p.co) for p in curve.keyframe_points if p.co.x < first - 0.5]
+        rows = before + [(f, curve.evaluate(f)) for f in range(first, last + 1)]
+        for mod in list(curve.modifiers):
+            curve.modifiers.remove(mod)
+        bone = curve.data_path.split('"')[1]
+        if curve.data_path.endswith("location"):
+            rest = 0.0
+        else:
+            rest = _walk_base(arm, bone)[curve.array_index]
+        rows.append((last + settle, rest))
+        curve.keyframe_points.clear()
+        curve.keyframe_points.add(len(rows))
+        curve.keyframe_points.foreach_set("co", np.array(rows, dtype=np.float32).ravel())
+        for point in curve.keyframe_points:
+            point.interpolation = 'LINEAR'
+        curve.keyframe_points[-2].interpolation = 'BEZIER'
+        curve.update()
+
+
+def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
+    """The figure of arm (figure(), auto_rig(), any armature walk_cycle() walks) walks from
+    where it stands through points [(x, y), ...] to the last one, facing where it goes and
+    turning at the corners, from frame start (the scene's) at the speed of its steps, so the
+    feet do not slide (the steps a little shorter or longer to end on a whole step), then
+    stands. The armature is moved and turned about the point under its hips. Again: replaced
+    from start on. Returns the frame it arrives at: clear() enough frames."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("walk_to: {:s} is no armature: figure() or rig() one".format(arm.name))
+    try:
+        points = [(float(p[0]), float(p[1])) for p in points]
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("walk_to: points are [(x, y), ...], not {!r}".format(points)) from None
+    if not points:
+        raise ValueError("walk_to: points are [(x, y), ...], at least one")
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    anchor = _people_anchor(arm)
+    bones = _walk_find(arm)
+    paths = {'pose.bones["{:s}"].rotation_euler'.format(bones[key]) for key in bones
+             if key[0] != "root"}
+    if ("root", None) in bones:
+        paths.add('pose.bones["{:s}"].location'.format(bones[("root", None)]))
+    # Again: it starts where it stood at start, then everything keyed from start on goes.
+    scene.frame_set(start)
+    here, _heading = _people_stands(arm, anchor)
+    for path in paths | {"location", "rotation_euler"}:
+        _unkey(arm, path, start - 0.5, 1e9)
+    route = [Vector(here)]
+    for point in points:
+        if (Vector(point) - route[-1]).length > 1e-3:
+            route.append(Vector(point))
+    lengths = [(b - a).length for a, b in zip(route, route[1:])]
+    total = sum(lengths)
+    if total < 1e-3:
+        raise ValueError("walk_to: the figure stands at {:s} already".format(
+            "({:.2f}, {:.2f})".format(*here)))
+    steps = max(1, round(total / stride))
+    speed = walk_cycle(arm, frames, total / steps, lift, start)
+    fps = scene.render.fps / scene.render.fps_base
+    end = start + max(1, round(total / speed * fps))
+    _people_bake(arm, paths, start, end, max(4, frames // 3))
+    headings = [_people_heading(b - a) for a, b in zip(route, route[1:])]
+    for i in range(1, len(headings)):
+        # The short way round.
+        while headings[i] - headings[i - 1] > math.pi:
+            headings[i] -= 2 * math.pi
+        while headings[i] - headings[i - 1] < -math.pi:
+            headings[i] += 2 * math.pi
+    corners = [sum(lengths[:i]) for i in range(1, len(lengths))]
+    blend = min(0.75, max(0.25, total / steps))
+    rows_loc, rows_rot = [], []
+    for frame in range(start, end + 1):
+        done = total * (frame - start) / (end - start)
+        k, walked = 0, done
+        while k < len(lengths) - 1 and walked > lengths[k]:
+            walked -= lengths[k]
+            k += 1
+        where = route[k] + (route[k + 1] - route[k]) * min(1.0, walked / lengths[k])
+        heading = headings[0]
+        for i, corner in enumerate(corners):
+            t = max(0.0, min(1.0, (done - corner + blend) / (2 * blend)))
+            heading += (headings[i + 1] - headings[i]) * t * t * (3 - 2 * t)
+        loc, rot = _people_place(arm, anchor, where, heading)
+        rows_loc.append((frame, loc))
+        rows_rot.append((frame, rot))
+    arm.rotation_mode = 'XYZ'
+    _people_keys(arm, "location", rows_loc)
+    _people_keys(arm, "rotation_euler", rows_rot)
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+def idle(arm, frames=96, amount=1.0, start=None, seed=0):
+    """The figure of arm stands alive: it breathes (spine and chest), its hips sway from foot
+    to foot a little, a loop of frames from start (the scene's), repeating. amount 0.5 calm,
+    2 restless; seed: another figure, another rhythm. Arms and head stay free for gesture().
+    Again, or after walk_cycle(): replaced. Returns arm."""
+    import random as _random
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("idle: {:s} is no armature: figure() or rig() one".format(arm.name))
+    if not isinstance(frames, int) or isinstance(frames, bool) or frames < 24:
+        raise ValueError("idle: frames is a whole number, 24 or more, not {!r}".format(frames))
+    if not 0.0 <= amount <= 5.0:
+        raise ValueError("idle: amount is 0 to 5, not {!r}".format(amount))
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    shift = _random.Random(seed).random()
+    found = _walk_find(arm)
+    root = found.get(("root", None))
+    chest = [b.name for b in arm.data.bones if b.name != root and any(
+        word in b.name.lower() for word in ("chest", "spine", "torso"))]
+    if not root and not chest:
+        raise ValueError("idle: no hips, spine or chest among the bones: {:s}".format(
+            " ".join(b.name for b in arm.data.bones)))
+    keyed = []
+    breaths = max(1, round(frames / scene.render.fps * 0.25))
+    steps = 8 * breaths
+    for name in chest:
+        bone = arm.pose.bones[name]
+        path = 'pose.bones["{:s}"].rotation_euler'.format(name)
+        _unkey(arm, path, -1e9, 1e9)
+        base = _walk_base(arm, name, keep=True)
+        axis, sign = _walk_axis(arm, name, Vector((0.0, -1.0, 0.0)))
+        bone.rotation_mode = 'XYZ'
+        for i in range(steps + 1):
+            # Breathing in lifts the chest back a little, out lets it sink forward.
+            phase = i / steps
+            angle = base.copy()
+            angle[axis] -= sign * math.radians(1.2 * amount) * math.sin(
+                2 * math.pi * (breaths * phase + shift))
+            bone.rotation_euler = angle
+            bone.keyframe_insert("rotation_euler", frame=start + phase * frames)
+        keyed.append(path)
+    if root:
+        bone = arm.pose.bones[root]
+        path = 'pose.bones["{:s}"].location'.format(root)
+        _unkey(arm, path, -1e9, 1e9)
+        to_bone = arm.data.bones[root].matrix_local.to_3x3().inverted()
+        side, up = to_bone @ Vector((1.0, 0.0, 0.0)), to_bone @ Vector((0.0, 0.0, 1.0))
+        for i in range(9):
+            phase = i / 8
+            sway = math.sin(2 * math.pi * (phase + shift))
+            # The weight on one foot, the hip a little lower as it passes the middle.
+            bone.location = side * 0.012 * amount * sway - up * 0.004 * amount * (
+                1 - abs(sway))
+            bone.keyframe_insert("location", frame=start + phase * frames)
+        keyed.append(path)
+    for curve in _fcurves(arm):
+        if curve.data_path in keyed:
+            for point in curve.keyframe_points:
+                point.interpolation = 'BEZIER'
+                point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            cycles = next((m for m in curve.modifiers if m.type == 'CYCLES'), None) or \
+                curve.modifiers.new('CYCLES')
+            cycles.mode_before = cycles.mode_after = 'REPEAT'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return arm
+
+
+_GESTURES = {"wave": 36, "point": 30, "cheer": 32, "nod": 20, "shake": 24}
+
+
+def _gesture_bone(arm, words, side=None):
+    """The name of the first bone whose name has one of words (and the side), or None."""
+    for word in words:
+        hits = [b.name for b in arm.data.bones if word in b.name.lower() and
+                (side is None or _walk_side(b.name) == side)]
+        if hits:
+            return min(hits, key=len)
+    return None
+
+
+def _gesture_aim(pb, direction):
+    """The Euler (XYZ) that turns the pose bone pb so it points along direction (armature
+    space), its parent as posed now."""
+    if pb.parent is not None:
+        frame = pb.parent.matrix.to_3x3() @ (pb.parent.bone.matrix_local.to_3x3().inverted() @
+                                             pb.bone.matrix_local.to_3x3())
+    else:
+        frame = pb.bone.matrix_local.to_3x3()
+    want = (frame.inverted() @ Vector(direction)).normalized()
+    return Vector((0.0, 1.0, 0.0)).rotation_difference(want).to_euler('XYZ')
+
+
+def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
+    """The figure of arm makes a gesture from frame (the current one) on and comes back to
+    how it stood: wave (the hand of side up, waving), point (forward), cheer (both arms up),
+    nod (yes), shake (no). frames: how long (36 wave, 30 point, 32 cheer, 20 nod, 24 shake at
+    24 fps). Bones looped by walk_cycle() are refused; idle() leaves arms and head free.
+    Returns the frame it ends at."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("gesture: {:s} is no armature: figure() or rig() one".format(
+            arm.name))
+    if kind not in _GESTURES:
+        raise ValueError("gesture: kind is {:s}, not {!r}".format(" ".join(_GESTURES), kind))
+    side = str(side).upper()[:1]
+    if side not in ("L", "R"):
+        raise ValueError("gesture: side is L or R, not {!r}".format(side))
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    frame = scene.frame_current if frame is None else int(frame)
+    length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
+    if length < 8:
+        raise ValueError("gesture: frames is 8 or more, not {!r}".format(frames))
+    if kind in ("nod", "shake"):
+        head = _gesture_bone(arm, ("head",)) or _gesture_bone(arm, ("neck",))
+        if head is None:
+            raise ValueError("gesture: no head or neck bone for {:s}".format(kind))
+        names = [head]
+    else:
+        sides = ("L", "R") if kind == "cheer" else (side,)
+        names = []
+        for s in sides:
+            upper = _walk_find(arm).get(("arm", s))
+            lower = _gesture_bone(arm, ("forearm", "lower_arm", "lowerarm", "elbow"), s)
+            if upper is None or lower is None:
+                raise ValueError("gesture: {:s} needs an upper arm and a forearm on side {:s}; "
+                                 "bones: {:s}".format(kind, s, " ".join(
+                                     b.name for b in arm.data.bones)))
+            names += [upper, lower]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n)
+               for n in names) and any(m.type == 'CYCLES' for m in curve.modifiers):
+            raise ValueError("gesture: {:s} is looped by walk_cycle(); a gesture needs it "
+                             "free: on a figure that stands or idle()s".format(
+                                 curve.data_path.split('"')[1]))
+    scene.frame_set(frame)
+    for name in names:
+        arm.pose.bones[name].rotation_mode = 'XYZ'
+    base = {name: arm.pose.bones[name].rotation_euler.copy() for name in names}
+    for name in names:
+        _unkey(arm, 'pose.bones["{:s}"].rotation_euler'.format(name), frame + 0.5,
+               frame + length + 0.5)
+    poses = []   # (share of the gesture, {bone: Euler})
+
+    def at(share, **directions):
+        pose = {}
+        for name, direction in directions.items():
+            pb = arm.pose.bones[name]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            bpy.context.view_layer.update()
+            pose[name] = pb.rotation_euler.copy()
+        for name in directions:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        poses.append((share, pose))
+
+    def armdir(s):
+        return 1.0 if arm.data.bones[_walk_find(arm)[("arm", s)]].head_local.x >= \
+            _people_anchor(arm).x else -1.0
+
+    if kind == "wave":
+        upper, lower = names
+        out = armdir(side)
+        for name in names:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        pb_u = arm.pose.bones[upper]
+        raised = _gesture_aim(pb_u, (out, -0.15, 0.35))
+        pb_u.rotation_euler = raised
+        bpy.context.view_layer.update()
+        rows = [(0.22, (out * 0.1, -0.2, 1.0))]
+        for k, share in enumerate((0.34, 0.46, 0.58, 0.7, 0.8)):
+            rows.append((share, (out * (0.55 if k % 2 == 0 else -0.25), -0.2, 1.0)))
+        lowers = []
+        for share, direction in rows:
+            pb = arm.pose.bones[lower]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            lowers.append((share, pb.rotation_euler.copy()))
+        pb_u.rotation_euler = base[upper]
+        arm.pose.bones[lower].rotation_euler = base[lower]
+        bpy.context.view_layer.update()
+        poses = [(0.22, {upper: raised}), (0.8, {upper: raised})] + \
+            [(share, {lower: angle}) for share, angle in lowers]
+    elif kind == "point":
+        upper, lower = names
+        out = armdir(side)
+        at(0.3, **{upper: (out * 0.25, -1.0, 0.15)})
+        pose = poses[-1][1]
+        arm.pose.bones[upper].rotation_euler = pose[upper]
+        bpy.context.view_layer.update()
+        at(0.3, **{lower: (out * 0.2, -1.0, 0.2)})
+        arm.pose.bones[upper].rotation_euler = base[upper]
+        bpy.context.view_layer.update()
+        both = {**poses[0][1], **poses[1][1]}
+        poses = [(0.3, both), (0.72, both)]
+    elif kind == "cheer":
+        rows = {}
+        for k in range(0, len(names), 2):
+            upper, lower = names[k], names[k + 1]
+            out = armdir(_walk_side(upper))
+            pb = arm.pose.bones[upper]
+            # Up, the elbows down once (a pump), up again.
+            for share, lift in ((0.2, 1.0), (0.4, 0.2), (0.6, 1.0), (0.78, 1.0)):
+                pb.rotation_euler = _gesture_aim(pb, (out * (0.4 if lift > 0.5 else 0.9), -0.1,
+                                                      lift))
+                bpy.context.view_layer.update()
+                low = arm.pose.bones[lower]
+                low.rotation_euler = _gesture_aim(low, (out * 0.25, -0.1, 1.0))
+                rows.setdefault(share, {})[upper] = pb.rotation_euler.copy()
+                rows[share][lower] = low.rotation_euler.copy()
+                low.rotation_euler = base[lower]
+            pb.rotation_euler = base[upper]
+            bpy.context.view_layer.update()
+        poses = sorted(rows.items())
+    else:
+        head = names[0]
+        if kind == "nod":
+            axis, sign = _walk_axis(arm, head, Vector((0.0, -1.0, 0.0)))
+            moves = ((0.25, 16.0), (0.5, -3.0), (0.75, 12.0))
+        else:
+            # Shaking the head: about its own length, the axis that points up.
+            axis, sign = 1, 1
+            moves = ((0.17, 22.0), (0.42, -22.0), (0.67, 16.0), (0.85, -8.0))
+        for share, degrees in moves:
+            angle = base[head].copy()
+            angle[axis] += sign * math.radians(degrees)
+            poses.append((share, {head: angle}))
+    end = frame + length
+    for name in names:
+        pb = arm.pose.bones[name]
+        rows = [(frame, base[name])] + [(frame + share * length, pose[name])
+                                       for share, pose in poses if name in pose] + \
+            [(end, base[name])]
+        for f, angle in rows:
+            pb.rotation_euler = angle
+            pb.keyframe_insert("rotation_euler", frame=f)
+        pb.rotation_euler = base[name]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n) for n in names):
+            for point in curve.keyframe_points:
+                if frame - 0.01 <= point.co.x <= end + 0.01:
+                    point.interpolation = 'BEZIER'
+                    point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+_CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21",
+                 "#a86b4c", "#d9a27a")
+
+
+def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
+          variants=3, spacing=0.9, facing=None):
+    """count people of figure() on the ground in an area (x, y) around at, none closer than
+    spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
+    their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
+    way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
+    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
+    with the name: replaced. Returns their armatures."""
+    import random as _random
+    if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
+        raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
+    if motion not in ("idle", "walk", "stand"):
+        raise ValueError("crowd: motion is idle, walk or stand, not {!r}".format(motion))
+    if not isinstance(variants, int) or not 1 <= variants <= 12:
+        raise ValueError("crowd: variants is 1 to 12, not {!r}".format(variants))
+    width, depth = float(area[0]), float(area[1])
+    if width <= 0 or depth <= 0:
+        raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
+    rng = _random.Random(seed)
+    scene = bpy.context.scene
+    _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
+    for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
+        bpy.data.meshes.remove(mesh)
+    # Where they stand: darts thrown at the area, kept if far enough from the others.
+    spots = []
+    tries = 0
+    while len(spots) < count and tries < count * 200:
+        tries += 1
+        spot = (at[0] + (rng.random() - 0.5) * width, at[1] + (rng.random() - 0.5) * depth)
+        if all((spot[0] - x) ** 2 + (spot[1] - y) ** 2 >= spacing ** 2 for x, y in spots):
+            spots.append(spot)
+    if len(spots) < count:
+        raise ValueError("crowd: {:d} people {:.2g} m apart do not fit in {:g} x {:g} m, only "
+                         "{:d}: a bigger area or less spacing".format(
+                             count, spacing, width, depth, len(spots)))
+    bases = []
+    for k in range(min(variants, count)):
+        body, arm = figure("{:s} {:d}".format(name, k + 1), height=rng.uniform(1.55, 1.95),
+                           build=rng.uniform(0.85, 1.25), color=rng.choice(_CROWD_COLORS),
+                           loc=(0.0, 0.0, at[2]), face=False)
+        body.data["aif_crowd"] = name
+        bases.append((body, arm))
+    rigs = []
+    for i in range(count):
+        if i < len(bases):
+            body, arm = bases[i]
+        else:
+            source_body, source_arm = bases[i % len(bases)]
+            arm = source_arm.copy()
+            arm.animation_data_clear()
+            arm.name = "{:s} {:d} Rig".format(name, i + 1)
+            scene.collection.objects.link(arm)
+            body = source_body.copy()
+            body.name = "{:s} {:d}".format(name, i + 1)
+            scene.collection.objects.link(body)
+            body.parent = arm
+            for mod in body.modifiers:
+                if mod.type == 'ARMATURE':
+                    mod.object = arm
+            # Its own skin tone on a mesh it shares.
+            if body.material_slots:
+                body.material_slots[0].link = 'OBJECT'
+                body.material_slots[0].material = pbr(
+                    "{:s} Skin {:d}".format(name, i % len(_CROWD_COLORS) + 1),
+                    _CROWD_COLORS[(i * 5 + seed) % len(_CROWD_COLORS)], roughness=0.6)
+        body["aif_crowd"] = arm["aif_crowd"] = name
+        heading = math.radians(facing if facing is not None else rng.uniform(-180.0, 180.0))
+        anchor = _people_anchor(arm)
+        arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
+        rigs.append(arm)
+    bpy.context.view_layer.update()
+    first, last = scene.frame_start, scene.frame_end
+    fps = scene.render.fps / scene.render.fps_base
+    for i, arm in enumerate(rigs):
+        if motion == "idle":
+            idle(arm, frames=rng.randint(80, 120), amount=rng.uniform(0.7, 1.3),
+                 seed=seed * 1000 + i)
+        elif motion == "walk":
+            cycle = rng.randint(22, 28)
+            speed = walk_cycle(arm, frames=cycle, stride=rng.uniform(0.42, 0.58),
+                               start=first - rng.randint(0, cycle - 1))
+            ahead = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+            ahead.z = 0.0
+            ahead.normalize()
+            begin = arm.location.copy()
+            _unkey(arm, "location", -1e9, 1e9)
+            _people_keys(arm, "location", [
+                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            for curve in _fcurves(arm):
+                if curve.data_path == "location":
+                    curve.extrapolation = 'LINEAR'
+    scene.frame_set(scene.frame_current)
+    return rigs
+
+
+def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+          look=1.0):
+    """The camera follows target (a figure's armature, a car, anything that moves) from
+    behind: distance m back, height m up, side m to the right, looking at the point look m
+    above it, frame by frame over frames (start, end), the scene's. It turns with the way the
+    target goes, lag seconds behind (0: at once), so a corner is a smooth swing; while the
+    target stands, behind its back. Keys the camera's location and rotation in those frames;
+    a Track To of the camera is muted (it aims itself). Returns the camera."""
+    target = _object_of(target)
+    cam = _move_cam(cam)
+    if target == cam:
+        raise ValueError("chase: the camera cannot follow itself")
+    if distance <= 0 or lag < 0:
+        raise ValueError("chase: distance over 0 and lag 0 or more, not {!r}, {!r}".format(
+            distance, lag))
+    scene = bpy.context.scene
+    start, end = _move_frames(frames)
+    fps = scene.render.fps / scene.render.fps_base
+    anchor = _people_anchor(target) if target.type == 'ARMATURE' else Vector()
+    keep = scene.frame_current
+    places, fronts = [], []
+    for f in range(start, end + 1):
+        scene.frame_set(f)
+        world = target.matrix_world
+        places.append((world @ anchor).copy())
+        front = world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+        fronts.append(Vector((front.x, front.y, 0.0)))
+    scene.frame_set(keep)
+    alpha = 1.0 if lag <= 0 else 1.0 - math.exp(-1.0 / (lag * fps))
+    way = None
+    rows_loc, rows_rot = [], []
+    _unkey(cam, "location", start - 0.5, end + 0.5)
+    _unkey(cam, "rotation_euler", start - 0.5, end + 0.5)
+    for i, place in enumerate(places):
+        before, after = places[max(0, i - 1)], places[min(len(places) - 1, i + 1)]
+        moving = Vector((after.x - before.x, after.y - before.y, 0.0))
+        want = moving if moving.length > 0.2 / fps else (
+            fronts[i] if fronts[i].length > 1e-6 else Vector((0.0, -1.0, 0.0)))
+        want.normalize()
+        if way is None:
+            way = want
+        else:
+            way = way.lerp(want, alpha)
+            if way.length < 1e-6:
+                way = want
+            way.normalize()
+        right = Vector((way.y, -way.x, 0.0))
+        spot = place - way * distance + Vector((0.0, 0.0, height)) + right * side
+        aim = place + Vector((0.0, 0.0, look))
+        rows_loc.append((start + i, spot))
+        rows_rot.append((start + i, (aim - spot).to_track_quat('-Z', 'Y').to_euler('XYZ')))
+    for con in cam.constraints:
+        if con.type in {'TRACK_TO', 'DAMPED_TRACK', 'LOCKED_TRACK'}:
+            con.mute = True
+    cam.rotation_mode = 'XYZ'
+    # Euler angles that do not jump by a whole turn between frames.
+    for k in range(1, len(rows_rot)):
+        rows_rot[k][1].make_compatible(rows_rot[k - 1][1])
+    _people_keys(cam, "location", rows_loc)
+    _people_keys(cam, "rotation_euler", rows_rot)
+    scene.frame_set(keep)
+    return cam
+
+
 # Environments: buildings, streets and a town of blocks; weather and clouds; a whole landscape
 # with its ground colored by height and slope. An agent asked for "a street at dusk" or "an
 # alpine valley" otherwise builds every wall, window and tree by hand.
@@ -9735,9 +10320,12 @@ def _post_scene_nodes(scene, amounts):
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
            ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
-           ".usd": ("wm.usd_import", {}), ".usda": ("wm.usd_import", {}),
-           ".usdc": ("wm.usd_import", {}), ".usdz": ("wm.usd_import", {}),
-           ".abc": ("wm.alembic_import", {}),
+           # The scene keeps its frames: USD and Alembic readers set them to the file's (0-0).
+           ".usd": ("wm.usd_import", {"set_frame_range": False}),
+           ".usda": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdc": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdz": ("wm.usd_import", {"set_frame_range": False}),
+           ".abc": ("wm.alembic_import", {"set_frame_range": False}),
            # Motion capture: an armature with its motion, the scene's frames and fps kept.
            ".bvh": ("import_anim.bvh", {"update_scene_fps": False,
                                         "update_scene_duration": False})}
@@ -9915,6 +10503,35 @@ def _drawing_fails(scene):
     return hasattr(gpu_module, "init") and _gpu_device() is None
 
 
+# Set while look renders its preview (_previewing): on a software GPU Cycles draws it in place
+# of EEVEE (_slow_preview).
+_PREVIEW = []
+
+
+@contextlib.contextmanager
+def _previewing():
+    """While it lasts, a render is a preview (look, critique): on a software GPU Cycles stands in
+    for EEVEE (_slow_preview)."""
+    _PREVIEW.append(True)
+    try:
+        yield
+    finally:
+        _PREVIEW.pop()
+
+
+def _slow_preview(scene):
+    """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
+    EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
+    Not where toon materials are (Cycles has no Shader to RGB), not with
+    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine. Blender 4.x knows
+    its GPU only after its first picture (no gpu.init): until then EEVEE draws there."""
+    if not _PREVIEW or scene.render.engine not in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
+        return False
+    if os.environ.get("BLENDER_AI_FIRST_PREVIEW", "").strip().lower() == "eevee":
+        return False
+    return _gpu_device() == "SOFTWARE" and not _toon_materials()
+
+
 @contextlib.contextmanager
 def _stand_in(scene):
     """Cycles on the CPU renders for a while where the scene's engine needs a GPU this Blender
@@ -9924,9 +10541,12 @@ def _stand_in(scene):
     emission override, one sample. Workbench shaded (look --fast, --shading) and EEVEE render
     the scene's materials and lights at low samples: the layout, not the Workbench look."""
     engine = scene.render.engine
+    slow = False
     if not _drawing_fails(scene):
-        yield
-        return
+        slow = _slow_preview(scene)
+        if not slow:
+            yield
+            return
     import _cycles
     cycles = scene.cycles
     denoise = bool(getattr(_cycles, "with_openimagedenoise", False))
@@ -9956,7 +10576,13 @@ def _stand_in(scene):
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
         changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
-    if engine not in _STOOD_IN:
+    if slow:
+        if "preview" not in _STOOD_IN:
+            import sys
+            _STOOD_IN.add("preview")
+            print("software GPU only: Cycles on the CPU draws look's preview in place of EEVEE, "
+                  "seconds faster; render and still keep EEVEE", file=sys.stderr)
+    elif engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
         # On stderr: the commands (look, render) leave out what Blender prints.
@@ -11704,11 +12330,12 @@ def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
     return [True, "\n".join(lines) + ("\n" if csv else "")]
 
 
-def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None):
-    """The import command: load(), then one line on what came in."""
+def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None, look=None):
+    """The import command: load(), then one line on what came in; look: a picture of it alone."""
     root = load(path, size, ground, at, name)
     obs = [ob for ob in _asset_tree(root) if ob is not root]
-    low, _high = _asset_box(obs)
+    if look:
+        _alone_picture(obs, look)
     return "{:s}: {:s}{:s}".format(root.name, _asset_facts(obs),
                                    ", on the ground" if ground else "")
 
@@ -11737,17 +12364,14 @@ _KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
           ".abc": (True, True, False)}
 
 
-def aif_export(path, pattern=None, modifiers=True):
+def aif_export(path, pattern=None, modifiers=True, look=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
     file by its ending, then read back into the file and compared, and what was read removed
-    again. Returns one line."""
+    again; look: a picture of what was read back, alone. Returns one line."""
     import fnmatch
-    ending = os.path.splitext(path)[1].lower()
-    if ending not in _EXPORT:
-        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    _export_ending(path)
     scene = bpy.context.scene
-    obs = [ob for ob in scene.objects if ob.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META',
-                                                     'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+    obs = [ob for ob in scene.objects if ob.type in _EXPORTED
            and (pattern is None or fnmatch.fnmatchcase(ob.name, pattern))]
     if pattern is not None:
         # The objects named and what hangs below them.
@@ -11755,6 +12379,73 @@ def aif_export(path, pattern=None, modifiers=True):
     if not any(ob.type == 'MESH' for ob in obs):
         raise ValueError("nothing to export{:s}: no mesh".format(
             "" if pattern is None else " matches " + pattern))
+    return _export_checked(path, obs, modifiers, look)
+
+
+# The kinds of objects an export takes along.
+_EXPORTED = {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META', 'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+# The kinds of data an importer brings in besides objects: removed with what was read.
+_IMPORTED_DATA = ("meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+                  "curves", "node_groups", "textures", "collections", "cache_files", "fonts")
+
+
+def _export_ending(path):
+    ending = os.path.splitext(path)[1].lower()
+    if ending not in _EXPORT:
+        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    return ending
+
+
+def _data_now():
+    """What bpy.data holds of the kinds an import brings: to remove what one brought later."""
+    return set(bpy.data.objects), {kind: set(getattr(bpy.data, kind)) for kind in _IMPORTED_DATA
+                                   if hasattr(bpy.data, kind)}
+
+
+def _data_back(before):
+    """Remove the objects that came after _data_now(), and the data they left unused."""
+    objects, datas = before
+    came = [ob for ob in bpy.data.objects if ob not in objects]
+    if came:
+        bpy.data.batch_remove(came)
+    # Twice: a mesh frees its materials, a material its images.
+    for _round in range(3):
+        for kind, known in datas.items():
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
+            if extra:
+                bpy.data.batch_remove(extra)
+
+
+def _read_in(path):
+    """The objects of a model file (by its ending, or a .blend's), into the scene as they are:
+    no empty above them, not moved or scaled. Returns them."""
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    ending = os.path.splitext(full)[1].lower()
+    if ending != ".blend" and ending not in _IMPORT:
+        raise ValueError("can not import {!r}: {:s} .blend".format(
+            ending, " ".join(sorted(_IMPORT))))
+    _object_mode()
+    before = set(bpy.data.objects)
+    if ending == ".blend":
+        with bpy.data.libraries.load(full, link=False) as (source, into):
+            into.objects = list(source.objects)
+        for ob in into.objects:
+            if ob is not None and ob.name not in bpy.context.collection.objects:
+                bpy.context.collection.objects.link(ob)
+    else:
+        import io
+        operator, settings = _IMPORT[ending]
+        with contextlib.redirect_stdout(io.StringIO()):
+            _asset_op(operator)(filepath=full, **settings)
+    return [ob for ob in bpy.data.objects if ob not in before]
+
+
+def _export_checked(path, obs, modifiers=True, look=None):
+    """obs into a file by its ending, read back and compared, what was read removed again;
+    look: a picture of what was read back. Returns one line."""
+    ending = _export_ending(path)
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
     if not modifiers:
@@ -11770,18 +12461,16 @@ def aif_export(path, pattern=None, modifiers=True):
     with ctx(obs):
         _asset_op(operator)(filepath=full, **settings)
     # Read back: what came in is compared and removed, with its data.
-    before = set(bpy.data.objects)
-    datas = {kind: set(getattr(bpy.data, kind)) for kind in ("meshes", "materials", "images",
-                                                            "cameras", "lights", "actions")}
+    before = _data_now()
     _object_mode()
     _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before]
+    came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
-    bpy.data.batch_remove(came)
-    for kind, known in datas.items():
-        extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
-        if extra:
-            bpy.data.batch_remove(extra)
+    try:
+        if look:
+            _alone_picture(came, look)
+    finally:
+        _data_back(before)
     facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
     keeps = _KEEPS.get(ending, (True, True, True))
     if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
@@ -11790,6 +12479,146 @@ def aif_export(path, pattern=None, modifiers=True):
             ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
             if lost else "")
     return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+
+
+def aif_convert(source, path, modifiers=True, look=None):
+    """export --from: a model file into another format, the scene as it was before. The file
+    is read in, written as path, read back and compared, and all of it removed. One line."""
+    if os.path.abspath(source) == os.path.abspath(path):
+        raise ValueError("--from and the file are the same: {:s}".format(path))
+    _export_ending(path)
+    before = _data_now()
+    try:
+        obs = [ob for ob in _read_in(source) if ob.type in _EXPORTED]
+        if not any(ob.type == 'MESH' for ob in obs):
+            raise ValueError("{:s} has no mesh to export".format(source))
+        line = _export_checked(path, obs, modifiers, look)
+    finally:
+        _data_back(before)
+    return line.replace(path + ":", "{:s} from {:s}:".format(path, source), 1)
+
+
+def _missing_images(images):
+    """Names of the files of images that are neither packed nor there."""
+    gone = []
+    for image in images:
+        if image.source != 'FILE' or image.packed_file is not None:
+            continue
+        where = bpy.path.abspath(image.filepath) if image.filepath else ""
+        if not where or not os.path.isfile(where):
+            gone.append(os.path.basename(image.filepath) or image.name)
+    return sorted(set(gone))
+
+
+def aif_probe(path, look=None):
+    """import --probe: what a model file holds, without keeping it: objects by kind, faces,
+    materials, textures (and those missing), size, animation, bones, and a hint where the size
+    looks like centimeters or millimeters. look: a picture of it alone. Lines."""
+    before = _data_now()
+    try:
+        obs = _read_in(path)
+        if not obs:
+            raise RuntimeError("{:s} holds no objects".format(path))
+        kinds = {}
+        for ob in obs:
+            kinds[ob.type.lower()] = kinds.get(ob.type.lower(), 0) + 1
+        lines = ["{:s}: {:s}".format(path, _asset_facts(obs)) + " ({:s})".format(", ".join(
+            "{:d} {:s}".format(n, kind) for kind, n in sorted(kinds.items(), key=lambda k: -k[1])))]
+        new_images = [i for i in bpy.data.images if i not in before[1].get("images", ())]
+        if new_images:
+            gone = _missing_images(new_images)
+            lines.append("textures: {:d}{:s}".format(len(new_images), "; missing: " + ", ".join(
+                gone[:5]) + (" and {:d} more".format(len(gone) - 5) if len(gone) > 5 else "")
+                if gone else ""))
+        actions = [a for a in bpy.data.actions if a not in before[1].get("actions", ())]
+        if actions:
+            first = min(a.frame_range[0] for a in actions)
+            last = max(a.frame_range[1] for a in actions)
+            lines.append("animation: {:d} actions, frames {:d}-{:d} ({:s})".format(
+                len(actions), int(first), int(last), ", ".join(
+                    re.sub(r"\.\d{3}$", "", a.name) for a in actions[:4]) +
+                (" ..." if len(actions) > 4 else "")))
+        for ob in obs:
+            if ob.type == 'ARMATURE':
+                lines.append("armature {:s}: {:d} bones".format(ob.name, len(ob.data.bones)))
+        # Without the .001 that a name in the scene gave them: as the file names them.
+        names = [re.sub(r"\.\d{3}$", "", ob.name) for ob in obs if ob.parent not in obs]
+        lines.append("top: " + ", ".join(names[:6]) + (
+            " and {:d} more".format(len(names) - 6) if len(names) > 6 else ""))
+        low, high = _asset_box(obs)
+        side = max(high - low)
+        if side > 50:
+            lines.append("{:s} m across: made in {:s}? import --size S sets the size".format(
+                _num(side), "millimeters" if side > 500 else "centimeters"))
+        elif 0 < side < 0.05:
+            lines.append("{:s} m across: tiny; import --size S sets the size".format(_num(side)))
+        if look:
+            _alone_picture(obs, look)
+            lines.append("picture: {:s}".format(look))
+    finally:
+        _data_back(before)
+    lines.append("the scene is as it was")
+    return "\n".join(lines)
+
+
+def _alone_picture(obs, path, width=320):
+    """A small picture of these objects alone, from the front left and a bit above, in a light
+    of its own: every other object, the scene's camera, world and render settings are as they
+    were afterwards. Cycles on the CPU, few samples: the same on every machine, GPU or none."""
+    import tempfile
+    scene = bpy.context.scene
+    render = scene.render
+    shown = [ob for ob in obs if _has_surface(ob)]
+    if not shown:
+        raise ValueError("nothing with a surface to show")
+    low, high = _asset_box(shown)
+    middle = (low + high) / 2
+    reach = max(0.01, (high - low).length)
+    cam_data = bpy.data.cameras.new("AIF alone")
+    cam = bpy.data.objects.new("AIF alone", cam_data)
+    sun_data = bpy.data.lights.new("AIF alone", 'SUN')
+    sun_data.energy = 3.0
+    sun = bpy.data.objects.new("AIF alone sun", sun_data)
+    world = bpy.data.worlds.new("AIF alone")
+    for ob in (cam, sun):
+        scene.collection.objects.link(ob)
+    try:
+        cam.location = middle + Vector((1.0, -1.4, 0.8)).normalized() * reach * 2
+        cam.rotation_euler = (middle - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        sun.rotation_euler = (math.radians(40), math.radians(15), math.radians(30))
+        tree = _nodes(world)
+        if tree is not None and "Background" in tree.nodes:
+            tree.nodes["Background"].inputs[0].default_value = (0.45, 0.47, 0.5, 1.0)
+            tree.nodes["Background"].inputs[1].default_value = 1.0
+        else:
+            world.color = (0.45, 0.47, 0.5)
+        keep = set(shown) | {cam, sun}
+        changes = [(ob, "hide_render", True) for ob in scene.objects
+                   if ob not in keep and not ob.hide_render]
+        changes += [(scene, "camera", cam), (scene, "world", world),
+                    (render, "engine", 'CYCLES'), (render, "resolution_x", width),
+                    (render, "resolution_y", width), (render, "resolution_percentage", 100),
+                    (render, "film_transparent", False), (render, "use_border", False),
+                    (render, "filepath", render.filepath),
+                    (scene.cycles, "device", 'CPU'), (scene.cycles, "samples", 16),
+                    (scene.cycles, "use_denoising", False),
+                    (scene.view_settings, "view_transform", 'Standard'),
+                    (scene.view_settings, "look", 'None'),
+                    (scene.view_settings, "exposure", 0.0), (scene.view_settings, "gamma", 1.0)]
+        with tempfile.TemporaryDirectory() as directory:
+            png = os.path.join(directory, "alone.png")
+            with _changed(changes), _png(render.image_settings):
+                bpy.context.view_layer.update()
+                frame(shown, cam, margin=0.08)
+                render.filepath = png
+                bpy.ops.render.render(write_still=True)
+            return aif_save_image(aif_pixels(png)[:, :, :3], path)
+    finally:
+        bpy.data.objects.remove(cam)
+        bpy.data.objects.remove(sun)
+        bpy.data.cameras.remove(cam_data)
+        bpy.data.lights.remove(sun_data)
+        bpy.data.worlds.remove(world)
 
 
 def aif_deliver(path):
@@ -12350,7 +13179,7 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
             extra = (_shading_settings(scene, shading) if shading else
                      _fast_settings(scene) if fast else []) + (
                 _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings):
+            with _changed(changes + extra), _png(render.image_settings), _previewing():
                 aif_render_frame(frame_before if frame is None else frame, png)
         finally:
             scene.frame_set(frame_before)
