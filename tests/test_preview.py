@@ -77,6 +77,20 @@ def test(directory):
     check("the preview renders half the scene's EEVEE samples (denoised)",
           samples == [max(8, min(64, eevee) // 2) if denoise else min(64, eevee)],
           seen.strip())
+    # A draft is a preview too: Cycles, 4 times faster than EEVEE there; the full render keeps
+    # EEVEE (only the engine is checked for it: an EEVEE frame takes seconds here).
+    run("_aif['draft_engines'] = []\n"
+        "def _draft_seen(scene, *args):\n"
+        "    _aif['draft_engines'].append(scene.render.engine)\n"
+        "bpy.app.handlers.render_pre.append(_draft_seen)")
+    try:
+        code, text = cli("render", os.path.join(directory, "draft"), "--draft", "--end", "1")
+    finally:
+        engines = run("bpy.app.handlers.render_pre.remove(_draft_seen)\n"
+                      "result = _aif.pop('draft_engines')").strip()
+    check("render --draft: Cycles draws the draft too", code == 0 and engines == '["CYCLES"]',
+          engines + " " + repr(text[-200:]))
+    check("... and the scene keeps EEVEE", run("result = " + EEVEE).strip() == "true")
     code, text = cli("critique")
     check("critique renders with it too", code == 0 and "composition" in text, repr(text[:200]))
     # Toon: Cycles has no Shader to RGB, EEVEE stays (the test only checks the choice: a

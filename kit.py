@@ -12784,6 +12784,7 @@ def _previewing():
 def _slow_preview(scene):
     """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
     EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
+    A draft (render --draft) is a preview too: 6.5 s a frame of 960 x 540 with EEVEE, 1.3 s.
     Not where toon materials are (Cycles has no Shader to RGB), not with
     BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine. Blender 4.x knows
     its GPU only after its first picture (no gpu.init): until then EEVEE draws there."""
@@ -12849,7 +12850,7 @@ def _stand_in(scene):
             import sys
             _STOOD_IN.add("preview")
             print("software GPU only: Cycles on the CPU draws look's preview in place of EEVEE, "
-                  "seconds faster; render and still keep EEVEE", file=sys.stderr)
+                  "seconds faster, and render --draft's frames; render and still keep EEVEE", file=sys.stderr)
     elif engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
@@ -18815,7 +18816,10 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
     frames = [frame for frame in range(start, end + 1, every)
               if not (missing and os.path.exists(path(frame)))]
     asked = changed
-    with _changed(_draft_changes(scene) if draft else []):
+    # A draft is a preview: on a software GPU Cycles draws it in place of EEVEE (_slow_preview),
+    # 4 times faster.
+    with _changed(_draft_changes(scene) if draft else []), \
+            (_previewing() if draft else contextlib.nullcontext()):
         prints, kept = {}, 0
         if changed == "auto":
             # Unless the scene has what the print does not see: then all frames again.
