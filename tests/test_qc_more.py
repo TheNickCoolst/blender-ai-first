@@ -33,8 +33,10 @@ key(ball, 8, location=(2.5, 0, 3))
 light('SUN', "Key Light", 3.0, rot=(52, 0, -38))
 world("#b9a6d9", 0.12)
 cam = camera((0, -9, 2), (0.8, 0, 1.2))
-render_setup(320, 180, samples=8)
+render_setup(320, 180, samples=1)
 '''
+# One sample: EEVEE draws on the CPU on the runners (llvmpipe), 6 s a frame at 8 samples,
+# 2 s at one. Toon colors are flat, one sample shows them as well.
 
 SCENE_STUDIO = '''
 clear(8)

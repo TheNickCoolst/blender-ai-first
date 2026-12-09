@@ -34,7 +34,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import KILL, ROOT, blender_path, check, finish, pid_alive  # noqa: E402
+from harness import KILL, ROOT, blender_path, check, finish, pid_alive, plain  # noqa: E402
 
 CLIENT = os.path.join(ROOT, "client.py")
 # What the agent types in front of every command; `stats` counts it as written.
@@ -425,7 +425,7 @@ def picture(agent, name, *argv):
     path = [arg for arg in argv if arg.endswith(".jpg")][0]
     reported = picture_reported(answer)
     actual = picture_size(os.path.join(agent.work, path))
-    check(name, answer.code == 0 and one_line(answer.text) and not answer.err and
+    check(name, answer.code == 0 and one_line(plain(answer.text)) and not plain(answer.err) and
           answer.out.startswith(path + " ") and reported is not None and reported == actual,
           "{:s}; the file is {}, {:.1f} s".format(answer.short(), actual, answer.seconds))
     return reported
@@ -598,8 +598,9 @@ def end(agent, pid):
     running = processes_of(session)
     check("nothing of this session is left running", not running, str(running))
     # The compiled helpers stay for the next Blender (wave 26).
-    # Kept on purpose: the compiled helpers and what renders took (render --estimate learns).
-    left = sorted(set(os.listdir(session)) - {"kit-cache", "renders.jsonl"}) \
+    # Kept on purpose: the compiled helpers, what renders took (render --estimate learns) and
+    # the fingerprints of rendered frames (render keeps unchanged ones).
+    left = sorted(set(os.listdir(session)) - {"kit-cache", "renders.jsonl", "prints"}) \
         if os.path.isdir(session) else []
     check("no session, output, checkpoint or usage file is left behind", not left, " ".join(left))
     answer = agent("ping")

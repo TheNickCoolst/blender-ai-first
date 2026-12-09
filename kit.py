@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   remove all objects and unused data, set the frame range
+  clear(frames=1, fps=24)   remove objects, unused data; frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -148,7 +148,7 @@ Run again, each changes what has its name: no copies.
       + half copied onto the - side ("-": the other way); changes the mesh
 Each is a modifier, returned and set again when run again. Sizes are meters in the world (an
 uneven scale goes into the mesh first); past 2 million faces an error says what fits.
-## parts: rooms, stairs, pipes, furniture
+## parts: rooms, stairs, pipes, furniture, cars
   room(width=4, depth=4, height=2.6, wall=0.15, doors=(), windows=(), mat=None, floor=True,
       ceiling=False, name="Room", loc=(0,0,0))   walls round width x depth inside, on loc;
       doors [(side, along, w, h)], windows [(side, along, w, h, sill=0.9)]; side N S E W
@@ -162,8 +162,32 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   furniture(kind=None, mat=None, soft=None, name=None, loc=(0,0,0), rot_z=0, width=None,
       depth=None, height=None)   table desk chair stool shelf bed sofa cabinet lamp in their
       usual sizes, front toward -y, on loc; soft: cushions, mattress; furniture(): the sizes
+  vehicle(kind=None, paint=None, name=None, loc=(0,0,0), rot_z=0, length=None, width=None,
+      height=None)   car van truck bike boat, usual sizes, toward +x, on loc; each wheel a
+      child "NAME wheel N"; vehicle(): the sizes
+  drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
+      point, facing it) over frames, the wheels rolling
 Run again: replaced.
-## nature: trees, terrain, rocks, ground from a picture
+## outdoors: buildings, streets, a town of blocks, rain, snow, clouds
+  building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
+      bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
+      loc=(0,0,0), rot_z=0)   storeys of windows set in, one each bay m; a door in the
+      front (-y); roof "flat" (parapet) or "gable"; one closed mesh on loc
+  road(points, width=6.0, sidewalk=2.0, curb=0.15, smooth=True, lines=True, on=None,
+      mat=None, side_mat=None, name="Road")   a street along points or a curve: asphalt, a
+      dashed middle line, raised sidewalks (0: none); on: a ground it follows; UVs in m
+  town(blocks=(3,3), block=40.0, street=10.0, floors=(2,8), lots=2, parks=0.15, seed=0,
+      name="Town", loc=(0,0,0))   blocks of buildings (lots x lots a block, random walls,
+      floors lowest to highest), streets between, some lots a park with a tree; the
+      children of the empty returned
+  weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0,0,0), wind=(0.0,0.0),
+      seed=0, name=None)   "rain" (streaks) or "snow" falling over area x area m from height,
+      full from frame one; amount 0.2 light to 3 heavy; wind (x, y) m/s; bake() for --every
+  clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drift=(3.0,0.0),
+      seed=0, name="Clouds")   a layer of soft puffs height m up over cover (0 to 1) of
+      the sky, scale m across, moving drift m/s, casting shadows; no volume: fast
+The same seed the same town. Run again: replaced. Whole landscapes: help nature.
+## nature: trees, terrain, rocks, ground from a picture, whole landscapes
   plant(height=4, kind="leafy", seed=0, bark=None, leaves=None, name="Tree", loc=(0,0,0))
       a tree: "leafy" or "pine", standing on loc, exactly height tall; bark, leaves:
       materials
@@ -175,6 +199,13 @@ Run again: replaced.
   from_heightmap(image, size=20, height=2, detail=128, mat=None, name="Heightmap",
       loc=(0,0,0))   ground from a picture: white high, black low; size along its longer
       side; UVs over it
+  terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", snow=None,
+      sand=None, heights=(0.0,10.0), slope=35)   ground colored by world height (low to
+      high over heights m), steep rock past slope degrees, snow on high flat parts, sand
+      below a height
+  landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=96,
+      name="Landscape", loc=(0,0,0))   all in one: "meadow" "forest" "alpine" "desert"
+      "island" (sea round it): terrain, terrain_mat, trees and rocks on flat ground
 Stones or trees on it: scatter(ob, n, on=ground), help arrange. The same seed makes the same
 shape, another seed another one. Run again: replaced.
 ## arrange: copies at random or on a circle, line up, space, fit
@@ -320,7 +351,11 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   exposure(target=0.45, width=48, every=None)   set the view exposure so the picture's mean
       is about target, by small test renders; every=N: keyed every N frames, the
       brightness kept as the light changes; returns the stops
-Moves go on top of the motion the camera has and add up; one aimed at a target stays aimed.
+  chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+      look=1.0)   the camera follows target from behind, turning with its way lag seconds
+      late, looking at it; keyed frame by frame
+Moves go on top of the motion the camera has and add up (chase() keys its own); one aimed
+at a target stays aimed.
 ## animation: keyframes
   key(ob, frame, *paths, interp="LINEAR", **values)   set values and keyframe them:
       key(ob, 24, location=(0,0,2)); one axis: location_z=2; rot=, rot_z= in degrees;
@@ -380,6 +415,18 @@ thins at a bent joint.
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
 Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+## people: figures that walk somewhere, stand, gesture; crowds
+  walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
+      where it stands through points [(x, y), ...], turning at corners, feet not sliding,
+      then stands; returns the frame it arrives at
+  idle(arm, frames=96, amount=1.0, start=None, seed=0)   stands alive: breathes, sways from
+      foot to foot; looped; arms and head stay free
+  gesture(arm, kind="wave", frame=None, frames=None, side="R")   wave point cheer nod shake
+      from frame on, back to how it stood; returns the frame it ends at
+  crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
+      variants=3, spacing=0.9, facing=None)   people of figure() spread over the area,
+      motion idle walk stand, each its own rhythm; copies share meshes; returns the rigs
+Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
       falls and collides (ACTIVE) or stays (PASSIVE); shape MESH BOX SPHERE too
@@ -413,16 +460,17 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   hair(ob, length=0.1, count=2000, color="#3b2a1e", above=None, group=None, curl=0.0,
       clump=0.0, thickness=0.002, seed=0)   strands out of ob's surface, only above a height
       (m) or in a vertex group; curl, clump 0 to 1: twisted, in tufts; Cycles and EEVEE
+Rain, snow, clouds: help outdoors.
 ## render: settings and output
   render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-      device="CPU", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
-      EEVEE, CYCLES (denoised) or WORKBENCH; device GPU: Cycles on the GPU or an error; sizes
+      device="AUTO", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
+      EEVEE, CYCLES (denoised) or WORKBENCH; device AUTO: an NVIDIA GPU if any; sizes
       even (video); flat_colors: no tone mapping; quality draft: half size, 8 samples
-  render DIR [--start --end --every N --missing --changed --draft --estimate --detach N --wait]
-      frames DIR/0001.png ...; --start/--end N: from, to; --every N: every Nth; --missing:
-      those without a file; --changed: those whose scene changed; --draft: half size, fewer
-      samples; --estimate: the time; --detach N: in N more Blenders, --detach A,B: on these
-      machines (ssh); over 80 s: the first frames here, the rest in the background (--wait: all)
+  render DIR --start --end --every --missing --all --changed --draft --estimate --detach --wait
+      (all optional)   frames DIR/0001.png ...; unchanged ones kept (--all: all; --changed:
+      even with hair, particles); --every N: every Nth; --missing: those without a file;
+      --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
+      A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
@@ -461,10 +509,12 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
       side size, its middle over at, standing on the ground; returns the empty
-  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground]   load() as a command, one
-      line on what came in
-  export FILE [--objects PATTERN] [--no-modifiers]   objects to obj stl ply fbx glb gltf usd
-      usdz abc, modifiers applied; read back and compared, one line
+  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground] [--probe] [--look PIC]   load()
+      as a command, one line on what came in; --probe: only what the file holds (textures
+      missing, animation, bones, cm or mm?), scene unchanged; --look: a picture of it alone
+  export FILE [--objects PATTERN] [--no-modifiers] [--from MODEL] [--look PIC] [--web]   objects
+      to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and compared, one
+      line; --from: convert a model file, scene unchanged; --web: an .html beside a glb or gltf
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -506,6 +556,9 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
   reset   forget your variables, keep bpy and the helpers
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
+  report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
+      of the check, the pictures and files in FILE's folder, the scene, the last N steps (30)
+      and the cost
   replay FILE [--from N] [--timeout S]   run its steps again ("# step" lines), stops at one
       that fails; --timeout: for each step (100)
   progress(done, total=None, what="")   in a loop of a long step: you see "37/100 what"
@@ -1807,13 +1860,73 @@ def _engine(scene, engine, samples):
         scene.cycles.samples = samples
         import _cycles
         scene.cycles.use_denoising = bool(getattr(_cycles, "with_openimagedenoise", False))
+        # The albedo and normal passes that guide the denoiser, cleaned the fast way: at the
+        # samples of an agent's render as good as ACCURATE (PSNR 55 dB), a frame twice as fast
+        # (640x360, 16 samples, 4 cores: 1.8 -> 0.9 s). film(denoise="accurate") goes back.
+        scene.cycles.denoising_prefilter = 'FAST'
+
+
+# The GPU Cycles renders on with device="AUTO", found once: (kind, names) or None.
+_AUTO_GPU = []
+# Kinds whose kernels come ready to run: HIP, Metal and oneAPI build theirs at the first render,
+# minutes, so AUTO leaves them to device="GPU".
+_AUTO_GPU_KINDS = ("OPTIX", "CUDA")
+
+
+def _nvidia_driver():
+    """True where an NVIDIA driver is installed (Linux: /proc/driver/nvidia, Windows: nvcuda.dll):
+    elsewhere device="AUTO" asks Cycles for no GPU at all, which costs nothing and starts no
+    GPU library in a machine that has none (CI runners, macOS)."""
+    import sys
+    if sys.platform.startswith("linux"):
+        return os.path.exists("/proc/driver/nvidia/version")
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return os.path.exists(os.path.join(root, "System32", "nvcuda.dll"))
+    return False
+
+
+def _auto_gpu():
+    """A real GPU for Cycles, with ready kernels (_AUTO_GPU_KINDS): its kind, else None. Not a
+    virtual machine's (Apple Paravirtual device: a render there never ends), not with
+    BLENDER_AI_FIRST_GPU=off. Asked once a session."""
+    if not _AUTO_GPU:
+        found = None
+        addon = bpy.context.preferences.addons.get("cycles")
+        if addon is not None and not _gpu_off() and _nvidia_driver():
+            prefs = addon.preferences
+            before = prefs.compute_device_type
+            for kind in _AUTO_GPU_KINDS:
+                try:
+                    prefs.compute_device_type = kind
+                except TypeError:
+                    continue
+                # Only this kind: asking all of them starts HIP, oneAPI and Metal too.
+                prefs.get_devices_for_type(kind)
+                devices = [d for d in prefs.devices if d.type == kind and
+                           "paravirtual" not in d.name.lower()]
+                if devices:
+                    found = kind
+                    for device in prefs.devices:
+                        device.use = device in devices
+                    break
+            if found is None:
+                with contextlib.suppress(TypeError):
+                    prefs.compute_device_type = before
+        _AUTO_GPU.append(found)
+    return _AUTO_GPU[0]
 
 
 def _device(scene, device):
-    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is)."""
+    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is);
+    AUTO: on a GPU with ready kernels where there is one (_auto_gpu), else the CPU."""
     kind = str(device).upper()
+    if kind == "AUTO":
+        if hasattr(scene, "cycles"):
+            scene.cycles.device = 'GPU' if _auto_gpu() else 'CPU'
+        return
     if kind not in ("CPU", "GPU"):
-        raise ValueError("no device {!r}, use CPU or GPU".format(device))
+        raise ValueError("no device {!r}, use CPU, GPU or AUTO".format(device))
     if kind == "GPU" and use_gpu() == "CPU":
         raise RuntimeError("no GPU for Cycles in this Blender (doctor lists its devices): "
                            "render_setup(..., device=\"CPU\")")
@@ -1827,7 +1940,7 @@ _DRAFT_SUBDIVISION = 1
 
 
 def render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-                 device="CPU", quality="final"):
+                 device="AUTO", quality="final"):
     scene = bpy.context.scene
     kind = str(quality).lower()
     if kind not in ("final", "draft"):
@@ -3795,6 +3908,261 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     data.materials.append(soft)
     ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
     bevel(ob, width=0.004, segments=2)
+    return ob
+
+
+# The kinds of vehicle(): length (x), width (y), height (z) in meters, as they are on the road.
+VEHICLES = {
+    "car": (4.4, 1.8, 1.45), "van": (4.9, 1.95, 2.0), "truck": (7.5, 2.4, 3.2),
+    "bike": (1.75, 0.6, 1.05), "boat": (4.5, 1.7, 0.9)}
+
+
+def _vblock(bm, low, high, index=0, top_in=0.0):
+    """A box from corner low to corner high in bm with material index; top_in: its top face
+    shorter by that much at each end along x (a windscreen's slope)."""
+    import bmesh
+    low, high = Vector(low), Vector(high)
+    made = bmesh.ops.create_cube(bm, size=1.0)
+    for vert in made["verts"]:
+        vert.co = Vector([lo + (c + 0.5) * (hi - lo) for c, lo, hi in zip(vert.co, low, high)])
+        if top_in and vert.co.z > (low.z + high.z) / 2:
+            vert.co.x += top_in if vert.co.x < (low.x + high.x) / 2 else -top_in
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+
+
+def _vrod(bm, a, b, radius, index=0):
+    """A round bar from point a to point b in bm (a bike's frame)."""
+    import bmesh
+    a, b = Vector(a), Vector(b)
+    made = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=radius,
+                                 radius2=radius, depth=(b - a).length)
+    turn = Vector((0, 0, 1)).rotation_difference((b - a).normalized()).to_matrix()
+    for vert in made["verts"]:
+        vert.co = turn @ vert.co + (a + b) / 2
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+        face.smooth = len(face.verts) == 4
+
+
+def _hull(bm, length, width, height):
+    """A boat's hull in bm: a V below, the bow at +x a point, the stern flat; deck at height."""
+    sections = []
+    for i in range(9):
+        t = i / 8
+        x = -length / 2 + t * length
+        # Full width over the back two thirds, then narrowing to the bow.
+        half = width / 2 * (1.0 if t < 0.55 else max(0.0, 1 - ((t - 0.55) / 0.45) ** 1.6))
+        keel = height * (0.0 if t < 0.6 else ((t - 0.6) / 0.4) ** 2 * 0.75)
+        sections.append((x, max(half, 0.01), keel))
+    rings = []
+    for x, half, keel in sections:
+        chine = keel + (height - keel) * 0.4
+        rings.append([bm.verts.new(p) for p in (
+            (x, -half, height), (x, -half * 0.85, chine), (x, 0.0, keel),
+            (x, half * 0.85, chine), (x, half, height))])
+    for ring, after in zip(rings, rings[1:]):
+        for k in range(4):
+            bm.faces.new((ring[k], after[k], after[k + 1], ring[k + 1]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new([ring[4] for ring in rings] + [ring[0] for ring in reversed(rings)])
+    bm.faces.new(rings[-1])
+    return sections
+
+
+def _vehicle_parts(bm, kind, l, w, h):
+    """The body of a vehicle in bm, its ground at z 0, driving toward +x; the wheels as
+    [(x, y, radius, width)] with their centers at z radius."""
+    if kind == "boat":
+        deck = h * 0.65
+        _hull(bm, l, w, deck)
+        _vblock(bm, (-l * 0.1, -w * 0.3, deck), (l * 0.12, w * 0.3, h), 1, top_in=0.08)
+        _vblock(bm, (-l / 2 + 0.25, -w * 0.38, deck), (-l / 2 + 0.75, w * 0.38, deck + 0.12),
+                2)
+        return []
+    if kind == "bike":
+        r, base = h * 0.33, l * 0.6
+        back, front = (-base / 2, 0, r), (base / 2, 0, r)
+        seat, head = (-base * 0.18, 0, h * 0.82), (base * 0.36, 0, h * 0.86)
+        crank = (-base * 0.02, 0, r * 0.95)
+        for a, b in ((back, seat), (seat, crank), (crank, back), (seat, head), (crank, head),
+                     (head, front)):
+            _vrod(bm, a, b, 0.018)
+        _vblock(bm, (seat[0] - 0.13, -0.07, seat[2]), (seat[0] + 0.1, 0.07, seat[2] + 0.05), 2)
+        _vrod(bm, (head[0] - 0.04, -w / 2, h * 0.98), (head[0] - 0.04, w / 2, h * 0.98),
+              0.014, 2)
+        _vrod(bm, head, (head[0] - 0.04, 0, h * 0.98), 0.018)
+        return [(back[0], 0.0, r, 0.04), (front[0], 0.0, r, 0.04)]
+    r = {"car": 0.32, "van": 0.36, "truck": 0.5}[kind]
+    tire = {"car": 0.22, "van": 0.23, "truck": 0.3}[kind]
+    inner = w / 2 - tire / 2
+    floor = r * 0.75
+    if kind == "car":
+        # A low body, the cabin of glass on it with a roof and a sloped screen.
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.6))
+        _vblock(bm, (-l * 0.26, -inner * 0.9, h * 0.6), (l * 0.2, inner * 0.9, h - 0.05), 1,
+                top_in=l * 0.06)
+        _vblock(bm, (-l * 0.2, -inner * 0.88, h - 0.05), (l * 0.14, inner * 0.88, h))
+        front = l / 2
+        axles = (-l * 0.3, l * 0.31)
+    elif kind == "van":
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.5))
+        _vblock(bm, (-l / 2, -inner, h * 0.5), (l * 0.32, inner, h))
+        _vblock(bm, (l * 0.32, -inner * 0.92, h * 0.5), (l * 0.42, inner * 0.92, h * 0.92), 1,
+                top_in=0.0)
+        front = l / 2
+        axles = (-l * 0.32, l * 0.3)
+    else:
+        # The cab in front, the box behind, a gap between.
+        # The box sits over the wheels, the chassis between them.
+        over = 2 * r + 0.06
+        between = inner - tire / 2 - 0.03
+        _vblock(bm, (-l / 2, -between, floor), (l * 0.25, between, over), 2)
+        _vblock(bm, (-l / 2, -w / 2, over), (l * 0.22, w / 2, h))
+        _vblock(bm, (l * 0.25, -inner, floor), (l / 2 - 0.02, inner, h * 0.8))
+        _vblock(bm, (l * 0.3, -inner - 0.01, h * 0.55), (l / 2, inner + 0.01, h * 0.75), 1)
+        front = l / 2
+        axles = (-l * 0.3, -l * 0.15, l * 0.36)
+    for sy in (-1, 1):
+        # Head lights, a trim along the bottom.
+        _vblock(bm, (front - 0.03, sy * inner * 0.7 - 0.12, floor + 0.25),
+                (front, sy * inner * 0.7 + 0.12, floor + 0.37), 3)
+    _vblock(bm, (-l / 2, -inner, floor), (-l / 2 + 0.06, inner, floor + 0.12), 2)
+    _vblock(bm, (front - 0.06, -inner, floor), (front, inner, floor + 0.12), 2)
+    return [(x, sy * inner, r, tire) for x in axles for sy in (-1, 1)]
+
+
+def _wheel(name, radius, width, tire, rim, spokes=0):
+    """A wheel mesh object: its axle along y through its origin; tire dark, the hub metal."""
+    import bmesh
+    bm = bmesh.new()
+    if spokes:
+        # A bike's wheel: a ring of a tire, spokes to a small hub; open between them.
+        tube, around = width / 2, 24
+        rings = [[bm.verts.new((math.cos(a) * (radius - tube + tube * math.cos(b)),
+                                math.sin(a) * (radius - tube + tube * math.cos(b)),
+                                tube * math.sin(b)))
+                  for b in (2 * math.pi * j / 8 for j in range(8))]
+                 for a in (2 * math.pi * i / around for i in range(around))]
+        for i in range(around):
+            for j in range(8):
+                face = bm.faces.new((rings[i][j], rings[(i + 1) % around][j],
+                                     rings[(i + 1) % around][(j + 1) % 8], rings[i][(j + 1) % 8]))
+                face.smooth = True
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=radius * 0.12,
+                                    radius2=radius * 0.12, depth=width * 1.5)
+    else:
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=radius,
+                                     radius2=radius, depth=width)
+        for face in {f for v in made["verts"] for f in v.link_faces}:
+            face.smooth = len(face.verts) == 4
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=radius * 0.55,
+                                    radius2=radius * 0.55, depth=width * 1.04)
+    for face in {f for v in hub["verts"] for f in v.link_faces}:
+        face.material_index = 1
+    if spokes:
+        for k in range(spokes):
+            a = 2 * math.pi * k / spokes
+            _vrod(bm, (0, 0, 0), (math.cos(a) * radius * 0.9, math.sin(a) * radius * 0.9, 0),
+                  0.004, 1)
+    bm.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(tire)
+    data.materials.append(rim)
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    _replace(name, ob)
+    return ob
+
+
+def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=None,
+            width=None, height=None):
+    """A vehicle of its usual size (length x, width y, height z: VEHICLES), driving toward
+    +x, standing on loc (a boat: its keel), turned by rot_z degrees. kind: car van truck bike
+    boat; vehicle() alone: {kind: size}. paint: the body's material or color (None: a red).
+    The body is one object; each wheel its own child "NAME wheel N", which turns about its
+    own y axis: drive() rolls them. Returns the body."""
+    if kind is None:
+        return dict(VEHICLES)
+    if kind not in VEHICLES:
+        import difflib
+        close = difflib.get_close_matches(str(kind), VEHICLES, 1)
+        raise ValueError("vehicle: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(VEHICLES)))
+    import bmesh
+    l, w, h = (given if given is not None else usual for given, usual in zip(
+        (length, width, height), VEHICLES[kind]))
+    if min(l, w, h) <= 0.2:
+        raise ValueError("vehicle: length, width and height are meters over 0.2")
+    name = name or kind.capitalize()
+    paint = _mat(paint) if paint is not None else (
+        pbr("Paint", "#b3221b", roughness=0.3) if kind != "boat" else
+        pbr("Hull", "#f2f2ee", roughness=0.3))
+    window = pbr("Window", "#1e252e", roughness=0.05)
+    trim = pbr("Trim", "#262626", roughness=0.6)
+    light = pbr("Head light", "#e8e2d0", roughness=0.2, emission="#fff6d8", strength=2.0)
+    bm = bmesh.new()
+    wheels = _vehicle_parts(bm, kind, l, w, h)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    for mat in (paint, window, trim, light):
+        data.materials.append(mat)
+    # Old wheels of a vehicle of that name go: a step run again makes no "wheel.001".
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        _remove([child for child in old.children if child.get("aif_wheel") is not None])
+    ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
+    if kind != "bike":
+        bevel(ob, width=0.02 if kind != "boat" else 0.01, segments=2)
+    tire = pbr("Tire", "#232323", roughness=0.9)
+    rim = metal("Rim", "aluminium", roughness=0.3)
+    for number, (x, y, radius, thick) in enumerate(wheels, 1):
+        wheel = _wheel("{:s} wheel {:d}".format(name, number), radius, thick, tire, rim,
+                       spokes=16 if kind == "bike" else 0)
+        wheel.parent = ob
+        wheel.location = (x, y, radius)
+        wheel["aif_wheel"] = radius
+    ob["aif_vehicle"] = kind
+    return ob
+
+
+def drive(ob, distance=None, to=None, frames=None):
+    """ob (a vehicle()) goes `distance` meters along its own +x, or to the point `to` (x, y)
+    or (x, y, z), turned to face it, over frames (start, end), the scene's range by default;
+    its wheels turn as they roll, without slipping. Returns ob."""
+    scene = bpy.context.scene
+    start, end = frames or (scene.frame_start, scene.frame_end)
+    if end <= start:
+        raise ValueError("drive: frames (start, end) with end after start")
+    if (distance is None) == (to is None):
+        raise ValueError("drive: give distance (meters along its +x) or to (a point)")
+    scene.frame_set(start)
+    here = ob.location.copy()
+    if to is not None:
+        goal = Vector((to[0], to[1], to[2] if len(to) > 2 else here.z))
+        distance = (goal - here).length
+        if (goal - here).xy.length > 1e-6:
+            # Facing the point: the wheels roll, they do not slide sideways.
+            ob.rotation_euler.z = math.atan2(goal.y - here.y, goal.x - here.x)
+            key(ob, start, "rotation_euler", interp="CONSTANT")
+    else:
+        ahead = ob.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        ahead.z = 0
+        goal = here + ahead.normalized() * distance
+    key(ob, start, location=tuple(here))
+    key(ob, end, location=tuple(goal))
+    for wheel in ob.children:
+        radius = wheel.get("aif_wheel")
+        if not radius:
+            continue
+        spin = distance / radius
+        turned = wheel.rotation_euler.y
+        key(wheel, start, rot_y=math.degrees(turned))
+        key(wheel, end, rot_y=math.degrees(turned + spin))
     return ob
 
 
@@ -8162,6 +8530,11 @@ Output(Volume=volume)
     # EEVEE's volume tiles of 8 pixels blur the wisps away.
     if scene.eevee.volumetric_tile_size == '8':
         scene.eevee.volumetric_tile_size = '4'
+    # Cycles 5 builds a grid of the density of every volume before it renders, 7 s an object
+    # on a CPU whatever the size or samples, for each frame: marched as before 5 it renders in
+    # a tenth of a second and looks the same.
+    if hasattr(scene, "cycles") and hasattr(scene.cycles, "volume_biased"):
+        scene.cycles.volume_biased = True
     return ob
 
 
@@ -8282,6 +8655,1272 @@ def emit(ob, count=200, frames=None, lifetime=48, speed=2.0, size=0.05, shape=No
     ob.show_instancer_for_render = True
     bpy.context.view_layer.update()
     return settings
+
+
+# -----------------------------------------------------------------------------
+# Characters in motion: a figure that walks to places with its feet on the ground, stands
+# breathing, waves and nods; a crowd of them; a camera that follows one. By hand each is the
+# armature turned about the wrong point, a walk that slides, hundreds of keys.
+
+def _people_anchor(arm):
+    """The point of the armature (its own space) a figure stands on: under its hips, else
+    under the middle of its bones."""
+    root = _walk_find(arm).get(("root", None))
+    if root:
+        head = arm.data.bones[root].head_local
+        return Vector((head.x, head.y, 0.0))
+    bones = list(arm.data.bones)
+    if not bones:
+        return Vector((0.0, 0.0, 0.0))
+    middle = sum((b.head_local for b in bones), Vector()) / len(bones)
+    return Vector((middle.x, middle.y, 0.0))
+
+
+def _people_heading(direction):
+    """The turn about Z (radians) that makes a figure facing -Y face direction (x, y)."""
+    return math.atan2(direction[0], -direction[1])
+
+
+def _people_place(arm, anchor, where, heading):
+    """(location, rotation_euler) of arm so its anchor is over where (x, y), turned heading
+    radians about Z, its height and tilt kept."""
+    from mathutils import Euler
+    rot = arm.rotation_euler.copy() if arm.rotation_mode == 'XYZ' else \
+        arm.matrix_world.to_euler('XYZ')
+    rot.z = heading
+    offset = Euler(rot, 'XYZ').to_matrix() @ Vector((anchor.x * arm.scale.x,
+                                                     anchor.y * arm.scale.y, 0.0))
+    return (Vector((where[0] - offset.x, where[1] - offset.y, arm.location.z)), rot)
+
+
+def _people_stands(arm, anchor):
+    """(x, y) where the figure of arm stands now, and its heading in radians."""
+    at = arm.matrix_world @ anchor
+    front = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+    return (at.x, at.y), _people_heading(front)
+
+
+def _people_keys(ob, path, rows, interp='LINEAR'):
+    """Key ob's path at many frames at once: rows [(frame, value or (x, y, z))]. Faster than
+    keyframe_insert frame by frame."""
+    for frame, value in rows:
+        setattr(ob, path, value)
+        ob.keyframe_insert(path, frame=frame)
+    for curve in _fcurves(ob):
+        if curve.data_path == path:
+            for point in curve.keyframe_points:
+                point.interpolation = interp
+
+
+def _people_bake(arm, paths, first, last, settle):
+    """The looped curves of paths (walk_cycle's) become keys on every frame from first to last
+    without the loop, then the bones go back to how they stand over settle frames and stay."""
+    import numpy as np
+    for curve in list(_fcurves(arm)):
+        if curve.data_path not in paths:
+            continue
+        before = [tuple(p.co) for p in curve.keyframe_points if p.co.x < first - 0.5]
+        rows = before + [(f, curve.evaluate(f)) for f in range(first, last + 1)]
+        for mod in list(curve.modifiers):
+            curve.modifiers.remove(mod)
+        bone = curve.data_path.split('"')[1]
+        if curve.data_path.endswith("location"):
+            rest = 0.0
+        else:
+            rest = _walk_base(arm, bone)[curve.array_index]
+        rows.append((last + settle, rest))
+        curve.keyframe_points.clear()
+        curve.keyframe_points.add(len(rows))
+        curve.keyframe_points.foreach_set("co", np.array(rows, dtype=np.float32).ravel())
+        for point in curve.keyframe_points:
+            point.interpolation = 'LINEAR'
+        curve.keyframe_points[-2].interpolation = 'BEZIER'
+        curve.update()
+
+
+def walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15):
+    """The figure of arm (figure(), auto_rig(), any armature walk_cycle() walks) walks from
+    where it stands through points [(x, y), ...] to the last one, facing where it goes and
+    turning at the corners, from frame start (the scene's) at the speed of its steps, so the
+    feet do not slide (the steps a little shorter or longer to end on a whole step), then
+    stands. The armature is moved and turned about the point under its hips. Again: replaced
+    from start on. Returns the frame it arrives at: clear() enough frames."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("walk_to: {:s} is no armature: figure() or rig() one".format(arm.name))
+    try:
+        points = [(float(p[0]), float(p[1])) for p in points]
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("walk_to: points are [(x, y), ...], not {!r}".format(points)) from None
+    if not points:
+        raise ValueError("walk_to: points are [(x, y), ...], at least one")
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    anchor = _people_anchor(arm)
+    bones = _walk_find(arm)
+    paths = {'pose.bones["{:s}"].rotation_euler'.format(bones[key]) for key in bones
+             if key[0] != "root"}
+    if ("root", None) in bones:
+        paths.add('pose.bones["{:s}"].location'.format(bones[("root", None)]))
+    # Again: it starts where it stood at start, then everything keyed from start on goes.
+    scene.frame_set(start)
+    here, _heading = _people_stands(arm, anchor)
+    for path in paths | {"location", "rotation_euler"}:
+        _unkey(arm, path, start - 0.5, 1e9)
+    route = [Vector(here)]
+    for point in points:
+        if (Vector(point) - route[-1]).length > 1e-3:
+            route.append(Vector(point))
+    lengths = [(b - a).length for a, b in zip(route, route[1:])]
+    total = sum(lengths)
+    if total < 1e-3:
+        raise ValueError("walk_to: the figure stands at {:s} already".format(
+            "({:.2f}, {:.2f})".format(*here)))
+    steps = max(1, round(total / stride))
+    speed = walk_cycle(arm, frames, total / steps, lift, start)
+    fps = scene.render.fps / scene.render.fps_base
+    end = start + max(1, round(total / speed * fps))
+    _people_bake(arm, paths, start, end, max(4, frames // 3))
+    headings = [_people_heading(b - a) for a, b in zip(route, route[1:])]
+    for i in range(1, len(headings)):
+        # The short way round.
+        while headings[i] - headings[i - 1] > math.pi:
+            headings[i] -= 2 * math.pi
+        while headings[i] - headings[i - 1] < -math.pi:
+            headings[i] += 2 * math.pi
+    corners = [sum(lengths[:i]) for i in range(1, len(lengths))]
+    blend = min(0.75, max(0.25, total / steps))
+    rows_loc, rows_rot = [], []
+    for frame in range(start, end + 1):
+        done = total * (frame - start) / (end - start)
+        k, walked = 0, done
+        while k < len(lengths) - 1 and walked > lengths[k]:
+            walked -= lengths[k]
+            k += 1
+        where = route[k] + (route[k + 1] - route[k]) * min(1.0, walked / lengths[k])
+        heading = headings[0]
+        for i, corner in enumerate(corners):
+            t = max(0.0, min(1.0, (done - corner + blend) / (2 * blend)))
+            heading += (headings[i + 1] - headings[i]) * t * t * (3 - 2 * t)
+        loc, rot = _people_place(arm, anchor, where, heading)
+        rows_loc.append((frame, loc))
+        rows_rot.append((frame, rot))
+    arm.rotation_mode = 'XYZ'
+    _people_keys(arm, "location", rows_loc)
+    _people_keys(arm, "rotation_euler", rows_rot)
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+def idle(arm, frames=96, amount=1.0, start=None, seed=0):
+    """The figure of arm stands alive: it breathes (spine and chest), its hips sway from foot
+    to foot a little, a loop of frames from start (the scene's), repeating. amount 0.5 calm,
+    2 restless; seed: another figure, another rhythm. Arms and head stay free for gesture().
+    Again, or after walk_cycle(): replaced. Returns arm."""
+    import random as _random
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("idle: {:s} is no armature: figure() or rig() one".format(arm.name))
+    if not isinstance(frames, int) or isinstance(frames, bool) or frames < 24:
+        raise ValueError("idle: frames is a whole number, 24 or more, not {!r}".format(frames))
+    if not 0.0 <= amount <= 5.0:
+        raise ValueError("idle: amount is 0 to 5, not {!r}".format(amount))
+    scene = bpy.context.scene
+    start = scene.frame_start if start is None else int(start)
+    shift = _random.Random(seed).random()
+    found = _walk_find(arm)
+    root = found.get(("root", None))
+    chest = [b.name for b in arm.data.bones if b.name != root and any(
+        word in b.name.lower() for word in ("chest", "spine", "torso"))]
+    if not root and not chest:
+        raise ValueError("idle: no hips, spine or chest among the bones: {:s}".format(
+            " ".join(b.name for b in arm.data.bones)))
+    keyed = []
+    breaths = max(1, round(frames / scene.render.fps * 0.25))
+    steps = 8 * breaths
+    for name in chest:
+        bone = arm.pose.bones[name]
+        path = 'pose.bones["{:s}"].rotation_euler'.format(name)
+        _unkey(arm, path, -1e9, 1e9)
+        base = _walk_base(arm, name, keep=True)
+        axis, sign = _walk_axis(arm, name, Vector((0.0, -1.0, 0.0)))
+        bone.rotation_mode = 'XYZ'
+        for i in range(steps + 1):
+            # Breathing in lifts the chest back a little, out lets it sink forward.
+            phase = i / steps
+            angle = base.copy()
+            angle[axis] -= sign * math.radians(1.2 * amount) * math.sin(
+                2 * math.pi * (breaths * phase + shift))
+            bone.rotation_euler = angle
+            bone.keyframe_insert("rotation_euler", frame=start + phase * frames)
+        keyed.append(path)
+    if root:
+        bone = arm.pose.bones[root]
+        path = 'pose.bones["{:s}"].location'.format(root)
+        _unkey(arm, path, -1e9, 1e9)
+        to_bone = arm.data.bones[root].matrix_local.to_3x3().inverted()
+        side, up = to_bone @ Vector((1.0, 0.0, 0.0)), to_bone @ Vector((0.0, 0.0, 1.0))
+        for i in range(9):
+            phase = i / 8
+            sway = math.sin(2 * math.pi * (phase + shift))
+            # The weight on one foot, the hip a little lower as it passes the middle.
+            bone.location = side * 0.012 * amount * sway - up * 0.004 * amount * (
+                1 - abs(sway))
+            bone.keyframe_insert("location", frame=start + phase * frames)
+        keyed.append(path)
+    for curve in _fcurves(arm):
+        if curve.data_path in keyed:
+            for point in curve.keyframe_points:
+                point.interpolation = 'BEZIER'
+                point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            cycles = next((m for m in curve.modifiers if m.type == 'CYCLES'), None) or \
+                curve.modifiers.new('CYCLES')
+            cycles.mode_before = cycles.mode_after = 'REPEAT'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return arm
+
+
+_GESTURES = {"wave": 36, "point": 30, "cheer": 32, "nod": 20, "shake": 24}
+
+
+def _gesture_bone(arm, words, side=None):
+    """The name of the first bone whose name has one of words (and the side), or None."""
+    for word in words:
+        hits = [b.name for b in arm.data.bones if word in b.name.lower() and
+                (side is None or _walk_side(b.name) == side)]
+        if hits:
+            return min(hits, key=len)
+    return None
+
+
+def _gesture_aim(pb, direction):
+    """The Euler (XYZ) that turns the pose bone pb so it points along direction (armature
+    space), its parent as posed now."""
+    if pb.parent is not None:
+        frame = pb.parent.matrix.to_3x3() @ (pb.parent.bone.matrix_local.to_3x3().inverted() @
+                                             pb.bone.matrix_local.to_3x3())
+    else:
+        frame = pb.bone.matrix_local.to_3x3()
+    want = (frame.inverted() @ Vector(direction)).normalized()
+    return Vector((0.0, 1.0, 0.0)).rotation_difference(want).to_euler('XYZ')
+
+
+def gesture(arm, kind="wave", frame=None, frames=None, side="R"):
+    """The figure of arm makes a gesture from frame (the current one) on and comes back to
+    how it stood: wave (the hand of side up, waving), point (forward), cheer (both arms up),
+    nod (yes), shake (no). frames: how long (36 wave, 30 point, 32 cheer, 20 nod, 24 shake at
+    24 fps). Bones looped by walk_cycle() are refused; idle() leaves arms and head free.
+    Returns the frame it ends at."""
+    arm = _object_of(arm, "armature")
+    if arm.type != 'ARMATURE':
+        raise ValueError("gesture: {:s} is no armature: figure() or rig() one".format(
+            arm.name))
+    if kind not in _GESTURES:
+        raise ValueError("gesture: kind is {:s}, not {!r}".format(" ".join(_GESTURES), kind))
+    side = str(side).upper()[:1]
+    if side not in ("L", "R"):
+        raise ValueError("gesture: side is L or R, not {!r}".format(side))
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    frame = scene.frame_current if frame is None else int(frame)
+    length = int(frames) if frames is not None else max(8, round(_GESTURES[kind] * fps / 24))
+    if length < 8:
+        raise ValueError("gesture: frames is 8 or more, not {!r}".format(frames))
+    if kind in ("nod", "shake"):
+        head = _gesture_bone(arm, ("head",)) or _gesture_bone(arm, ("neck",))
+        if head is None:
+            raise ValueError("gesture: no head or neck bone for {:s}".format(kind))
+        names = [head]
+    else:
+        sides = ("L", "R") if kind == "cheer" else (side,)
+        names = []
+        for s in sides:
+            upper = _walk_find(arm).get(("arm", s))
+            lower = _gesture_bone(arm, ("forearm", "lower_arm", "lowerarm", "elbow"), s)
+            if upper is None or lower is None:
+                raise ValueError("gesture: {:s} needs an upper arm and a forearm on side {:s}; "
+                                 "bones: {:s}".format(kind, s, " ".join(
+                                     b.name for b in arm.data.bones)))
+            names += [upper, lower]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n)
+               for n in names) and any(m.type == 'CYCLES' for m in curve.modifiers):
+            raise ValueError("gesture: {:s} is looped by walk_cycle(); a gesture needs it "
+                             "free: on a figure that stands or idle()s".format(
+                                 curve.data_path.split('"')[1]))
+    scene.frame_set(frame)
+    for name in names:
+        arm.pose.bones[name].rotation_mode = 'XYZ'
+    base = {name: arm.pose.bones[name].rotation_euler.copy() for name in names}
+    for name in names:
+        _unkey(arm, 'pose.bones["{:s}"].rotation_euler'.format(name), frame + 0.5,
+               frame + length + 0.5)
+    poses = []   # (share of the gesture, {bone: Euler})
+
+    def at(share, **directions):
+        pose = {}
+        for name, direction in directions.items():
+            pb = arm.pose.bones[name]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            bpy.context.view_layer.update()
+            pose[name] = pb.rotation_euler.copy()
+        for name in directions:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        poses.append((share, pose))
+
+    def armdir(s):
+        return 1.0 if arm.data.bones[_walk_find(arm)[("arm", s)]].head_local.x >= \
+            _people_anchor(arm).x else -1.0
+
+    if kind == "wave":
+        upper, lower = names
+        out = armdir(side)
+        for name in names:
+            arm.pose.bones[name].rotation_euler = base[name]
+        bpy.context.view_layer.update()
+        pb_u = arm.pose.bones[upper]
+        raised = _gesture_aim(pb_u, (out, -0.15, 0.35))
+        pb_u.rotation_euler = raised
+        bpy.context.view_layer.update()
+        rows = [(0.22, (out * 0.1, -0.2, 1.0))]
+        for k, share in enumerate((0.34, 0.46, 0.58, 0.7, 0.8)):
+            rows.append((share, (out * (0.55 if k % 2 == 0 else -0.25), -0.2, 1.0)))
+        lowers = []
+        for share, direction in rows:
+            pb = arm.pose.bones[lower]
+            pb.rotation_euler = _gesture_aim(pb, direction)
+            lowers.append((share, pb.rotation_euler.copy()))
+        pb_u.rotation_euler = base[upper]
+        arm.pose.bones[lower].rotation_euler = base[lower]
+        bpy.context.view_layer.update()
+        poses = [(0.22, {upper: raised}), (0.8, {upper: raised})] + \
+            [(share, {lower: angle}) for share, angle in lowers]
+    elif kind == "point":
+        upper, lower = names
+        out = armdir(side)
+        at(0.3, **{upper: (out * 0.25, -1.0, 0.15)})
+        pose = poses[-1][1]
+        arm.pose.bones[upper].rotation_euler = pose[upper]
+        bpy.context.view_layer.update()
+        at(0.3, **{lower: (out * 0.2, -1.0, 0.2)})
+        arm.pose.bones[upper].rotation_euler = base[upper]
+        bpy.context.view_layer.update()
+        both = {**poses[0][1], **poses[1][1]}
+        poses = [(0.3, both), (0.72, both)]
+    elif kind == "cheer":
+        rows = {}
+        for k in range(0, len(names), 2):
+            upper, lower = names[k], names[k + 1]
+            out = armdir(_walk_side(upper))
+            pb = arm.pose.bones[upper]
+            # Up, the elbows down once (a pump), up again.
+            for share, lift in ((0.2, 1.0), (0.4, 0.2), (0.6, 1.0), (0.78, 1.0)):
+                pb.rotation_euler = _gesture_aim(pb, (out * (0.4 if lift > 0.5 else 0.9), -0.1,
+                                                      lift))
+                bpy.context.view_layer.update()
+                low = arm.pose.bones[lower]
+                low.rotation_euler = _gesture_aim(low, (out * 0.25, -0.1, 1.0))
+                rows.setdefault(share, {})[upper] = pb.rotation_euler.copy()
+                rows[share][lower] = low.rotation_euler.copy()
+                low.rotation_euler = base[lower]
+            pb.rotation_euler = base[upper]
+            bpy.context.view_layer.update()
+        poses = sorted(rows.items())
+    else:
+        head = names[0]
+        if kind == "nod":
+            axis, sign = _walk_axis(arm, head, Vector((0.0, -1.0, 0.0)))
+            moves = ((0.25, 16.0), (0.5, -3.0), (0.75, 12.0))
+        else:
+            # Shaking the head: about its own length, the axis that points up.
+            axis, sign = 1, 1
+            moves = ((0.17, 22.0), (0.42, -22.0), (0.67, 16.0), (0.85, -8.0))
+        for share, degrees in moves:
+            angle = base[head].copy()
+            angle[axis] += sign * math.radians(degrees)
+            poses.append((share, {head: angle}))
+    end = frame + length
+    for name in names:
+        pb = arm.pose.bones[name]
+        rows = [(frame, base[name])] + [(frame + share * length, pose[name])
+                                       for share, pose in poses if name in pose] + \
+            [(end, base[name])]
+        for f, angle in rows:
+            pb.rotation_euler = angle
+            pb.keyframe_insert("rotation_euler", frame=f)
+        pb.rotation_euler = base[name]
+    for curve in _fcurves(arm):
+        if any(curve.data_path == 'pose.bones["{:s}"].rotation_euler'.format(n) for n in names):
+            for point in curve.keyframe_points:
+                if frame - 0.01 <= point.co.x <= end + 0.01:
+                    point.interpolation = 'BEZIER'
+                    point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            curve.update()
+    scene.frame_set(scene.frame_current)
+    return end
+
+
+_CROWD_COLORS = ("#8d5a3b", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21",
+                 "#a86b4c", "#d9a27a")
+
+
+def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="Crowd",
+          variants=3, spacing=0.9, facing=None):
+    """count people of figure() on the ground in an area (x, y) around at, none closer than
+    spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
+    their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
+    way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
+    ahead over the scene's frames, each its own pace and step), stand. Without faces. Again
+    with the name: replaced. Returns their armatures."""
+    import random as _random
+    if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
+        raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
+    if motion not in ("idle", "walk", "stand"):
+        raise ValueError("crowd: motion is idle, walk or stand, not {!r}".format(motion))
+    if not isinstance(variants, int) or not 1 <= variants <= 12:
+        raise ValueError("crowd: variants is 1 to 12, not {!r}".format(variants))
+    width, depth = float(area[0]), float(area[1])
+    if width <= 0 or depth <= 0:
+        raise ValueError("crowd: area is (x, y), both over 0, not {!r}".format(area))
+    rng = _random.Random(seed)
+    scene = bpy.context.scene
+    _remove([ob for ob in scene.objects if ob.get("aif_crowd") == name])
+    for mesh in [m for m in bpy.data.meshes if m.users == 0 and m.get("aif_crowd") == name]:
+        bpy.data.meshes.remove(mesh)
+    # Where they stand: darts thrown at the area, kept if far enough from the others.
+    spots = []
+    tries = 0
+    while len(spots) < count and tries < count * 200:
+        tries += 1
+        spot = (at[0] + (rng.random() - 0.5) * width, at[1] + (rng.random() - 0.5) * depth)
+        if all((spot[0] - x) ** 2 + (spot[1] - y) ** 2 >= spacing ** 2 for x, y in spots):
+            spots.append(spot)
+    if len(spots) < count:
+        raise ValueError("crowd: {:d} people {:.2g} m apart do not fit in {:g} x {:g} m, only "
+                         "{:d}: a bigger area or less spacing".format(
+                             count, spacing, width, depth, len(spots)))
+    bases = []
+    for k in range(min(variants, count)):
+        body, arm = figure("{:s} {:d}".format(name, k + 1), height=rng.uniform(1.55, 1.95),
+                           build=rng.uniform(0.85, 1.25), color=rng.choice(_CROWD_COLORS),
+                           loc=(0.0, 0.0, at[2]), face=False)
+        body.data["aif_crowd"] = name
+        bases.append((body, arm))
+    rigs = []
+    for i in range(count):
+        if i < len(bases):
+            body, arm = bases[i]
+        else:
+            source_body, source_arm = bases[i % len(bases)]
+            arm = source_arm.copy()
+            arm.animation_data_clear()
+            arm.name = "{:s} {:d} Rig".format(name, i + 1)
+            scene.collection.objects.link(arm)
+            body = source_body.copy()
+            body.name = "{:s} {:d}".format(name, i + 1)
+            scene.collection.objects.link(body)
+            body.parent = arm
+            for mod in body.modifiers:
+                if mod.type == 'ARMATURE':
+                    mod.object = arm
+            # Its own skin tone on a mesh it shares.
+            if body.material_slots:
+                body.material_slots[0].link = 'OBJECT'
+                body.material_slots[0].material = pbr(
+                    "{:s} Skin {:d}".format(name, i % len(_CROWD_COLORS) + 1),
+                    _CROWD_COLORS[(i * 5 + seed) % len(_CROWD_COLORS)], roughness=0.6)
+        body["aif_crowd"] = arm["aif_crowd"] = name
+        heading = math.radians(facing if facing is not None else rng.uniform(-180.0, 180.0))
+        anchor = _people_anchor(arm)
+        arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
+        rigs.append(arm)
+    bpy.context.view_layer.update()
+    first, last = scene.frame_start, scene.frame_end
+    fps = scene.render.fps / scene.render.fps_base
+    for i, arm in enumerate(rigs):
+        if motion == "idle":
+            idle(arm, frames=rng.randint(80, 120), amount=rng.uniform(0.7, 1.3),
+                 seed=seed * 1000 + i)
+        elif motion == "walk":
+            cycle = rng.randint(22, 28)
+            speed = walk_cycle(arm, frames=cycle, stride=rng.uniform(0.42, 0.58),
+                               start=first - rng.randint(0, cycle - 1))
+            ahead = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+            ahead.z = 0.0
+            ahead.normalize()
+            begin = arm.location.copy()
+            _unkey(arm, "location", -1e9, 1e9)
+            _people_keys(arm, "location", [
+                (first, begin), (last, begin + ahead * speed * (last - first) / fps)])
+            for curve in _fcurves(arm):
+                if curve.data_path == "location":
+                    curve.extrapolation = 'LINEAR'
+    scene.frame_set(scene.frame_current)
+    return rigs
+
+
+def chase(target, cam=None, distance=5.0, height=1.6, side=0.0, lag=0.5, frames=None,
+          look=1.0):
+    """The camera follows target (a figure's armature, a car, anything that moves) from
+    behind: distance m back, height m up, side m to the right, looking at the point look m
+    above it, frame by frame over frames (start, end), the scene's. It turns with the way the
+    target goes, lag seconds behind (0: at once), so a corner is a smooth swing; while the
+    target stands, behind its back. Keys the camera's location and rotation in those frames;
+    a Track To of the camera is muted (it aims itself). Returns the camera."""
+    target = _object_of(target)
+    cam = _move_cam(cam)
+    if target == cam:
+        raise ValueError("chase: the camera cannot follow itself")
+    if distance <= 0 or lag < 0:
+        raise ValueError("chase: distance over 0 and lag 0 or more, not {!r}, {!r}".format(
+            distance, lag))
+    scene = bpy.context.scene
+    start, end = _move_frames(frames)
+    fps = scene.render.fps / scene.render.fps_base
+    anchor = _people_anchor(target) if target.type == 'ARMATURE' else Vector()
+    keep = scene.frame_current
+    places, fronts = [], []
+    for f in range(start, end + 1):
+        scene.frame_set(f)
+        world = target.matrix_world
+        places.append((world @ anchor).copy())
+        front = world.to_3x3() @ Vector((0.0, -1.0, 0.0))
+        fronts.append(Vector((front.x, front.y, 0.0)))
+    scene.frame_set(keep)
+    alpha = 1.0 if lag <= 0 else 1.0 - math.exp(-1.0 / (lag * fps))
+    way = None
+    rows_loc, rows_rot = [], []
+    _unkey(cam, "location", start - 0.5, end + 0.5)
+    _unkey(cam, "rotation_euler", start - 0.5, end + 0.5)
+    for i, place in enumerate(places):
+        before, after = places[max(0, i - 1)], places[min(len(places) - 1, i + 1)]
+        moving = Vector((after.x - before.x, after.y - before.y, 0.0))
+        want = moving if moving.length > 0.2 / fps else (
+            fronts[i] if fronts[i].length > 1e-6 else Vector((0.0, -1.0, 0.0)))
+        want.normalize()
+        if way is None:
+            way = want
+        else:
+            way = way.lerp(want, alpha)
+            if way.length < 1e-6:
+                way = want
+            way.normalize()
+        right = Vector((way.y, -way.x, 0.0))
+        spot = place - way * distance + Vector((0.0, 0.0, height)) + right * side
+        aim = place + Vector((0.0, 0.0, look))
+        rows_loc.append((start + i, spot))
+        rows_rot.append((start + i, (aim - spot).to_track_quat('-Z', 'Y').to_euler('XYZ')))
+    for con in cam.constraints:
+        if con.type in {'TRACK_TO', 'DAMPED_TRACK', 'LOCKED_TRACK'}:
+            con.mute = True
+    cam.rotation_mode = 'XYZ'
+    # Euler angles that do not jump by a whole turn between frames.
+    for k in range(1, len(rows_rot)):
+        rows_rot[k][1].make_compatible(rows_rot[k - 1][1])
+    _people_keys(cam, "location", rows_loc)
+    _people_keys(cam, "rotation_euler", rows_rot)
+    scene.frame_set(keep)
+    return cam
+
+
+# Environments: buildings, streets and a town of blocks; weather and clouds; a whole landscape
+# with its ground colored by height and slope. An agent asked for "a street at dusk" or "an
+# alpine valley" otherwise builds every wall, window and tree by hand.
+
+# Materials the environment helpers make when none is given: name, color, roughness, metallic.
+_ENV_MATERIALS = {
+    "glass": ("Window Glass", "#2c3a46", 0.05, 0.0), "door": ("Door", "#4a3a30", 0.6, 0.0),
+    "roof": ("Roof", "#5a4a44", 0.8, 0.0), "sidewalk": ("Sidewalk", "#a8a49c", 0.85, 0.0)}
+# The walls of town(): plaster, brick, stone and concrete.
+_TOWN_WALLS = ("#d8cdb8", "#c9a98a", "#b8775a", "#9e9a94", "#e3dfd4", "#c4b49a", "#8f6f5c",
+               "#d2c2a0")
+
+
+def _env_mat(mat, kind):
+    """The material mat stands for (as add() takes it), or the environment's own of that
+    kind, made once."""
+    if mat is not None:
+        return _mat(mat)
+    name, color, roughness, metallic = _ENV_MATERIALS[kind]
+    found = bpy.data.materials.get(name)
+    return found if found is not None else pbr(name, color, roughness=roughness,
+                                               metallic=metallic)
+
+
+def _env_children_remove(name):
+    """Remove what a helper made for the object of this name before: its children marked as
+    made by it (run again: replaced, no copies)."""
+    _remove([ob for ob in bpy.data.objects if ob.get("aif_made_by") == name])
+
+
+def _facade(bm, start, along, length, floors, storey, window, bay, door):
+    """One wall of building() in bm: a grid of faces from start along the direction along
+    (outward is along x up), its window faces and door faces returned as lists."""
+    up = Vector((0.0, 0.0, 1.0))
+    bays = max(1, int(length / bay + 0.5))
+    wide = length / bays
+    win_w = min(window[0], wide * 0.8)
+    win_h = min(window[1], storey * 0.8)
+    sill = max(0.1, (storey - win_h) * 0.45)
+    us = []
+    for b in range(bays):
+        us += [b * wide, b * wide + (wide - win_w) / 2, b * wide + (wide + win_w) / 2]
+    us.append(length)
+    vs = []
+    for f in range(floors):
+        vs += [f * storey, f * storey + sill, f * storey + sill + win_h]
+    vs.append(floors * storey)
+    grid = [[bm.verts.new(start + along * u + up * v) for u in us] for v in vs]
+    windows, doors = [], []
+    middle = 3 * (bays // 2) + 1
+    for j in range(len(vs) - 1):
+        for i in range(len(us) - 1):
+            face = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+            if i % 3 != 1:
+                continue
+            if door and i == middle and j in (0, 1):
+                doors.append(face)
+            elif j % 3 == 1:
+                windows.append(face)
+    return windows, doors, grid[0], grid[-1]
+
+
+def building(floors=4, width=10.0, depth=8.0, storey=3.0, roof="flat", window=(1.4, 1.6),
+             bay=3.0, door=True, wall="#d8cdb8", glass=None, roof_mat=None, name="Building",
+             loc=(0, 0, 0), rot_z=0):
+    """A building width (x) by depth (y) meters, floors storeys of storey meters, standing on
+    loc: walls with rows of windows (w, h meters) set in, one each bay meters along a wall, a
+    door in the middle of the front (-y) unless door=False; roof "flat" (a parapet round it)
+    or "gable" (the ridge along the longer side). One closed mesh; materials wall, glass,
+    roof_mat (None: made once) and a door. Again: replaced. Returns it."""
+    import bmesh
+    if not isinstance(floors, int) or not 1 <= floors <= 200:
+        raise ValueError("building: floors is a whole number 1 to 200, not {!r}".format(floors))
+    if width <= 1 or depth <= 1 or storey < 2.2 or bay < 1:
+        raise ValueError("building: width and depth over 1 m, storey 2.2 m or more, bay 1 m or "
+                         "more, not {!r}, {!r}, {!r}, {!r}".format(width, depth, storey, bay))
+    if roof not in ("flat", "gable"):
+        raise ValueError("building: roof is \"flat\" or \"gable\", not {!r}".format(roof))
+    if len(window) != 2 or min(window) <= 0:
+        raise ValueError("building: window is (width, height) in meters, not {!r}".format(window))
+    w, d, top = width / 2, depth / 2, floors * storey
+    bm = bmesh.new()
+    corners = [Vector((-w, -d, 0)), Vector((w, -d, 0)), Vector((w, d, 0)), Vector((-w, d, 0))]
+    windows, doors, low, high = [], [], [], []
+    for side in range(4):
+        start, end = corners[side], corners[(side + 1) % 4]
+        made = _facade(bm, start, (end - start).normalized(), (end - start).length, floors,
+                       storey, window, bay, door and side == 0)
+        windows += made[0]
+        doors += made[1]
+        # The rows at the foot and the top, each corner once: the floor and the roof meet
+        # every vertex of the walls there, no edge ends on the middle of another.
+        low.append(made[2][:-1])
+        high.append([v.co.copy() for v in made[3]])
+    bm.faces.new([v for row in reversed(low) for v in reversed(row)])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-4)
+    at = {tuple(round(c, 4) for c in v.co): v for v in bm.verts if v.co.z > top - 1e-4}
+    high = [[at[tuple(round(c, 4) for c in co)] for co in row] for row in high]
+    roofs = []
+    if roof == "flat":
+        cap = bm.faces.new([v for row in high for v in row[:-1]])
+        bmesh.ops.inset_region(bm, faces=[cap], thickness=min(0.3, w / 4, d / 4), depth=0.0)
+        bmesh.ops.translate(bm, verts=list(cap.verts), vec=(0.0, 0.0, -0.4))
+        roofs.append(cap)
+    else:
+        # The ridge along the longer side: the walls there carry the slopes, the others gables.
+        first = 0 if width >= depth else 1
+        half = d if first == 0 else w
+        rise = half * math.tan(math.radians(32))
+        ridge = []
+        for side in (first + 1, (first + 3) % 4):
+            row = high[side]
+            middle = (row[0].co + row[-1].co) / 2
+            ridge.append(bm.verts.new(middle + Vector((0.0, 0.0, rise))))
+        # Slopes: the wall's top row and the ridge back; gables: the wall's top row and its
+        # ridge point.
+        roofs.append(bm.faces.new(high[first] + [ridge[0], ridge[1]]))
+        roofs.append(bm.faces.new(high[(first + 2) % 4] + [ridge[1], ridge[0]]))
+        bm.faces.new(high[first + 1] + [ridge[0]])
+        bm.faces.new(high[(first + 3) % 4] + [ridge[1]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    # Out, also where the n-gons of a gable fooled the guess of recalc.
+    if bm.calc_volume(signed=True) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    # The windows and the door set into the wall: their faces pushed in, the reveals wall.
+    if windows:
+        bmesh.ops.inset_individual(bm, faces=windows, thickness=0.0, depth=-0.12)
+    if doors:
+        bmesh.ops.inset_region(bm, faces=doors, thickness=0.0, depth=-0.15)
+    for face in windows:
+        face.material_index = 1
+    for face in roofs:
+        face.material_index = 2
+    for face in doors:
+        face.material_index = 3
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    ob = _shape_object(name, data, wall if wall is not None else "#d8cdb8", loc,
+                       (0, 0, rot_z))
+    for mat in (_env_mat(glass, "glass"), _env_mat(roof_mat, "roof"), _env_mat(None, "door")):
+        data.materials.append(mat)
+    ob["aif_floors"] = floors
+    return ob
+
+
+def _env_ground(on, x, y, depsgraph):
+    """The height of the surface of the object on under (x, y) in the world, or None."""
+    shown = on.evaluated_get(depsgraph)
+    inverse = on.matrix_world.inverted()
+    top = max((on.matrix_world @ Vector(c)).z for c in shown.bound_box) + 10.0
+    origin = inverse @ Vector((x, y, top))
+    direction = (inverse.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, where, _normal, _index = shown.ray_cast(origin, direction)
+    return (on.matrix_world @ where).z if hit else None
+
+
+def road(points, width=6.0, sidewalk=2.0, curb=0.15, smooth=True, lines=True, on=None,
+         mat=None, side_mat=None, name="Road"):
+    """A street along the points [(x, y, z), ...] or a curve object: a road width meters wide
+    (a dashed white middle line unless lines=False), sidewalks sidewalk meters wide on both
+    sides (0: none) curb meters higher; smooth: round bends through the points. on: a ground
+    (terrain()) it follows, else the points' height. One closed mesh, UVs in meters (u
+    across, v along). Again: replaced. Returns it."""
+    import bmesh
+    if width <= 0 or sidewalk < 0 or curb < 0:
+        raise ValueError("road: width over 0, sidewalk and curb 0 or more, not {!r}, {!r}, "
+                         "{!r}".format(width, sidewalk, curb))
+    if isinstance(points, bpy.types.Object):
+        if points.type != 'CURVE' or not points.data.splines:
+            raise ValueError("road: {:s} is no curve with a spline".format(points.name))
+        bpy.context.view_layer.update()
+        place = points.matrix_world.copy()
+        samples = [place @ Vector(p) for p in _shape_samples(points.data.splines[0])[0]]
+    else:
+        data = bpy.data.curves.new(".aif-path", 'CURVE')
+        try:
+            samples = _shape_samples(_shape_spline(data, points, False, smooth))[0]
+        finally:
+            bpy.data.curves.remove(data)
+    path = []
+    for point in samples:
+        point = Vector(point)
+        if not path or (point.xy - path[-1].xy).length > 1e-6:
+            path.append(point)
+    if len(path) < 2:
+        raise ValueError("road: the path has no length")
+    ground = _object_of(on, "ground") if on is not None else None
+    if ground is not None:
+        # On a ground a cross section each meter at most, so no hill shows between two.
+        fine = [path[0]]
+        for point in path[1:]:
+            steps = max(1, int(math.ceil((point.xy - fine[-1].xy).length / 1.0)))
+            start = fine[-1]
+            fine += [start.lerp(point, s / steps) for s in range(1, steps + 1)]
+        path = fine
+    depsgraph = bpy.context.evaluated_depsgraph_get() if ground is not None else None
+    half, outer = width / 2, width / 2 + sidewalk
+    # The cross section from left to right: (across, up); the road's top at 0.
+    if sidewalk:
+        profile = [(-outer, -0.3), (-outer, curb), (-half, curb), (-half, 0.0), (half, 0.0),
+                   (half, curb), (outer, curb), (outer, -0.3)]
+    else:
+        profile = [(-half, -0.3), (-half, 0.0), (half, 0.0), (half, -0.3)]
+    count = len(profile)
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    rings, distance = [], [0.0]
+    for i, point in enumerate(path):
+        if i:
+            distance.append(distance[-1] + (point.xy - path[i - 1].xy).length)
+        ahead = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)])
+        ahead = Vector((ahead.x, ahead.y, 0.0)).normalized()
+        left = Vector((-ahead.y, ahead.x, 0.0))
+        z = point.z
+        if ground is not None:
+            heights = [_env_ground(ground, *(point + left * s).xy, depsgraph)
+                       for s in (-outer, -outer / 2, 0.0, outer / 2, outer)]
+            heights = [h for h in heights if h is not None]
+            z = (max(heights) if heights else z) + 0.03
+        base = Vector((point.x, point.y, z))
+        # Mitered: as wide across a bend as on the straight.
+        before = path[i] - path[i - 1] if i else path[1] - path[0]
+        miter = max(0.5, abs(Vector((before.x, before.y, 0.0)).normalized().dot(ahead)))
+        rings.append([bm.verts.new(base - left * (s / miter) + Vector((0, 0, h)))
+                      for s, h in profile])
+    faces = []
+    for i in range(len(rings) - 1):
+        for k in range(count - 1):
+            face = bm.faces.new((rings[i][k], rings[i + 1][k], rings[i + 1][k + 1],
+                                 rings[i][k + 1]))
+            face.material_index = 0 if k == (3 if sidewalk else 1) else 1
+            for loop, (row, col_) in zip(face.loops, ((i, k), (i + 1, k), (i + 1, k + 1),
+                                                      (i, k + 1))):
+                loop[uv].uv = (profile[col_][0], distance[row])
+            faces.append(face)
+        bottom = bm.faces.new((rings[i][count - 1], rings[i + 1][count - 1], rings[i + 1][0],
+                               rings[i][0]))
+        bottom.material_index = 1
+        faces.append(bottom)
+    faces.append(bm.faces.new(rings[0]))
+    faces.append(bm.faces.new(list(reversed(rings[-1]))))
+    for face in faces[-2:]:
+        face.material_index = 1
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    if mat is None:
+        mat = bpy.data.materials.get("Asphalt" if not lines else "Asphalt lines")
+        if mat is None:
+            mat = _road_material("Asphalt lines" if lines else "Asphalt", lines)
+    ob = _shape_object(name, data, mat)
+    data.materials.append(_env_mat(side_mat, "sidewalk"))
+    ob["aif_road_length"] = round(distance[-1], 3)
+    return ob
+
+
+def _road_material(name, lines):
+    """Dark asphalt, rough, with a fine grain; lines: a dashed white line 0.15 m wide down
+    the middle (u 0 in the UVs of road()), 3 m of line, 3 m of gap."""
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    text = '''
+coords = Coords()
+grain = Noise(coords.Object, Scale=40, Detail=6)
+dark = ColorRamp(grain.Fac, stops=[(0.3, "#2a2a2c"), (0.7, "#3c3b3a")])
+'''
+    if lines:
+        text += '''
+uvs = SeparateXYZ(coords.UV)
+off = Math(uvs.X, operation="ABSOLUTE")
+thin = Math(off, 0.075, operation="LESS_THAN")
+dash = Math(uvs.Y, 6.0, operation="FLOORED_MODULO")
+on = Math(dash, 3.0, operation="LESS_THAN")
+paint = Math(thin, on, operation="MULTIPLY")
+color = Mix(paint, dark, "#e8e6df", data_type="RGBA")
+rough = MapRange(paint, To_Min=0.9, To_Max=0.6)
+surface = Principled(Base_Color=color, Roughness=rough)
+'''
+    else:
+        text += "surface = Principled(Base_Color=dark, Roughness=0.9)\n"
+    nodes(mat, text + "Output(Surface=surface)\n")
+    return mat
+
+
+def town(blocks=(3, 3), block=40.0, street=10.0, floors=(2, 8), lots=2, parks=0.15, seed=0,
+         name="Town", loc=(0, 0, 0)):
+    """A town of blocks (columns, rows) of block meters square with streets street meters wide
+    between and round them, centered on loc: each block a raised sidewalk of lots x lots lots,
+    on each a building() of floors (lowest, highest) storeys, of a random wall and roof; a
+    share parks of the lots a lawn with a tree. One ground of asphalt; everything a child of
+    the empty returned. The same seed the same town. Again: replaced."""
+    if len(blocks) != 2 or min(blocks) < 1 or blocks[0] * blocks[1] > 400:
+        raise ValueError("town: blocks is (columns, rows), 1 or more each, 400 blocks at most, "
+                         "not {!r}".format(blocks))
+    if block < 8 or street < 3:
+        raise ValueError("town: block 8 m or more, street 3 m or more, not {!r}, {!r}".format(
+            block, street))
+    if not isinstance(lots, int) or not 1 <= lots <= 6:
+        raise ValueError("town: lots is 1 to 6 a side, not {!r}".format(lots))
+    if len(floors) != 2 or not 1 <= floors[0] <= floors[1] <= 200:
+        raise ValueError("town: floors is (lowest, highest), 1 to 200, not {!r}".format(floors))
+    rng = random.Random(seed)
+    _env_children_remove(name)
+    holder = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(holder)
+    _replace(name, holder)
+    holder.empty_display_size = block / 4
+    made = []
+    columns, rows = blocks
+    pitch = block + street
+    size_x, size_y = columns * pitch + street, rows * pitch + street
+    ground = add("plane", _road_material("Asphalt", False), name + " Ground",
+                 scale=(size_x, size_y, 1), size=1)
+    made.append(ground)
+    walk = _env_mat(None, "sidewalk")
+    lawn = bpy.data.materials.get("Lawn") or pbr("Lawn", "#4f7a32", roughness=0.9)
+    tree = None
+    curb, lot = 0.15, block / lots
+    for i in range(columns):
+        for j in range(rows):
+            cx = (i - (columns - 1) / 2) * pitch
+            cy = (j - (rows - 1) / 2) * pitch
+            slab = add("cube", walk, "{:s} Block {:d}-{:d}".format(name, i + 1, j + 1),
+                       loc=(cx, cy, curb / 2), scale=(block, block, curb), size=1)
+            made.append(slab)
+            for a in range(lots):
+                for b in range(lots):
+                    lx = cx + (a - (lots - 1) / 2) * lot
+                    ly = cy + (b - (lots - 1) / 2) * lot
+                    label = "{:s} {:d}-{:d}-{:d}".format(name, i + 1, j + 1, a * lots + b + 1)
+                    if rng.random() < parks:
+                        park = add("cube", lawn, label + " Park", loc=(lx, ly, curb + 0.01),
+                                   scale=(lot - 2.0, lot - 2.0, 0.04), size=1)
+                        made.append(park)
+                        if tree is None:
+                            tree = plant(min(9.0, lot * 0.6), seed=seed, name=name + " Tree",
+                                         loc=(lx, ly, curb + 0.03))
+                            made.append(tree)
+                        else:
+                            copy = dup(tree, loc=(lx, ly, curb + 0.03), rot=(0, 0, rng.uniform(
+                                0, 360)), name=label + " Tree")
+                            made.append(copy)
+                        continue
+                    count = rng.randint(floors[0], floors[1])
+                    # The front to the street: the south row to -y, the north row to +y (more
+                    # than two lots a side: any way, the inner ones have no street).
+                    face = rng.choice((0, 90, 180, 270)) if lots > 2 else \
+                        (180 if b == lots - 1 and lots > 1 else 0)
+                    wide = lot - rng.uniform(2.0, 4.0)
+                    deep = lot - rng.uniform(2.0, 4.0)
+                    made.append(building(
+                        count, wide, deep, storey=rng.choice((3.0, 3.2, 3.5)),
+                        roof="gable" if count <= 3 and rng.random() < 0.6 else "flat",
+                        wall=rng.choice(_TOWN_WALLS), name=label, loc=(lx, ly, curb - 0.05),
+                        rot_z=face))
+    for ob in made:
+        ob["aif_made_by"] = name
+        ob.parent = holder
+    holder.location = loc
+    bpy.context.view_layer.update()
+    return holder
+
+
+def weather(kind="rain", area=30.0, amount=1.0, height=15.0, at=(0, 0, 0), wind=(0.0, 0.0),
+            seed=0, name=None):
+    """Rain or snow falling over an area x area meters square centered on at, from height
+    meters above it: kind "rain" (streaks at 9 m/s) or "snow" (flakes at 1 m/s, drifting);
+    amount 1 a steady fall (0.2 light, 3 a downpour); wind (x, y) m/s blows it aslant. Full
+    from the first frame (it starts falling before), particles from a hidden cloud plane:
+    bake() keeps them for render --every. Again: replaced. Returns the plane."""
+    import bmesh
+    if kind not in ("rain", "snow"):
+        raise ValueError("weather: kind is \"rain\" or \"snow\", not {!r}".format(kind))
+    if area <= 0 or amount <= 0 or height <= 0:
+        raise ValueError("weather: area, amount and height over 0, not {!r}, {!r}, {!r}".format(
+            area, amount, height))
+    name = name or kind.capitalize()
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    speed, per_square, size = (9.0, 25.0, 0.3) if kind == "rain" else (1.0, 6.0, 0.025)
+    _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
+    data = bpy.data.meshes.new(name)
+    half = area / 2
+    data.from_pydata([(-half, -half, 0), (-half, half, 0), (half, half, 0), (half, -half, 0)],
+                     [], [(0, 1, 2, 3)])
+    sky = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(sky)
+    sky.location = (at[0], at[1], at[2] + height)
+    sky.display_type = 'WIRE'
+    sky.show_instancer_for_render = sky.show_instancer_for_viewport = False
+    # The drop or flake the particles show, far below and out of the render.
+    bit_name = name + " Drop" if kind == "rain" else name + " Flake"
+    bit = bpy.data.objects.get(bit_name)
+    if bit is None:
+        mesh = bpy.data.meshes.new(bit_name)
+        bm = bmesh.new()
+        if kind == "rain":
+            # 1 long along Y, the axis particles turn along their velocity ('VEL'); 4 cm
+            # thick, a streak 0.3 m long once scaled, as a falling drop looks in a frame.
+            made = bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.02,
+                                         radius2=0.02, depth=1.0)
+            bmesh.ops.rotate(bm, verts=made["verts"], cent=(0, 0, 0),
+                             matrix=Matrix.Rotation(math.pi / 2, 3, 'X'))
+        else:
+            bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.5)
+        bm.to_mesh(mesh)
+        bm.free()
+        bit = bpy.data.objects.new(bit_name, mesh)
+        scene.collection.objects.link(bit)
+    if kind == "rain":
+        look = bpy.data.materials.get("Rain") or pbr("Rain", "#cfd8e0", roughness=0.15)
+        bsdf = look.node_tree.nodes.get("Principled BSDF") if look.node_tree else None
+        if bsdf is not None and "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = 0.5
+    else:
+        look = bpy.data.materials.get("Snow") or pbr("Snow", "#f4f6f8", roughness=0.7)
+    bit.data.materials.clear()
+    bit.data.materials.append(look)
+    bit.location = (0.0, 0.0, -1e4)
+    bit.hide_render = True
+    mod = sky.modifiers.new(name + " Particles", 'PARTICLE_SYSTEM')
+    system = mod.particle_system
+    system.seed = int(seed)
+    settings = system.settings
+    settings.name = name + " Particles"
+    fall = (height / speed) * fps
+    lifetime = fall * 1.05 + 2
+    first = scene.frame_start - lifetime
+    span = scene.frame_end - first
+    shown = per_square * amount * area * area
+    count = int(shown * span / lifetime)
+    if count > 200000:
+        import warnings
+        warnings.warn("weather: {:d} particles would fall, 200000 do: amount or area less"
+                      .format(count), stacklevel=2)
+        count = 200000
+    settings.count = max(1, count)
+    settings.frame_start, settings.frame_end = first, float(scene.frame_end)
+    settings.lifetime = lifetime
+    settings.emit_from = 'FACE'
+    settings.use_emit_random = True
+    settings.normal_factor = 0.0
+    settings.object_align_factor = (float(wind[0]), float(wind[1]), -speed)
+    settings.factor_random = 0.05 * speed
+    settings.effector_weights.gravity = 0.0
+    if kind == "snow":
+        settings.brownian_factor = 0.4
+    settings.render_type = 'OBJECT'
+    settings.instance_object = bit
+    settings.particle_size = size
+    settings.size_random = 0.4
+    # Streaks along the way they fall: the drop's long axis (Y) turned to the velocity.
+    settings.use_rotations = True
+    settings.rotation_mode = 'VEL' if kind == "rain" else 'NONE'
+    if kind == "rain":
+        settings.phase_factor = 0.0
+    system.point_cache.frame_start = int(math.floor(first))
+    system.point_cache.frame_end = scene.frame_end
+    sky["aif_weather"] = kind
+    bpy.context.view_layer.update()
+    return sky
+
+
+def clouds(cover=0.5, height=60.0, size=800.0, scale=80.0, color="#f0f0f0", drift=(3.0, 0.0),
+           seed=0, name="Clouds"):
+    """A layer of clouds height meters up, size meters square: soft-edged white puffs about
+    scale meters across over a share cover (0 to 1) of the sky, moving drift (x, y) m/s (keyed
+    over the frame range). They cast shadows from the sun. A plane, no volume: fast in EEVEE
+    and Cycles. Again: replaced. Returns it."""
+    if not 0 <= cover <= 1 or height <= 0 or size <= 0 or scale <= 0:
+        raise ValueError("clouds: cover 0 to 1, height, size and scale over 0, not {!r}, {!r}, "
+                         "{!r}, {!r}".format(cover, height, size, scale))
+    _remove([ob for ob in (bpy.data.objects.get(name),) if ob is not None])
+    half = size / 2
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([(-half, -half, 0), (half, -half, 0), (half, half, 0), (-half, half, 0)],
+                     [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    ob.location = (0.0, 0.0, height)
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    rng = random.Random(seed)
+    # The noise in meters (object space), one puff about `scale` across; the threshold from the
+    # cover: more cover, more of the noise counts as cloud.
+    low = 0.62 - 0.32 * cover
+    found = nodes(mat, '''
+coords = Coords()
+move = Mapping(coords.Object, Location=({ox}, {oy}, 0), Scale=({s}, {s}, {s}))
+puff = Noise(move, Scale=1.0, Detail=6, Roughness=0.55)
+alpha = MapRange(puff.Fac, From_Min={low}, From_Max={high})
+surface = Principled(Base_Color="{color}", Roughness=1.0, Alpha=alpha,
+                     Emission_Color="{color}", Emission_Strength=0.5)
+Output(Surface=surface)
+'''.format(ox=rng.uniform(-500, 500), oy=rng.uniform(-500, 500), s=1.0 / scale, low=low,
+           high=low + 0.12, color=color))
+    ob.data.materials.append(mat)
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = 'DITHERED'
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    span = max(1, scene.frame_end - scene.frame_start)
+    move = found["move"]
+    start = Vector(move.inputs["Location"].default_value)
+    if drift[0] or drift[1]:
+        for frame, seconds in ((scene.frame_start, 0.0), (scene.frame_end, span / fps)):
+            # Moving the noise back moves the clouds forward.
+            move.inputs["Location"].default_value = (start.x - drift[0] * seconds,
+                                                     start.y - drift[1] * seconds, 0.0)
+            move.inputs["Location"].keyframe_insert("default_value", frame=frame)
+        for curve in _fcurves(mat.node_tree):
+            for point in curve.keyframe_points:
+                point.interpolation = 'LINEAR'
+            curve.extrapolation = 'LINEAR'
+    ob.visible_shadow = True
+    return ob
+
+
+def terrain_mat(name="Ground", low="#567d38", high="#7d776c", steep="#6b6052", snow=None,
+                sand=None, heights=(0.0, 10.0), slope=35):
+    """A material for ground (terrain(), from_heightmap()) colored by where it is in the world:
+    low at heights[0] to high at heights[1] meters, broken up by noise; steep (rock) where it
+    tilts more than slope degrees; snow: a color on the flatter parts over 80 % of the way up;
+    sand: a height in meters, sand colored below it (a beach). A fine bump. Again: rebuilt.
+    Returns it."""
+    if heights[1] <= heights[0]:
+        raise ValueError("terrain_mat: heights is (low, high) meters, high over low, not "
+                         "{!r}".format(heights))
+    if not 0 < slope < 90:
+        raise ValueError("terrain_mat: slope is 0 to 90 degrees, not {!r}".format(slope))
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    h0, h1 = float(heights[0]), float(heights[1])
+    span = h1 - h0
+    text = '''
+geo = ShaderNodeNewGeometry()
+pos = SeparateXYZ(geo.Position)
+grain = Noise(geo.Position, Scale=0.4, Detail=4)
+jitter = MapRange(grain.Fac, To_Min={j0}, To_Max={j1})
+z = Math(pos.Z, jitter, operation="ADD")
+t = MapRange(z, From_Min={h0}, From_Max={h1})
+base = ColorRamp(t, stops=[(0.0, "{low}"), (1.0, "{high}")])
+up = SeparateXYZ(geo.Normal)
+rock = MapRange(up.Z, From_Min={c0}, From_Max={c1})
+rocky = Mix(rock, base, "{steep}", data_type="RGBA")
+'''.format(j0=-0.12 * span, j1=0.12 * span, h0=h0, h1=h1, low=low, high=high,
+           c0=math.cos(math.radians(slope - 5)), c1=math.cos(math.radians(slope + 5)),
+           steep=steep)
+    if snow is not None:
+        text += '''
+cold = MapRange(z, From_Min={s0}, From_Max={s1})
+flat = Math(1.0, rock, operation="SUBTRACT")
+white = Math(cold, flat, operation="MULTIPLY")
+snowy = Mix(white, rocky, "{snow}", data_type="RGBA")
+'''.format(s0=h0 + 0.75 * span, s1=h0 + 0.85 * span, snow=snow)
+    if sand is not None:
+        text += '''
+beach = MapRange(z, From_Min={b1}, From_Max={b0})
+sandy = Mix(beach, {last}, "#d6c49a", data_type="RGBA")
+'''.format(b0=float(sand), b1=float(sand) + 0.4,
+           last="snowy" if snow is not None else "rocky")
+    text += '''
+fine = Noise(geo.Position, Scale=6.0, Detail=8)
+bump = Bump(Strength=0.25, Height=fine.Fac)
+surface = Principled(Base_Color={last}, Roughness=0.92, Normal=bump)
+Output(Surface=surface)
+'''.format(last="sandy" if sand is not None else "snowy" if snow is not None else "rocky")
+    nodes(mat, text)
+    return mat
+
+
+# The kinds of landscape(): terrain height and roughness; ground colors (low, high, steep,
+# snow, sand); trees (count per hectare, kinds); rocks per hectare; sea level as a share of
+# the height (None: no water).
+_LANDSCAPES = {
+    "meadow": (4.0, 0.35, ("#5a8a3a", "#7c8f4a", "#6b6052", None), 6, ("leafy",), 2, None),
+    "forest": (6.0, 0.45, ("#3f6b2c", "#56703a", "#5e5446", None), 80, ("pine", "leafy"), 3,
+               None),
+    "alpine": (26.0, 0.5, ("#4f7a34", "#77736a", "#6a6258", "#f2f4f6"), 15, ("pine",), 4,
+               None),
+    "desert": (6.0, 0.2, ("#d8b47a", "#c99a62", "#a4704a", None), 0, (), 1, None),
+    "island": (8.0, 0.45, ("#4f8a36", "#6d7f44", "#6b6052", None), 8, ("leafy",), 2, 0.3)}
+
+
+def landscape(kind="meadow", size=80.0, seed=0, trees=None, rocks=None, detail=96,
+              name="Landscape", loc=(0, 0, 0)):
+    """A whole landscape size meters square centered on loc: kind "meadow", "forest",
+    "alpine" (snow on the peaks), "desert" (dunes) or "island" (a sea round it, a beach):
+    terrain() with terrain_mat(), trees (plant()) and rocks on the flatter ground; trees,
+    rocks: how many (None: as the kind has them). The same seed the same land. Children of
+    the ground: "NAME Tree N", "NAME Rock N", "NAME Water". Again: replaced. Returns the
+    ground."""
+    if kind not in _LANDSCAPES:
+        raise ValueError("landscape: kind is one of {:s}, not {!r}".format(
+            ", ".join(_LANDSCAPES), kind))
+    if size <= 0:
+        raise ValueError("landscape: size is meters over 0, not {!r}".format(size))
+    height, rough, colors, tree_rate, kinds, rock_rate, sea = _LANDSCAPES[kind]
+    height *= max(0.5, min(2.0, size / 80.0))
+    hectares = size * size / 10000.0
+    trees = int(round(tree_rate * hectares)) if trees is None else int(trees)
+    rocks = int(round(rock_rate * hectares * 4)) if rocks is None else int(rocks)
+    rng = random.Random(seed)
+    _env_children_remove(name)
+    ground = terrain(size, height, seed=seed, detail=detail, roughness=rough, name=name,
+                     loc=(0, 0, 0))
+    level = None
+    mesh = ground.data
+    if kind == "desert":
+        # Dunes: long ridges across the wind, on the rolling ground.
+        offset = rng.uniform(0, 2 * math.pi)
+        for vert in mesh.vertices:
+            x, y = vert.co.x, vert.co.y
+            vert.co.z += height * 0.35 * abs(math.sin(x / size * 9.0 + 0.6 * math.sin(
+                y / size * 5.0) + offset))
+    if sea is not None:
+        # An island: the land falls toward the edges below the sea.
+        level = sea * height
+        for vert in mesh.vertices:
+            far = Vector((vert.co.x, vert.co.y)).length / (size / 2)
+            fall = max(0.0, min(1.0, 1.25 - far))
+            vert.co.z = vert.co.z * fall + (fall - 1.0) * height * 0.6
+    mesh.update()
+    top = max(v.co.z for v in mesh.vertices)
+    bottom = min(v.co.z for v in mesh.vertices)
+    low_c, high_c, steep_c, snow_c = colors
+    mat = terrain_mat(name + " Ground", low_c, high_c, steep_c, snow=snow_c,
+                      sand=level + 0.6 if level is not None else None,
+                      heights=(bottom if level is None else level, top),
+                      slope=30 if kind == "alpine" else 35)
+    mesh.materials.clear()
+    mesh.materials.append(mat)
+    made = []
+    if level is not None:
+        sea_ob = water(name + " Water", size=size * 3, waves=0.15, choppy=0.5,
+                       at=(0, 0, level))
+        made.append(sea_ob)
+    # Places for trees and rocks: on the ground, not too steep, over the sea and under the
+    # snow, apart from each other.
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    snowline = bottom + 0.7 * (top - bottom) if snow_c else None
+
+    def spots(count, gap, steepest):
+        found, tries = [], 0
+        while len(found) < count and tries < count * 60:
+            tries += 1
+            x = rng.uniform(-size * 0.46, size * 0.46)
+            y = rng.uniform(-size * 0.46, size * 0.46)
+            hit, where, normal, _index = ground.ray_cast(Vector((x, y, top + 10.0)),
+                                                         Vector((0.0, 0.0, -1.0)),
+                                                         depsgraph=depsgraph)
+            if not hit or normal.z < math.cos(math.radians(steepest)):
+                continue
+            if level is not None and where.z < level + 1.0:
+                continue
+            if snowline is not None and where.z > snowline:
+                continue
+            if any((where.xy - other.xy).length < gap for other in found):
+                continue
+            found.append(where)
+        return found
+    if trees:
+        masters = {}
+        for i, where in enumerate(spots(trees, 3.0, 25), 1):
+            plant_kind = kinds[(i - 1) % len(kinds)]
+            label = "{:s} Tree {:d}".format(name, i)
+            tall = rng.uniform(5.0, 11.0) if plant_kind == "pine" else rng.uniform(4.0, 8.0)
+            if plant_kind not in masters:
+                masters[plant_kind] = plant(tall, plant_kind, seed=seed + i, name=label,
+                                            loc=where)
+                made.append(masters[plant_kind])
+                continue
+            base = masters[plant_kind]
+            factor = tall / base.dimensions.z if base.dimensions.z else 1.0
+            made.append(dup(base, loc=where, rot=(0, 0, rng.uniform(0, 360)),
+                            scale=(factor,) * 3, name=label))
+    if rocks:
+        stone = bpy.data.materials.get("Stone") or pbr("Stone", "#7a756c", roughness=0.85)
+        first = None
+        for i, where in enumerate(spots(rocks, 1.5, 40), 1):
+            label = "{:s} Rock {:d}".format(name, i)
+            size_r = rng.uniform(0.4, 1.6)
+            if first is None or i <= 3:
+                made.append(rock(size_r, seed=seed + i, mat=stone, name=label,
+                                 loc=where - Vector((0, 0, 0.1 * size_r))))
+                first = made[-1]
+                continue
+            made.append(dup(first, loc=where - Vector((0, 0, 0.1 * size_r)),
+                            rot=(0, 0, rng.uniform(0, 360)),
+                            scale=(size_r / max(first.dimensions),) * 3, name=label))
+    for ob in made:
+        ob["aif_made_by"] = name
+        parent(ob, ground)
+    ground.location = loc
+    ground["aif_landscape"] = kind
+    return ground
 
 
 # -----------------------------------------------------------------------------
@@ -8544,8 +10183,8 @@ def bake():
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
     """Settings of the picture, each left as it is when None: transparent background (PNG and
     EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them as they
-    are now."""
+    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate": slower,
+    for noisy albedo such as depth of field at few samples). Returns them as they are now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:
@@ -8557,7 +10196,15 @@ def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
             if engine is not None and hasattr(engine, "time_limit"):
                 engine.time_limit = float(time_limit)
     if denoise is not None and hasattr(scene, "cycles"):
+        # "accurate": the guiding passes cleaned the slow, careful way (noisy albedo, depth of
+        # field at few samples); "fast": the default of render_setup.
+        kind = str(denoise).lower() if isinstance(denoise, str) else None
+        if kind is not None and kind not in ("accurate", "fast"):
+            raise ValueError("denoise is True, False, \"fast\" or \"accurate\", not {!r}"
+                             .format(denoise))
         scene.cycles.use_denoising = bool(denoise)
+        if kind:
+            scene.cycles.denoising_prefilter = kind.upper()
     # EEVEE has a time limit from Blender 5.3 on, Cycles before.
     limits = [engine.time_limit for engine in (scene.eevee, getattr(scene, "cycles", None))
               if engine is not None and hasattr(engine, "time_limit")]
@@ -8746,9 +10393,12 @@ def _post_scene_nodes(scene, amounts):
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
            ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
-           ".usd": ("wm.usd_import", {}), ".usda": ("wm.usd_import", {}),
-           ".usdc": ("wm.usd_import", {}), ".usdz": ("wm.usd_import", {}),
-           ".abc": ("wm.alembic_import", {}),
+           # The scene keeps its frames: USD and Alembic readers set them to the file's (0-0).
+           ".usd": ("wm.usd_import", {"set_frame_range": False}),
+           ".usda": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdc": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdz": ("wm.usd_import", {"set_frame_range": False}),
+           ".abc": ("wm.alembic_import", {"set_frame_range": False}),
            # Motion capture: an armature with its motion, the scene's frames and fps kept.
            ".bvh": ("import_anim.bvh", {"update_scene_fps": False,
                                         "update_scene_duration": False})}
@@ -8947,6 +10597,35 @@ def _drawing_fails(scene):
     return hasattr(gpu_module, "init") and _gpu_device() is None
 
 
+# Set while look renders its preview (_previewing): on a software GPU Cycles draws it in place
+# of EEVEE (_slow_preview).
+_PREVIEW = []
+
+
+@contextlib.contextmanager
+def _previewing():
+    """While it lasts, a render is a preview (look, critique): on a software GPU Cycles stands in
+    for EEVEE (_slow_preview)."""
+    _PREVIEW.append(True)
+    try:
+        yield
+    finally:
+        _PREVIEW.pop()
+
+
+def _slow_preview(scene):
+    """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
+    EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
+    Not where toon materials are (Cycles has no Shader to RGB), not with
+    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine. Blender 4.x knows
+    its GPU only after its first picture (no gpu.init): until then EEVEE draws there."""
+    if not _PREVIEW or scene.render.engine not in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
+        return False
+    if os.environ.get("BLENDER_AI_FIRST_PREVIEW", "").strip().lower() == "eevee":
+        return False
+    return _gpu_device() == "SOFTWARE" and not _toon_materials()
+
+
 @contextlib.contextmanager
 def _stand_in(scene):
     """Cycles on the CPU renders for a while where the scene's engine needs a GPU this Blender
@@ -8956,9 +10635,12 @@ def _stand_in(scene):
     emission override, one sample. Workbench shaded (look --fast, --shading) and EEVEE render
     the scene's materials and lights at low samples: the layout, not the Workbench look."""
     engine = scene.render.engine
+    slow = False
     if not _drawing_fails(scene):
-        yield
-        return
+        slow = _slow_preview(scene)
+        if not slow:
+            yield
+            return
     import _cycles
     cycles = scene.cycles
     denoise = bool(getattr(_cycles, "with_openimagedenoise", False))
@@ -8984,11 +10666,19 @@ def _stand_in(scene):
                     (scene.render, "dither_intensity", 0.0)]
         changes += [(layer, "material_override", override) for layer in scene.view_layers]
     elif engine == 'BLENDER_WORKBENCH':
-        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
-        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
-    if engine not in _STOOD_IN:
+        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
+    if slow:
+        if "preview" not in _STOOD_IN:
+            import sys
+            _STOOD_IN.add("preview")
+            print("software GPU only: Cycles on the CPU draws look's preview in place of EEVEE, "
+                  "seconds faster; render and still keep EEVEE", file=sys.stderr)
+    elif engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
         # On stderr: the commands (look, render) leave out what Blender prints.
@@ -10736,11 +12426,12 @@ def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
     return [True, "\n".join(lines) + ("\n" if csv else "")]
 
 
-def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None):
-    """The import command: load(), then one line on what came in."""
+def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None, look=None):
+    """The import command: load(), then one line on what came in; look: a picture of it alone."""
     root = load(path, size, ground, at, name)
     obs = [ob for ob in _asset_tree(root) if ob is not root]
-    low, _high = _asset_box(obs)
+    if look:
+        _alone_picture(obs, look)
     return "{:s}: {:s}{:s}".format(root.name, _asset_facts(obs),
                                    ", on the ground" if ground else "")
 
@@ -10775,17 +12466,14 @@ _KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
           ".abc": (True, True, False)}
 
 
-def aif_export(path, pattern=None, modifiers=True):
+def aif_export(path, pattern=None, modifiers=True, look=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
     file by its ending, then read back into the file and compared, and what was read removed
-    again. Returns one line."""
+    again; look: a picture of what was read back, alone. Returns one line."""
     import fnmatch
-    ending = os.path.splitext(path)[1].lower()
-    if ending not in _EXPORT:
-        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    _export_ending(path)
     scene = bpy.context.scene
-    obs = [ob for ob in scene.objects if ob.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META',
-                                                     'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+    obs = [ob for ob in scene.objects if ob.type in _EXPORTED
            and (pattern is None or fnmatch.fnmatchcase(ob.name, pattern))]
     if pattern is not None:
         # The objects named and what hangs below them.
@@ -10793,6 +12481,73 @@ def aif_export(path, pattern=None, modifiers=True):
     if not any(ob.type == 'MESH' for ob in obs):
         raise ValueError("nothing to export{:s}: no mesh".format(
             "" if pattern is None else " matches " + pattern))
+    return _export_checked(path, obs, modifiers, look)
+
+
+# The kinds of objects an export takes along.
+_EXPORTED = {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META', 'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+# The kinds of data an importer brings in besides objects: removed with what was read.
+_IMPORTED_DATA = ("meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+                  "curves", "node_groups", "textures", "collections", "cache_files", "fonts")
+
+
+def _export_ending(path):
+    ending = os.path.splitext(path)[1].lower()
+    if ending not in _EXPORT:
+        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    return ending
+
+
+def _data_now():
+    """What bpy.data holds of the kinds an import brings: to remove what one brought later."""
+    return set(bpy.data.objects), {kind: set(getattr(bpy.data, kind)) for kind in _IMPORTED_DATA
+                                   if hasattr(bpy.data, kind)}
+
+
+def _data_back(before):
+    """Remove the objects that came after _data_now(), and the data they left unused."""
+    objects, datas = before
+    came = [ob for ob in bpy.data.objects if ob not in objects]
+    if came:
+        bpy.data.batch_remove(came)
+    # Twice: a mesh frees its materials, a material its images.
+    for _round in range(3):
+        for kind, known in datas.items():
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
+            if extra:
+                bpy.data.batch_remove(extra)
+
+
+def _read_in(path):
+    """The objects of a model file (by its ending, or a .blend's), into the scene as they are:
+    no empty above them, not moved or scaled. Returns them."""
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    ending = os.path.splitext(full)[1].lower()
+    if ending != ".blend" and ending not in _IMPORT:
+        raise ValueError("can not import {!r}: {:s} .blend".format(
+            ending, " ".join(sorted(_IMPORT))))
+    _object_mode()
+    before = set(bpy.data.objects)
+    if ending == ".blend":
+        with bpy.data.libraries.load(full, link=False) as (source, into):
+            into.objects = list(source.objects)
+        for ob in into.objects:
+            if ob is not None and ob.name not in bpy.context.collection.objects:
+                bpy.context.collection.objects.link(ob)
+    else:
+        import io
+        operator, settings = _IMPORT[ending]
+        with contextlib.redirect_stdout(io.StringIO()):
+            _asset_op(operator)(filepath=full, **settings)
+    return [ob for ob in bpy.data.objects if ob not in before]
+
+
+def _export_checked(path, obs, modifiers=True, look=None):
+    """obs into a file by its ending, read back and compared, what was read removed again;
+    look: a picture of what was read back. Returns one line."""
+    ending = _export_ending(path)
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
     if not modifiers:
@@ -10808,19 +12563,17 @@ def aif_export(path, pattern=None, modifiers=True):
     with ctx(obs):
         _asset_op(operator)(filepath=full, **settings)
     # Read back: what came in is compared and removed, with its data.
-    before = set(bpy.data.objects)
-    datas = {kind: set(getattr(bpy.data, kind)) for kind in ("meshes", "materials", "images",
-                                                            "cameras", "lights", "actions")}
+    before = _data_now()
     _object_mode()
     with _frames_kept():
         _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before]
+    came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
-    bpy.data.batch_remove(came)
-    for kind, known in datas.items():
-        extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
-        if extra:
-            bpy.data.batch_remove(extra)
+    try:
+        if look:
+            _alone_picture(came, look)
+    finally:
+        _data_back(before)
     facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
     keeps = _KEEPS.get(ending, (True, True, True))
     if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
@@ -10829,6 +12582,146 @@ def aif_export(path, pattern=None, modifiers=True):
             ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
             if lost else "")
     return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+
+
+def aif_convert(source, path, modifiers=True, look=None):
+    """export --from: a model file into another format, the scene as it was before. The file
+    is read in, written as path, read back and compared, and all of it removed. One line."""
+    if os.path.abspath(source) == os.path.abspath(path):
+        raise ValueError("--from and the file are the same: {:s}".format(path))
+    _export_ending(path)
+    before = _data_now()
+    try:
+        obs = [ob for ob in _read_in(source) if ob.type in _EXPORTED]
+        if not any(ob.type == 'MESH' for ob in obs):
+            raise ValueError("{:s} has no mesh to export".format(source))
+        line = _export_checked(path, obs, modifiers, look)
+    finally:
+        _data_back(before)
+    return line.replace(path + ":", "{:s} from {:s}:".format(path, source), 1)
+
+
+def _missing_images(images):
+    """Names of the files of images that are neither packed nor there."""
+    gone = []
+    for image in images:
+        if image.source != 'FILE' or image.packed_file is not None:
+            continue
+        where = bpy.path.abspath(image.filepath) if image.filepath else ""
+        if not where or not os.path.isfile(where):
+            gone.append(os.path.basename(image.filepath) or image.name)
+    return sorted(set(gone))
+
+
+def aif_probe(path, look=None):
+    """import --probe: what a model file holds, without keeping it: objects by kind, faces,
+    materials, textures (and those missing), size, animation, bones, and a hint where the size
+    looks like centimeters or millimeters. look: a picture of it alone. Lines."""
+    before = _data_now()
+    try:
+        obs = _read_in(path)
+        if not obs:
+            raise RuntimeError("{:s} holds no objects".format(path))
+        kinds = {}
+        for ob in obs:
+            kinds[ob.type.lower()] = kinds.get(ob.type.lower(), 0) + 1
+        lines = ["{:s}: {:s}".format(path, _asset_facts(obs)) + " ({:s})".format(", ".join(
+            "{:d} {:s}".format(n, kind) for kind, n in sorted(kinds.items(), key=lambda k: -k[1])))]
+        new_images = [i for i in bpy.data.images if i not in before[1].get("images", ())]
+        if new_images:
+            gone = _missing_images(new_images)
+            lines.append("textures: {:d}{:s}".format(len(new_images), "; missing: " + ", ".join(
+                gone[:5]) + (" and {:d} more".format(len(gone) - 5) if len(gone) > 5 else "")
+                if gone else ""))
+        actions = [a for a in bpy.data.actions if a not in before[1].get("actions", ())]
+        if actions:
+            first = min(a.frame_range[0] for a in actions)
+            last = max(a.frame_range[1] for a in actions)
+            lines.append("animation: {:d} actions, frames {:d}-{:d} ({:s})".format(
+                len(actions), int(first), int(last), ", ".join(
+                    re.sub(r"\.\d{3}$", "", a.name) for a in actions[:4]) +
+                (" ..." if len(actions) > 4 else "")))
+        for ob in obs:
+            if ob.type == 'ARMATURE':
+                lines.append("armature {:s}: {:d} bones".format(ob.name, len(ob.data.bones)))
+        # Without the .001 that a name in the scene gave them: as the file names them.
+        names = [re.sub(r"\.\d{3}$", "", ob.name) for ob in obs if ob.parent not in obs]
+        lines.append("top: " + ", ".join(names[:6]) + (
+            " and {:d} more".format(len(names) - 6) if len(names) > 6 else ""))
+        low, high = _asset_box(obs)
+        side = max(high - low)
+        if side > 50:
+            lines.append("{:s} m across: made in {:s}? import --size S sets the size".format(
+                _num(side), "millimeters" if side > 500 else "centimeters"))
+        elif 0 < side < 0.05:
+            lines.append("{:s} m across: tiny; import --size S sets the size".format(_num(side)))
+        if look:
+            _alone_picture(obs, look)
+            lines.append("picture: {:s}".format(look))
+    finally:
+        _data_back(before)
+    lines.append("the scene is as it was")
+    return "\n".join(lines)
+
+
+def _alone_picture(obs, path, width=320):
+    """A small picture of these objects alone, from the front left and a bit above, in a light
+    of its own: every other object, the scene's camera, world and render settings are as they
+    were afterwards. Cycles on the CPU, few samples: the same on every machine, GPU or none."""
+    import tempfile
+    scene = bpy.context.scene
+    render = scene.render
+    shown = [ob for ob in obs if _has_surface(ob)]
+    if not shown:
+        raise ValueError("nothing with a surface to show")
+    low, high = _asset_box(shown)
+    middle = (low + high) / 2
+    reach = max(0.01, (high - low).length)
+    cam_data = bpy.data.cameras.new("AIF alone")
+    cam = bpy.data.objects.new("AIF alone", cam_data)
+    sun_data = bpy.data.lights.new("AIF alone", 'SUN')
+    sun_data.energy = 3.0
+    sun = bpy.data.objects.new("AIF alone sun", sun_data)
+    world = bpy.data.worlds.new("AIF alone")
+    for ob in (cam, sun):
+        scene.collection.objects.link(ob)
+    try:
+        cam.location = middle + Vector((1.0, -1.4, 0.8)).normalized() * reach * 2
+        cam.rotation_euler = (middle - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        sun.rotation_euler = (math.radians(40), math.radians(15), math.radians(30))
+        tree = _nodes(world)
+        if tree is not None and "Background" in tree.nodes:
+            tree.nodes["Background"].inputs[0].default_value = (0.45, 0.47, 0.5, 1.0)
+            tree.nodes["Background"].inputs[1].default_value = 1.0
+        else:
+            world.color = (0.45, 0.47, 0.5)
+        keep = set(shown) | {cam, sun}
+        changes = [(ob, "hide_render", True) for ob in scene.objects
+                   if ob not in keep and not ob.hide_render]
+        changes += [(scene, "camera", cam), (scene, "world", world),
+                    (render, "engine", 'CYCLES'), (render, "resolution_x", width),
+                    (render, "resolution_y", width), (render, "resolution_percentage", 100),
+                    (render, "film_transparent", False), (render, "use_border", False),
+                    (render, "filepath", render.filepath),
+                    (scene.cycles, "device", 'CPU'), (scene.cycles, "samples", 16),
+                    (scene.cycles, "use_denoising", False),
+                    (scene.view_settings, "view_transform", 'Standard'),
+                    (scene.view_settings, "look", 'None'),
+                    (scene.view_settings, "exposure", 0.0), (scene.view_settings, "gamma", 1.0)]
+        with tempfile.TemporaryDirectory() as directory:
+            png = os.path.join(directory, "alone.png")
+            with _changed(changes), _png(render.image_settings):
+                bpy.context.view_layer.update()
+                frame(shown, cam, margin=0.08)
+                render.filepath = png
+                bpy.ops.render.render(write_still=True)
+            return aif_save_image(aif_pixels(png)[:, :, :3], path)
+    finally:
+        bpy.data.objects.remove(cam)
+        bpy.data.objects.remove(sun)
+        bpy.data.cameras.remove(cam_data)
+        bpy.data.lights.remove(sun_data)
+        bpy.data.worlds.remove(world)
 
 
 def aif_deliver(path):
@@ -10979,10 +12872,12 @@ def aif_critique(path=None, frame=None, width=320):
     try:
         if frame != now:
             scene.frame_set(frame)
-        if path is None:
+        px = _look_cached(scene, frame, width) if path is None else None
+        if px is None and path is None:
             temp = os.path.join(tempfile.mkdtemp(prefix="aif-critique-"), "look.png")
             aif_look(temp, width=width, frame=frame)
-        px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
+        if px is None:
+            px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
         depsgraph = bpy.context.evaluated_depsgraph_get()
         subjects = _subjects(scene, depsgraph)
         box = _critique_box(scene, camera, subjects) if subjects else None
@@ -11383,17 +13278,66 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
     changes = [(render, "filepath", render.filepath), (render, "resolution_percentage", max(
         1, min(100, math.ceil(100 * width / render.resolution_x))))]
     frame_before = scene.frame_current
+    frame = frame_before if frame is None else frame
     with tempfile.TemporaryDirectory() as directory:
         png = os.path.join(directory, "look.png")
         try:
-            extra = (_shading_settings(scene, shading) if shading else
-                     _fast_settings(scene) if fast else []) + (
-                _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings):
-                aif_render_frame(frame_before if frame is None else frame, png)
+            key = _look_key(scene, frame, (width, bool(fast), crop, shading))
+            pixels = _LOOK_CACHE.get(key) if key else None
+            if pixels is None:
+                extra = (_shading_settings(scene, shading) if shading else
+                         _fast_settings(scene) if fast else
+                         _preview_denoise(scene) + _preview_samples(scene)) + (
+                    _crop_settings(scene, crop, width) if crop else [])
+                with _changed(changes + extra), _png(render.image_settings), _previewing():
+                    aif_render_frame(frame_before if frame is None else frame, png)
+                pixels = _shrink(aif_pixels(png)[:, :, :3], width)
+                _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(_shrink(aif_pixels(png)[:, :, :3], width), path)
+        return aif_save_image(pixels, path)
+
+
+# The last pictures look rendered, by what the frame showed (_frame_print) and how it was
+# looked at: the same look again, or critique after a look, costs no render. Few, small.
+_LOOK_CACHE = {}
+_LOOK_KEEP = 6
+
+
+def _look_key(scene, frame, how):
+    """The key of a look in _LOOK_CACHE: the fingerprint of the frame and `how`; None where the
+    picture can not be known from it (a scene with no camera, an engine of an add-on)."""
+    if scene.camera is None or scene.render.engine not in (
+            'CYCLES', 'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
+        return None
+    try:
+        return (scene.name_full, frame, how, _frame_print(scene, frame))
+    except Exception:
+        return None
+
+
+def _look_keep(key, pixels):
+    if key is None:
+        return
+    _LOOK_CACHE.pop(key, None)
+    _LOOK_CACHE[key] = pixels
+    while len(_LOOK_CACHE) > _LOOK_KEEP:
+        _LOOK_CACHE.pop(next(iter(_LOOK_CACHE)))
+
+
+def _look_cached(scene, frame, width):
+    """A picture look already rendered of the frame as it is now, plain (not fast, cropped or
+    shaded), at least `width` wide, made `width` wide; None if there is none."""
+    if not _LOOK_CACHE:
+        return None
+    key = _look_key(scene, frame, None)
+    if key is None:
+        return None
+    for (name, at, how, mark), pixels in reversed(list(_LOOK_CACHE.items())):
+        if (name, at, mark) == (key[0], key[1], key[3]) and not any(how[1:]) and \
+                how[0] >= width and pixels.shape[1] >= width:
+            return _shrink(pixels, width)
+    return None
 
 
 _FRAME_FILE = re.compile(r"(-?\d+)\.png", re.IGNORECASE)
@@ -11755,7 +13699,11 @@ def _render_frames(frames, path, budget=None):
     _RENDER_TIMES.clear()
     try:
         hulls = _hulls_hidden(scene) if scene.render.engine == 'BLENDER_WORKBENCH' else []
-        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls), \
+        # Cycles keeps what stays the same from frame to frame (the BVH, the shaders, the
+        # textures) instead of building it again for each: the same pixels, a frame of a
+        # turntable 40 % faster. Put back afterwards, which frees that memory again.
+        keep = [(scene.render, "use_persistent_data", True)] if len(frames) > 1 else []
+        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls + keep), \
                 _png(scene.render.image_settings):
             for done, frame in enumerate(frames):
                 if _cancelled():
@@ -11784,6 +13732,33 @@ def _render_frames(frames, path, budget=None):
 RENDER_RECORD = ".aif-render.json"
 
 
+def _preview_denoise(scene):
+    """(owner, name, value) that denoise a picture to look at (look, critique, a draft) the fast
+    way, for a while: BALANCED, the guiding passes cleaned FAST. A third of the time of HIGH and
+    ACCURATE, the same picture at that size. A choice of less (NONE, FAST) stays."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising:
+        return []
+    changes = []
+    if cycles.denoising_prefilter == 'ACCURATE':
+        changes.append((cycles, "denoising_prefilter", 'FAST'))
+    if getattr(cycles, "denoising_quality", None) == 'HIGH':
+        changes.append((cycles, "denoising_quality", 'BALANCED'))
+    return changes
+
+
+def _preview_samples(scene):
+    """(owner, name, value) for a look of a denoised Cycles scene: half the samples, 8 at
+    least. The denoiser hides the difference at a look's size: PSNR 48-50 dB to all samples
+    (turntable, product, night recipes, 0.01 % of pixels more than 0.1 apart), a look 20 to 47 %
+    faster."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising or \
+            cycles.samples <= 8:
+        return []
+    return [(cycles, "samples", max(8, cycles.samples // 2))]
+
+
 def _draft_changes(scene):
     """(owner, name, value) that make a render of the scene a draft, for a while: half its size
     (even, for a video), samples at most _DRAFT_SAMPLES, subdivision at most 1."""
@@ -11802,33 +13777,72 @@ def _draft_changes(scene):
     if hasattr(scene, "cycles"):
         changes.append((scene.cycles, "samples", min(scene.cycles.samples,
                                                      _DRAFT_SAMPLES["CYCLES"])))
-    return changes
+    return changes + _preview_denoise(scene)
+
+
+PRINTS_KEEP = 100
+
+
+def _prints_path(directory):
+    """Where the fingerprints of the frames in directory are kept: in the session folder, so
+    that the folder holds only what render made there (it is often delivered as it is)."""
+    import hashlib
+    key = hashlib.sha1(os.path.realpath(directory).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(_render_log_path()), "prints", key + ".json")
+
+
+def _read_json(path):
+    import json
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _render_record(directory):
+    record = _read_json(os.path.join(directory, RENDER_RECORD))
+    record.pop("prints", None)
+    prints = _read_json(_prints_path(directory))
+    if prints:
+        record["prints"] = prints
+    return record
+
+
+def _write_json(path, data):
     import json
-    try:
-        with open(os.path.join(directory, RENDER_RECORD), encoding="utf-8") as fh:
-            record = json.load(fh)
-        return record if isinstance(record, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".part", path)
 
 
 def _render_record_frames(directory, frames, draft, prints=None):
     """Note in the folder's record which frames are drafts now: `frames` were rendered (or go
     to a job) as drafts or not; and their fingerprints (render --changed), None where none was
-    taken: a later render --changed renders those again."""
-    import json
+    taken: a later render --changed renders those again (kept in the session folder,
+    _prints_path)."""
     record = _render_record(directory)
     known = record.get("prints") or {}
     for frame in frames:
         known.pop(str(frame), None)
         if prints and prints.get(frame):
             known[str(frame)] = prints[frame]
-    record["prints"] = known
-    if not known:
-        record.pop("prints")
+    record.pop("prints", None)
+    keep = _prints_path(directory)
+    with contextlib.suppress(OSError):
+        if known:
+            folder = os.path.dirname(keep)
+            os.makedirs(folder, exist_ok=True)
+            if not os.path.exists(keep):
+                # Of folders rendered to, the newest PRINTS_KEEP keep their prints.
+                old = sorted(os.listdir(folder), key=lambda name: os.path.getmtime(
+                    os.path.join(folder, name)))
+                for name in old[:max(0, len(old) + 1 - PRINTS_KEEP)]:
+                    os.remove(os.path.join(folder, name))
+            _write_json(keep, known)
+        elif os.path.exists(keep):
+            os.remove(keep)
     drafts = set(record.get("draft") or []) - set(frames)
     if draft:
         drafts |= set(frames)
@@ -11839,13 +13853,11 @@ def _render_record_frames(directory, frames, draft, prints=None):
     if not drafts:
         record.pop("draft_size", None)
     path = os.path.join(directory, RENDER_RECORD)
-    if not record.get("draft") and set(record) <= {"draft", "prints"} and not known:
+    if not record.get("draft") and set(record) <= {"draft"}:
         with contextlib.suppress(OSError):
             os.remove(path)
         return
-    with open(path + ".part", "w", encoding="utf-8") as fh:
-        json.dump(record, fh)
-    os.replace(path + ".part", path)
+    _write_json(path, record)
 
 
 def _rna_values(struct, depth=1):
@@ -11919,6 +13931,64 @@ def _compositor_print(scene, seen):
                        getattr(scene, "node_tree", None), seen)
 
 
+# The value of an attribute by its type: (the name foreach_get reads, numbers in one).
+# (the name foreach_get reads, numbers in one, their type): Blender 4.2 takes only a buffer of
+# the attribute's own type.
+_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1, "f4"), "INT": ("value", 1, "i4"),
+                     "BOOLEAN": ("value", 1, "?"), "INT8": ("value", 1, "i1"),
+                     "FLOAT2": ("vector", 2, "f4"), "INT32_2D": ("value", 2, "i4"),
+                     "FLOAT_VECTOR": ("vector", 3, "f4"), "FLOAT_COLOR": ("color", 4, "f4"),
+                     "BYTE_COLOR": ("color", 4, "f4"), "QUATERNION": ("value", 4, "f4"),
+                     "FLOAT4X4": ("value", 16, "f4")}
+
+
+def _attributes_print(data):
+    """The attributes of a mesh as bytes: name, domain, type and values (positions too)."""
+    import numpy as np
+    parts = []
+    for attribute in data.attributes:
+        if attribute.name.startswith("."):
+            # Blender's own: what is selected, and the corners and edges (in the print as such).
+            continue
+        parts.append(repr((attribute.name, attribute.domain, attribute.data_type)).encode())
+        key, size, kind = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0, None))
+        if key is None:
+            parts.append(b"?")
+            continue
+        values = np.empty(len(attribute.data) * size, dtype=kind)
+        try:
+            attribute.data.foreach_get(key, values)
+        except (TypeError, RuntimeError, AttributeError):
+            # One by one: slower, the same values.
+            values = repr([tuple(v) if hasattr(v, "__len__") else v for v in (
+                getattr(item, key, None) for item in attribute.data)]).encode()
+        parts.append(values if isinstance(values, bytes) else values.tobytes())
+    return b"".join(parts)
+
+
+# Objects whose look _frame_print knows in full: their geometry, place and data. Hair, curves,
+# volumes, point clouds and particles it does not: render renders every frame of such a scene.
+_PRINTED_TYPES = ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+
+
+def _print_complete(scene):
+    """True where _frame_print sees all that changes the picture: only objects of
+    _PRINTED_TYPES render, no particle systems, no picture made or painted in Blender (its
+    pixels are not in the print, a file's time and size are)."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for instance in depsgraph.object_instances:
+        ob = instance.object
+        if ob.original.hide_render:
+            continue
+        if ob.type not in _PRINTED_TYPES or getattr(ob, "particle_systems", None):
+            return False
+    for image in bpy.data.images:
+        if image.users and image.type != 'RENDER_RESULT' and (
+                image.source == 'GENERATED' or image.packed_file is not None or image.is_dirty):
+            return False
+    return True
+
+
 def _frame_print(scene, frame):
     """A fingerprint of what the scene shows in the frame: the render settings, the world and
     the compositor, and of each object that renders: its place, its evaluated geometry (points,
@@ -11936,7 +14006,7 @@ def _frame_print(scene, frame):
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
-    materials = {}
+    materials, meshes = {}, set()
     for instance in depsgraph.object_instances:
         ob = instance.object
         if ob.original.hide_render:
@@ -11952,11 +14022,14 @@ def _frame_print(scene, frame):
             corners = np.empty(len(data.loops), dtype=np.int32)
             data.loops.foreach_get("vertex_index", corners)
             digest.update(corners.tobytes())
-            layer = data.uv_layers.active
-            if layer is not None:
-                uvs = np.empty(len(layer.data) * 2, dtype=np.float32)
-                layer.data.foreach_get("uv", uvs)
-                digest.update(uvs.tobytes())
+            # Every attribute: UVs, smooth or sharp faces, material of each face, colors. Of
+            # the mesh as it is set too: a change that tagged nothing for an update (foreach_set
+            # in Blender 4.x) is not in the evaluated one yet, a render sees it.
+            digest.update(_attributes_print(data))
+            base = ob.original.data
+            if base is not None and base.name_full not in meshes:
+                meshes.add(base.name_full)
+                digest.update(_attributes_print(base))
         elif ob.type in ('LIGHT', 'CAMERA') or data is not None:
             digest.update(repr(_rna_values(data, 0)).encode("utf-8"))
         for slot in ob.material_slots:
@@ -11976,7 +14049,8 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
     """Render the frames start to end (those of the scene by default) as DIR/0001.png and so on.
     `every`: every Nth frame only. `missing`: only those that have no file yet. `draft`: at half
     the size, fewer samples (_draft_changes), the scene stays as it is. `changed`: only those
-    whose fingerprint (_frame_print) differs from that of their file. Returns how many frames
+    whose fingerprint (_frame_print) differs from that of their file; "auto": so where the
+    print sees all of the scene (_print_complete), else all. Returns how many frames
     were rendered; with a `budget` (seconds, _render_frames) [rendered, of how many]; with
     `changed` [rendered, of how many, kept as they were]."""
     scene = bpy.context.scene
@@ -11987,8 +14061,12 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
         return os.path.join(directory, "{:04d}.png".format(frame))
     frames = [frame for frame in range(start, end + 1, every)
               if not (missing and os.path.exists(path(frame)))]
+    asked = changed
     with _changed(_draft_changes(scene) if draft else []):
         prints, kept = {}, 0
+        if changed == "auto":
+            # Unless the scene has what the print does not see: then all frames again.
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
@@ -12011,8 +14089,9 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
             # The frames after the first: the first also loads shaders and the scene's data.
             _render_log("render", _render_key(scene),
                         (seconds - first) / (count - 1) if count > 1 else seconds)
-    if changed:
-        return [done, len(frames), kept]
+    if asked:
+        # The last: whether the prints were used (asked "auto": only where they see all).
+        return [done, len(frames), kept, bool(changed)]
     return [done, len(frames)] if budget else done
 
 
@@ -12031,6 +14110,8 @@ def aif_detach(directory, blend, start=None, end=None, every=1, missing=False, d
               if not (missing and os.path.exists(path(frame)))]
     with _changed(_draft_changes(scene) if draft else []):
         prints = {}
+        if changed == "auto":
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
