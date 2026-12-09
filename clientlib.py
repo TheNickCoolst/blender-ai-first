@@ -100,7 +100,13 @@ def pid_alive(pid):
     # Seen where the first process of a container does not reap orphans.
     try:
         with open("/proc/{:d}/stat".format(pid), encoding="utf-8") as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+            # Z: ended, not waited for yet; X: being waited for right now.
+            return fh.read().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except (FileNotFoundError, ProcessLookupError):
+        # Where there is /proc: waited for between the kill and the open or the read (systemd
+        # does at once). Taken for alive, a stop that worked looked failed in tests.
+        if os.path.isdir("/proc/self"):
+            return False
     except (OSError, IndexError):
         pass
     if sys.platform == "darwin":
