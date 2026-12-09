@@ -427,6 +427,8 @@ Again: replaced. Most key only what they move: the rest stays yours to key.
       around its own axes; with frame: keyed there
   ik(arm, bone, chain=2, pole=None)   bone (a shin, a forearm) and its parent bend to reach an
       empty "IK <bone>" at its tail: move or key it; pole: where the knee or elbow points
+  silhouette(objects=None, picture=None, wide=160)   does the pose read in black alone: how
+      solid the outline is, gaps through it, cut off; picture: the outline
 Vertices that bone heat misses go to their nearest bone. check: W volume-loss where skin
 thins at a bent joint.
 ## characters: people, faces, motion capture, animals
@@ -505,7 +507,8 @@ Rain, snow, clouds: help outdoors.
       even with hair, particles); --every N: every Nth; --missing: those without a file;
       --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
       A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
-  jobs [--cancel ID]   background renders: frames done, time left; --cancel all
+  jobs [--cancel ID]   background renders: frames done, time left; --cancel all; a crashed one
+      starts again (twice at most) with the frames it had not written
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   film(transparent=None, motion_blur=None, time_limit=None, denoise=None)   picture settings,
       None leaves one as it is; time_limit: seconds a frame may take, Cycles (EEVEE 5.3+)
@@ -17574,25 +17577,18 @@ def _srgb_code(code):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def aif_visible(frame=None, width=160):
-    """How much of the picture each object covers, by a flat render with one color per object:
-    numbers instead of a picture. Objects in front of the camera that cover nothing are hidden
-    behind others. Returns one line."""
+def _object_labels(scene, obs, width, frame=None):
+    """Which object each pixel of the camera's picture shows, by a flat render with one color per
+    object, `width` pixels across: an array of indexes into obs, -1 for the background (rows from
+    the top). At most 215 objects tell apart."""
     import tempfile
     import numpy as np
-    scene = bpy.context.scene
-    if scene.camera is None:
-        raise RuntimeError("no camera: make one with camera(...)")
-    obs = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render]
-    if not obs:
-        return "no objects"
-    if len(obs) > 215:
-        obs = obs[:215]
+    obs = obs[:215]
     codes = {}
     changes = [(ob, "color", None) for ob in obs]
     for index, ob in enumerate(obs):
         code = (40 + (index % 6) * 40, 40 + (index // 6 % 6) * 40, 40 + (index // 36) * 40)
-        codes[code] = ob.name
+        codes[code] = index
         changes[index] = (ob, "color", tuple(_srgb_code(c) for c in code) + (1.0,))
     render = scene.render
     shading = scene.display.shading
@@ -17621,15 +17617,32 @@ def aif_visible(frame=None, width=160):
                 image.color_mode = mode
                 scene.frame_set(now)
         pixels = aif_pixels(path)
-    total = pixels.shape[0] * pixels.shape[1]
+    labels = np.full(pixels.shape[:2], -1, dtype=int)
     alpha = pixels[:, :, 3] > 0.5
     rgb = np.round(pixels[:, :, :3][alpha] * 255).astype(int)
     keys = np.array(list(codes), dtype=int)
-    counts = {}
     if len(rgb):
         nearest = np.abs(rgb[:, None, :] - keys[None, :, :]).sum(axis=2).argmin(axis=1)
-        for index, count in zip(*np.unique(nearest, return_counts=True)):
-            counts[codes[tuple(keys[index])]] = int(count)
+        labels[alpha] = np.array([codes[tuple(k)] for k in keys])[nearest]
+    return labels
+
+
+def aif_visible(frame=None, width=160):
+    """How much of the picture each object covers, by a flat render with one color per object:
+    numbers instead of a picture. Objects in front of the camera that cover nothing are hidden
+    behind others. Returns one line."""
+    import numpy as np
+    scene = bpy.context.scene
+    if scene.camera is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    obs = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render][:215]
+    if not obs:
+        return "no objects"
+    labels = _object_labels(scene, obs, width, frame)
+    total = labels.size
+    counts = {}
+    for index, count in zip(*np.unique(labels[labels >= 0], return_counts=True)):
+        counts[obs[index].name] = int(count)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     camera = scene.camera.evaluated_get(depsgraph)
     hidden = sorted(ob.name for ob in obs if ob.name not in counts and
@@ -17639,7 +17652,7 @@ def aif_visible(frame=None, width=160):
     if len(counts) > 8:
         parts.append("{:d} more".format(len(counts) - 8))
     line = ", ".join(parts) or "nothing"
-    line += "; background {:s}%".format(_num(100.0 * (total - int(alpha.sum())) / total))
+    line += "; background {:s}%".format(_num(100.0 * int((labels < 0).sum()) / total))
     if hidden:
         line += "; in view but hidden behind others: " + ", ".join(hidden[:6])
     return line
@@ -17910,6 +17923,101 @@ def reference(path, objects=None, picture=None):
     return "\n".join(lines)
 
 
+def _filled(mask):
+    """The mask with every row and every column filled between its first and last pixel, and
+    of the two the part both fill: about the convex outline, for how solid a shape is."""
+    import numpy as np
+    out = []
+    for m in (mask, mask.T):
+        filled = np.zeros_like(m)
+        for i, line in enumerate(m):
+            hit = np.flatnonzero(line)
+            if len(hit):
+                filled[i, hit[0]:hit[-1] + 1] = True
+        out.append(filled)
+    return out[0] & out[1].T
+
+
+def _holes(mask, least):
+    """Gaps through the shape: background regions that do not reach the picture's border, of
+    `least` pixels or more. Returns their sizes, biggest first."""
+    import numpy as np
+    open_ = ~mask
+    tall, wide = mask.shape
+    seen = np.zeros_like(mask)
+    sizes = []
+    for start in zip(*np.nonzero(open_)):
+        if seen[start]:
+            continue
+        stack, size, border = [start], 0, False
+        seen[start] = True
+        while stack:
+            y, x = stack.pop()
+            size += 1
+            border = border or y in (0, tall - 1) or x in (0, wide - 1)
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < tall and 0 <= nx < wide and open_[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        if not border and size >= least:
+            sizes.append(size)
+    return sorted(sizes, reverse=True)
+
+
+def silhouette(objects=None, picture=None, wide=160):
+    """Does the subject read as a shape in black alone, as a pose should: its outline in the
+    camera's picture, how much of the picture and of its own box it fills, how solid it is (a
+    blob reads badly: arms against the body, a figure seen from the front) and the gaps that go
+    through it (light between arm and body, between the legs). objects: the subject (default:
+    what frame() fits). picture: the outline black on white. Returns lines."""
+    import numpy as np
+    scene = bpy.context.scene
+    if scene.camera is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    if objects is None:
+        obs = _subjects(scene, bpy.context.evaluated_depsgraph_get())
+    else:
+        obs = [bpy.data.objects[o] if isinstance(o, str) else o for o in (
+            [objects] if isinstance(objects, (str, bpy.types.Object)) else objects)]
+    obs = [ob for ob in obs if _has_surface(ob)]
+    if not obs:
+        raise ValueError("silhouette: no object with a surface")
+    mask = _silhouette(scene, obs, int(wide))
+    tall = mask.shape[0]
+    area = int(mask.sum())
+    if not area:
+        return "nothing of it in the picture: frame() the objects"
+    box = _mask_box(mask)
+    solid = area / max(1, int(_filled(mask).sum()))
+    holes = _holes(mask, max(4, area // 200))
+    lines = ["outline: {:.0f}% of the picture, {:.0f}% of its box; solid {:.2f} (1: a convex "
+             "blob){:s}".format(100 * area / mask.size, 100 * area / max(1, box[2] * box[3] *
+                                                                        mask.size), solid,
+                               "; {:d} gap{:s} through it".format(len(holes), "s" * (
+                                   len(holes) > 1)) if holes else "")]
+    cut = [side for side, edge in (("left", mask[:, 0]), ("right", mask[:, -1]),
+                                   ("top", mask[0]), ("bottom", mask[-1])) if edge.any()]
+    if cut:
+        lines.append("- cut off at the {:s} edge: frame() or a step back, unless meant".format(
+            " and ".join(cut)))
+    if solid > 0.85 and not holes:
+        lines.append("- reads as a blob: in black alone nothing tells what it is; free the "
+                     "arms and legs from the body, turn it a quarter to the camera, or raise "
+                     "the camera")
+    elif solid > 0.85:
+        lines.append("+ gaps let light through, but the outer shape is plain: a limb that "
+                     "reaches out reads better")
+    else:
+        lines.append("+ a clear shape: parts reach out{:s}".format(
+            " and light shows through it" if holes else
+            "; a gap through it (an arm off the body) reads better still"))
+    if picture:
+        shade = np.where(mask, 0.0, 1.0)
+        aif_save_image(np.repeat(shade[:, :, None], 3, axis=2), os.path.abspath(picture))
+        lines.append("{:s}: the outline, black on white".format(picture))
+    return "\n".join(lines)
+
+
 def match_camera(reference, objects=None, reach=20):
     """Turn the scene camera so the objects' outline matches the one in a reference picture
     (a photo or render with alpha, or on a plain background): pan and tilt, at most reach
@@ -18083,6 +18191,11 @@ def aif_critique(path=None, frame=None, width=320):
                 later = (other, _critique_box(scene, camera, subjects))
                 scene.frame_set(frame)
         right = camera.matrix_world.to_3x3().col[0].normalized()
+        # Which object each pixel shows, for the light on each subject.
+        labels, shown = None, []
+        if len(subjects) > 1:
+            shown = [ob for ob in scene.objects if _has_surface(ob) and not ob.hide_render]
+            labels = _object_labels(scene, shown, px.shape[1], frame)
     finally:
         if scene.frame_current != now:
             scene.frame_set(now)
@@ -18175,6 +18288,8 @@ def aif_critique(path=None, frame=None, width=320):
             _num(lit), _num(mean), _num(100 * white))))
         if mean < 0.12:
             found.append(("~", "low key", "low key: a dark picture with lit subjects"))
+        if labels is not None:
+            found += _critique_light(px, luma, labels, shown, subjects)
     magenta, spread, grain = _picture_faults(px)
     if magenta > 0.01:
         found.append(("-", "missing", "{:s}% bright magenta: Blender's color of an image "
@@ -18206,6 +18321,35 @@ def aif_critique(path=None, frame=None, width=320):
     order = {"-": 0, "~": 1, "+": 2}
     return [head] + ["{:s} {:s}".format(sign, text)
                      for sign, _k, text in sorted(found, key=lambda f: order[f[0]])]
+
+
+def _critique_light(px, luma, labels, shown, subjects):
+    """The subjects that the light misses or burns out while the others are lit well: one line
+    each, worst first, three at most. labels: which of `shown` each pixel shows."""
+    import numpy as np
+    if labels.shape != luma.shape:
+        # A picture of another size (critique FILE): the labels scaled to it.
+        rows = (np.arange(luma.shape[0]) * labels.shape[0] / luma.shape[0]).astype(int)
+        cols = (np.arange(luma.shape[1]) * labels.shape[1] / luma.shape[1]).astype(int)
+        labels = labels[rows][:, cols]
+    found = []
+    wanted = set(subjects)
+    for index, ob in enumerate(shown):
+        mine = labels == index
+        share = float(mine.mean())
+        if ob not in wanted or share < 0.01:
+            continue
+        lit = float(luma[mine].mean())
+        white = float((px[mine].min(axis=1) > 0.98).mean())
+        if lit < 0.06:
+            found.append((lit, ("-", "unlit", "{:s} is in the dark ({:s}) while the rest is lit: "
+                                "a light aimed at it, light(\"AREA\", ..., target=\"{:s}\"), or a "
+                                "lighter color".format(ob.name, _num(lit), ob.name))))
+        elif white > 0.4:
+            found.append((-white, ("-", "burnt", "{:s} burns out: {:s}% of it clipped white; "
+                                   "less light on it or a darker color".format(
+                                       ob.name, _num(100 * white)))))
+    return [line for _key, line in sorted(found, key=lambda f: f[0])[:3]]
 
 
 def aif_imgstats(path):

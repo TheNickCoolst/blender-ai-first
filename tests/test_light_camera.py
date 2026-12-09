@@ -308,6 +308,28 @@ def test_relief():
           found.startswith("nothing in the picture"), str(found))
 
 
+def test_silhouette():
+    new_scene()
+    get('add("plane", pbr("Back", "#888888"), "Ground", size=40)\n'
+        'add("cube", pbr("Red", "#c0392b"), "Box", loc=(0, 0, 1))\n'
+        'camera((0, -8, 1.5), (0, 0, 1))')
+    found = get('result = silhouette()')
+    check("silhouette: a box seen square on reads as a blob, says what to change; the ground "
+          "is not the subject", isinstance(found, str) and "solid 1.00" in found and
+          "reads as a blob" in found and "cut off" not in found, repr(found))
+    get('bpy.data.objects.remove(bpy.data.objects["Box"])\n'
+        'add("torus", pbr("Red", "#c0392b"), "Ring", loc=(0, 0, 1.2), rot=(90, 0, 0))\n'
+        'add("cube", pbr("Red", "#c0392b"), "Arm", loc=(1.6, 0, 1.5), scale=(0.6, 0.1, 0.1))')
+    found = get('result = silhouette(picture="out/outline.png")')
+    check("a ring with an arm: a clear shape, the gap through it found, the picture written",
+          isinstance(found, str) and "1 gap through it" in found and "+ a clear shape" in found
+          and os.path.exists("out/outline.png"), repr(found))
+    get('bpy.data.objects["Arm"].location.x = 4.5')
+    found = get('result = silhouette(["Ring", "Arm"])')
+    check("the arm past the picture's edge: cut off at the right", isinstance(found, str) and
+          "cut off at the right edge" in found, repr(found))
+
+
 def test_help():
     code, text = cli("help", "camera")
     check("help camera: aim, focus, turntable, follow and frame with frames",
@@ -332,7 +354,7 @@ def main():
             for test in (test_lights, test_aim_and_focus, test_turntable, test_follow,
                          test_exposure, test_frame_all, test_match_camera, test_reference,
                          test_relief,
-                         test_help):
+                         test_silhouette, test_help):
                 test()
         finally:
             os.chdir(HERE)

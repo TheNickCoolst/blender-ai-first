@@ -301,17 +301,40 @@ def test_signatures(documented):
 def test_lookup(documented, topics):
     code, out, err = helped("add")
     entry = "\n".join(line[2:] for line in documented.get("add", []))
-    check("help NAME prints just the entry of a helper: its signature and what it does",
-          code == 0 and not err and entry and out == entry + "\n" and out.startswith("add("),
+    check("help NAME prints the entry of a helper: its signature and what it does, then how a "
+          "recipe calls it", code == 0 and not err and entry and out.startswith(entry + "\n") and
+          out.startswith("add(") and "\ne.g. (recipe turntable):\n    table = add(" in out,
           "{:d} characters: {:s}".format(len(out), short(out, 80)))
+    examples = {name: client.recipe_example(name) for name in documented}
+    examples = {name: text for name, text in examples.items() if text}
+    broken = []
+    for name, text in examples.items():
+        code_lines = [line[4:] for line in text.split("\n")[1:]]
+        try:
+            ast.parse("\n".join(code_lines).replace(" ...", ""))
+        except SyntaxError:
+            # A statement longer than 3 lines is cut, its brackets left open.
+            if not text.endswith(" ..."):
+                broken.append(name)
+        if not re.search(r"(?<![\w.])" + re.escape(name) + r"\((?!\))", text):
+            broken.append(name)
+    check("the examples: whole statements of the tested recipes that call the helper with "
+          "arguments (25 or more helpers)", len(examples) >= 25 and not broken,
+          "{:d}; {:s}".format(len(examples), " ".join(broken)))
+    code, out, err = helped("bake")
+    check("a helper the recipes call only without arguments: the entry alone",
+          code == 0 and "e.g." not in out, short(out))
     wrong, sizes = [], {}
     # A process each, as the agent runs them: several at once, each mostly starts Python.
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         answers = dict(zip(documented, pool.map(helped, documented)))
     for name, lines in documented.items():
         code, out, err = answers[name]
-        sizes[name] = len(out)
+        # The entry: the example under it is apart (3 lines at most).
+        sizes[name] = len(out) - len(client.recipe_example(name) or "")
         expected = "\n".join(line[2:] for line in lines) + "\n"
+        if client.recipe_example(name):
+            expected += client.recipe_example(name) + "\n"
         # A name that is also a topic prints the topic, which holds the entry.
         if code or err or (out != expected and not out.startswith(name + ": ")):
             wrong.append(name)
