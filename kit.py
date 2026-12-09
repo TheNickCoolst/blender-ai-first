@@ -463,14 +463,14 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
 Rain, snow, clouds: help outdoors.
 ## render: settings and output
   render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-      device="CPU", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
-      EEVEE, CYCLES (denoised) or WORKBENCH; device GPU: Cycles on the GPU or an error; sizes
+      device="AUTO", quality="final")   engine: AUTO (EEVEE on a real GPU, else Cycles),
+      EEVEE, CYCLES (denoised) or WORKBENCH; device AUTO: an NVIDIA GPU if any; sizes
       even (video); flat_colors: no tone mapping; quality draft: half size, 8 samples
-  render DIR [--start --end --every N --missing --changed --draft --estimate --detach N --wait]
-      frames DIR/0001.png ...; --start/--end N: from, to; --every N: every Nth; --missing:
-      those without a file; --changed: those whose scene changed; --draft: half size, fewer
-      samples; --estimate: the time; --detach N: in N more Blenders, --detach A,B: on these
-      machines (ssh); over 80 s: the first frames here, the rest in the background (--wait: all)
+  render DIR --start --end --every --missing --all --changed --draft --estimate --detach --wait
+      (all optional)   frames DIR/0001.png ...; unchanged ones kept (--all: all; --changed:
+      even with hair, particles); --every N: every Nth; --missing: those without a file;
+      --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
+      A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
   jobs [--cancel ID]   background renders: frames done, time left
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
@@ -1860,13 +1860,73 @@ def _engine(scene, engine, samples):
         scene.cycles.samples = samples
         import _cycles
         scene.cycles.use_denoising = bool(getattr(_cycles, "with_openimagedenoise", False))
+        # The albedo and normal passes that guide the denoiser, cleaned the fast way: at the
+        # samples of an agent's render as good as ACCURATE (PSNR 55 dB), a frame twice as fast
+        # (640x360, 16 samples, 4 cores: 1.8 -> 0.9 s). film(denoise="accurate") goes back.
+        scene.cycles.denoising_prefilter = 'FAST'
+
+
+# The GPU Cycles renders on with device="AUTO", found once: (kind, names) or None.
+_AUTO_GPU = []
+# Kinds whose kernels come ready to run: HIP, Metal and oneAPI build theirs at the first render,
+# minutes, so AUTO leaves them to device="GPU".
+_AUTO_GPU_KINDS = ("OPTIX", "CUDA")
+
+
+def _nvidia_driver():
+    """True where an NVIDIA driver is installed (Linux: /proc/driver/nvidia, Windows: nvcuda.dll):
+    elsewhere device="AUTO" asks Cycles for no GPU at all, which costs nothing and starts no
+    GPU library in a machine that has none (CI runners, macOS)."""
+    import sys
+    if sys.platform.startswith("linux"):
+        return os.path.exists("/proc/driver/nvidia/version")
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        return os.path.exists(os.path.join(root, "System32", "nvcuda.dll"))
+    return False
+
+
+def _auto_gpu():
+    """A real GPU for Cycles, with ready kernels (_AUTO_GPU_KINDS): its kind, else None. Not a
+    virtual machine's (Apple Paravirtual device: a render there never ends), not with
+    BLENDER_AI_FIRST_GPU=off. Asked once a session."""
+    if not _AUTO_GPU:
+        found = None
+        addon = bpy.context.preferences.addons.get("cycles")
+        if addon is not None and not _gpu_off() and _nvidia_driver():
+            prefs = addon.preferences
+            before = prefs.compute_device_type
+            for kind in _AUTO_GPU_KINDS:
+                try:
+                    prefs.compute_device_type = kind
+                except TypeError:
+                    continue
+                # Only this kind: asking all of them starts HIP, oneAPI and Metal too.
+                prefs.get_devices_for_type(kind)
+                devices = [d for d in prefs.devices if d.type == kind and
+                           "paravirtual" not in d.name.lower()]
+                if devices:
+                    found = kind
+                    for device in prefs.devices:
+                        device.use = device in devices
+                    break
+            if found is None:
+                with contextlib.suppress(TypeError):
+                    prefs.compute_device_type = before
+        _AUTO_GPU.append(found)
+    return _AUTO_GPU[0]
 
 
 def _device(scene, device):
-    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is)."""
+    """Cycles on the CPU or the GPU (OptiX, CUDA, HIP, Metal, oneAPI: the best there is);
+    AUTO: on a GPU with ready kernels where there is one (_auto_gpu), else the CPU."""
     kind = str(device).upper()
+    if kind == "AUTO":
+        if hasattr(scene, "cycles"):
+            scene.cycles.device = 'GPU' if _auto_gpu() else 'CPU'
+        return
     if kind not in ("CPU", "GPU"):
-        raise ValueError("no device {!r}, use CPU or GPU".format(device))
+        raise ValueError("no device {!r}, use CPU, GPU or AUTO".format(device))
     if kind == "GPU" and use_gpu() == "CPU":
         raise RuntimeError("no GPU for Cycles in this Blender (doctor lists its devices): "
                            "render_setup(..., device=\"CPU\")")
@@ -1880,7 +1940,7 @@ _DRAFT_SUBDIVISION = 1
 
 
 def render_setup(width, height, fps=24, samples=32, flat_colors=True, engine="AUTO",
-                 device="CPU", quality="final"):
+                 device="AUTO", quality="final"):
     scene = bpy.context.scene
     kind = str(quality).lower()
     if kind not in ("final", "draft"):
@@ -10118,8 +10178,8 @@ def bake():
 def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
     """Settings of the picture, each left as it is when None: transparent background (PNG and
     EXR keep it; an H.264 video shows black there), motion_blur, time_limit seconds a frame may
-    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles). Returns them as they
-    are now."""
+    take (0: none; Cycles, EEVEE from Blender 5.3), denoise (Cycles; "accurate": slower,
+    for noisy albedo such as depth of field at few samples). Returns them as they are now."""
     scene = bpy.context.scene
     render = scene.render
     if transparent is not None:
@@ -10131,7 +10191,15 @@ def film(transparent=None, motion_blur=None, time_limit=None, denoise=None):
             if engine is not None and hasattr(engine, "time_limit"):
                 engine.time_limit = float(time_limit)
     if denoise is not None and hasattr(scene, "cycles"):
+        # "accurate": the guiding passes cleaned the slow, careful way (noisy albedo, depth of
+        # field at few samples); "fast": the default of render_setup.
+        kind = str(denoise).lower() if isinstance(denoise, str) else None
+        if kind is not None and kind not in ("accurate", "fast"):
+            raise ValueError("denoise is True, False, \"fast\" or \"accurate\", not {!r}"
+                             .format(denoise))
         scene.cycles.use_denoising = bool(denoise)
+        if kind:
+            scene.cycles.denoising_prefilter = kind.upper()
     # EEVEE has a time limit from Blender 5.3 on, Cycles before.
     limits = [engine.time_limit for engine in (scene.eevee, getattr(scene, "cycles", None))
               if engine is not None and hasattr(engine, "time_limit")]
@@ -10572,10 +10640,12 @@ def _stand_in(scene):
                     (scene.render, "dither_intensity", 0.0)]
         changes += [(layer, "material_override", override) for layer in scene.view_layers]
     elif engine == 'BLENDER_WORKBENCH':
-        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", 8), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
-        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
+        changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise),
+                    (cycles, "denoising_prefilter", 'FAST')]
     if slow:
         if "preview" not in _STOOD_IN:
             import sys
@@ -12769,10 +12839,12 @@ def aif_critique(path=None, frame=None, width=320):
     try:
         if frame != now:
             scene.frame_set(frame)
-        if path is None:
+        px = _look_cached(scene, frame, width) if path is None else None
+        if px is None and path is None:
             temp = os.path.join(tempfile.mkdtemp(prefix="aif-critique-"), "look.png")
             aif_look(temp, width=width, frame=frame)
-        px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
+        if px is None:
+            px = aif_pixels(os.path.abspath(path or temp))[:, :, :3]
         depsgraph = bpy.context.evaluated_depsgraph_get()
         subjects = _subjects(scene, depsgraph)
         box = _critique_box(scene, camera, subjects) if subjects else None
@@ -13173,17 +13245,66 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
     changes = [(render, "filepath", render.filepath), (render, "resolution_percentage", max(
         1, min(100, math.ceil(100 * width / render.resolution_x))))]
     frame_before = scene.frame_current
+    frame = frame_before if frame is None else frame
     with tempfile.TemporaryDirectory() as directory:
         png = os.path.join(directory, "look.png")
         try:
-            extra = (_shading_settings(scene, shading) if shading else
-                     _fast_settings(scene) if fast else []) + (
-                _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings), _previewing():
-                aif_render_frame(frame_before if frame is None else frame, png)
+            key = _look_key(scene, frame, (width, bool(fast), crop, shading))
+            pixels = _LOOK_CACHE.get(key) if key else None
+            if pixels is None:
+                extra = (_shading_settings(scene, shading) if shading else
+                         _fast_settings(scene) if fast else
+                         _preview_denoise(scene) + _preview_samples(scene)) + (
+                    _crop_settings(scene, crop, width) if crop else [])
+                with _changed(changes + extra), _png(render.image_settings), _previewing():
+                    aif_render_frame(frame_before if frame is None else frame, png)
+                pixels = _shrink(aif_pixels(png)[:, :, :3], width)
+                _look_keep(key, pixels)
         finally:
             scene.frame_set(frame_before)
-        return aif_save_image(_shrink(aif_pixels(png)[:, :, :3], width), path)
+        return aif_save_image(pixels, path)
+
+
+# The last pictures look rendered, by what the frame showed (_frame_print) and how it was
+# looked at: the same look again, or critique after a look, costs no render. Few, small.
+_LOOK_CACHE = {}
+_LOOK_KEEP = 6
+
+
+def _look_key(scene, frame, how):
+    """The key of a look in _LOOK_CACHE: the fingerprint of the frame and `how`; None where the
+    picture can not be known from it (a scene with no camera, an engine of an add-on)."""
+    if scene.camera is None or scene.render.engine not in (
+            'CYCLES', 'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
+        return None
+    try:
+        return (scene.name_full, frame, how, _frame_print(scene, frame))
+    except Exception:
+        return None
+
+
+def _look_keep(key, pixels):
+    if key is None:
+        return
+    _LOOK_CACHE.pop(key, None)
+    _LOOK_CACHE[key] = pixels
+    while len(_LOOK_CACHE) > _LOOK_KEEP:
+        _LOOK_CACHE.pop(next(iter(_LOOK_CACHE)))
+
+
+def _look_cached(scene, frame, width):
+    """A picture look already rendered of the frame as it is now, plain (not fast, cropped or
+    shaded), at least `width` wide, made `width` wide; None if there is none."""
+    if not _LOOK_CACHE:
+        return None
+    key = _look_key(scene, frame, None)
+    if key is None:
+        return None
+    for (name, at, how, mark), pixels in reversed(list(_LOOK_CACHE.items())):
+        if (name, at, mark) == (key[0], key[1], key[3]) and not any(how[1:]) and \
+                how[0] >= width and pixels.shape[1] >= width:
+            return _shrink(pixels, width)
+    return None
 
 
 _FRAME_FILE = re.compile(r"(-?\d+)\.png", re.IGNORECASE)
@@ -13457,7 +13578,11 @@ def _render_frames(frames, path, budget=None):
     _RENDER_TIMES.clear()
     try:
         hulls = _hulls_hidden(scene) if scene.render.engine == 'BLENDER_WORKBENCH' else []
-        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls), \
+        # Cycles keeps what stays the same from frame to frame (the BVH, the shaders, the
+        # textures) instead of building it again for each: the same pixels, a frame of a
+        # turntable 40 % faster. Put back afterwards, which frees that memory again.
+        keep = [(scene.render, "use_persistent_data", True)] if len(frames) > 1 else []
+        with _changed([(scene.render, "filepath", scene.render.filepath)] + hulls + keep), \
                 _png(scene.render.image_settings):
             for done, frame in enumerate(frames):
                 if _cancelled():
@@ -13486,6 +13611,33 @@ def _render_frames(frames, path, budget=None):
 RENDER_RECORD = ".aif-render.json"
 
 
+def _preview_denoise(scene):
+    """(owner, name, value) that denoise a picture to look at (look, critique, a draft) the fast
+    way, for a while: BALANCED, the guiding passes cleaned FAST. A third of the time of HIGH and
+    ACCURATE, the same picture at that size. A choice of less (NONE, FAST) stays."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising:
+        return []
+    changes = []
+    if cycles.denoising_prefilter == 'ACCURATE':
+        changes.append((cycles, "denoising_prefilter", 'FAST'))
+    if getattr(cycles, "denoising_quality", None) == 'HIGH':
+        changes.append((cycles, "denoising_quality", 'BALANCED'))
+    return changes
+
+
+def _preview_samples(scene):
+    """(owner, name, value) for a look of a denoised Cycles scene: half the samples, 8 at
+    least. The denoiser hides the difference at a look's size: PSNR 48-50 dB to all samples
+    (turntable, product, night recipes, 0.01 % of pixels more than 0.1 apart), a look 20 to 47 %
+    faster."""
+    cycles = getattr(scene, "cycles", None)
+    if cycles is None or scene.render.engine != 'CYCLES' or not cycles.use_denoising or \
+            cycles.samples <= 8:
+        return []
+    return [(cycles, "samples", max(8, cycles.samples // 2))]
+
+
 def _draft_changes(scene):
     """(owner, name, value) that make a render of the scene a draft, for a while: half its size
     (even, for a video), samples at most _DRAFT_SAMPLES, subdivision at most 1."""
@@ -13504,33 +13656,72 @@ def _draft_changes(scene):
     if hasattr(scene, "cycles"):
         changes.append((scene.cycles, "samples", min(scene.cycles.samples,
                                                      _DRAFT_SAMPLES["CYCLES"])))
-    return changes
+    return changes + _preview_denoise(scene)
+
+
+PRINTS_KEEP = 100
+
+
+def _prints_path(directory):
+    """Where the fingerprints of the frames in directory are kept: in the session folder, so
+    that the folder holds only what render made there (it is often delivered as it is)."""
+    import hashlib
+    key = hashlib.sha1(os.path.realpath(directory).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(_render_log_path()), "prints", key + ".json")
+
+
+def _read_json(path):
+    import json
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _render_record(directory):
+    record = _read_json(os.path.join(directory, RENDER_RECORD))
+    record.pop("prints", None)
+    prints = _read_json(_prints_path(directory))
+    if prints:
+        record["prints"] = prints
+    return record
+
+
+def _write_json(path, data):
     import json
-    try:
-        with open(os.path.join(directory, RENDER_RECORD), encoding="utf-8") as fh:
-            record = json.load(fh)
-        return record if isinstance(record, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".part", path)
 
 
 def _render_record_frames(directory, frames, draft, prints=None):
     """Note in the folder's record which frames are drafts now: `frames` were rendered (or go
     to a job) as drafts or not; and their fingerprints (render --changed), None where none was
-    taken: a later render --changed renders those again."""
-    import json
+    taken: a later render --changed renders those again (kept in the session folder,
+    _prints_path)."""
     record = _render_record(directory)
     known = record.get("prints") or {}
     for frame in frames:
         known.pop(str(frame), None)
         if prints and prints.get(frame):
             known[str(frame)] = prints[frame]
-    record["prints"] = known
-    if not known:
-        record.pop("prints")
+    record.pop("prints", None)
+    keep = _prints_path(directory)
+    with contextlib.suppress(OSError):
+        if known:
+            folder = os.path.dirname(keep)
+            os.makedirs(folder, exist_ok=True)
+            if not os.path.exists(keep):
+                # Of folders rendered to, the newest PRINTS_KEEP keep their prints.
+                old = sorted(os.listdir(folder), key=lambda name: os.path.getmtime(
+                    os.path.join(folder, name)))
+                for name in old[:max(0, len(old) + 1 - PRINTS_KEEP)]:
+                    os.remove(os.path.join(folder, name))
+            _write_json(keep, known)
+        elif os.path.exists(keep):
+            os.remove(keep)
     drafts = set(record.get("draft") or []) - set(frames)
     if draft:
         drafts |= set(frames)
@@ -13541,13 +13732,11 @@ def _render_record_frames(directory, frames, draft, prints=None):
     if not drafts:
         record.pop("draft_size", None)
     path = os.path.join(directory, RENDER_RECORD)
-    if not record.get("draft") and set(record) <= {"draft", "prints"} and not known:
+    if not record.get("draft") and set(record) <= {"draft"}:
         with contextlib.suppress(OSError):
             os.remove(path)
         return
-    with open(path + ".part", "w", encoding="utf-8") as fh:
-        json.dump(record, fh)
-    os.replace(path + ".part", path)
+    _write_json(path, record)
 
 
 def _rna_values(struct, depth=1):
@@ -13621,6 +13810,64 @@ def _compositor_print(scene, seen):
                        getattr(scene, "node_tree", None), seen)
 
 
+# The value of an attribute by its type: (the name foreach_get reads, numbers in one).
+# (the name foreach_get reads, numbers in one, their type): Blender 4.2 takes only a buffer of
+# the attribute's own type.
+_ATTRIBUTE_VALUES = {"FLOAT": ("value", 1, "f4"), "INT": ("value", 1, "i4"),
+                     "BOOLEAN": ("value", 1, "?"), "INT8": ("value", 1, "i1"),
+                     "FLOAT2": ("vector", 2, "f4"), "INT32_2D": ("value", 2, "i4"),
+                     "FLOAT_VECTOR": ("vector", 3, "f4"), "FLOAT_COLOR": ("color", 4, "f4"),
+                     "BYTE_COLOR": ("color", 4, "f4"), "QUATERNION": ("value", 4, "f4"),
+                     "FLOAT4X4": ("value", 16, "f4")}
+
+
+def _attributes_print(data):
+    """The attributes of a mesh as bytes: name, domain, type and values (positions too)."""
+    import numpy as np
+    parts = []
+    for attribute in data.attributes:
+        if attribute.name.startswith("."):
+            # Blender's own: what is selected, and the corners and edges (in the print as such).
+            continue
+        parts.append(repr((attribute.name, attribute.domain, attribute.data_type)).encode())
+        key, size, kind = _ATTRIBUTE_VALUES.get(attribute.data_type, (None, 0, None))
+        if key is None:
+            parts.append(b"?")
+            continue
+        values = np.empty(len(attribute.data) * size, dtype=kind)
+        try:
+            attribute.data.foreach_get(key, values)
+        except (TypeError, RuntimeError, AttributeError):
+            # One by one: slower, the same values.
+            values = repr([tuple(v) if hasattr(v, "__len__") else v for v in (
+                getattr(item, key, None) for item in attribute.data)]).encode()
+        parts.append(values if isinstance(values, bytes) else values.tobytes())
+    return b"".join(parts)
+
+
+# Objects whose look _frame_print knows in full: their geometry, place and data. Hair, curves,
+# volumes, point clouds and particles it does not: render renders every frame of such a scene.
+_PRINTED_TYPES = ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+
+
+def _print_complete(scene):
+    """True where _frame_print sees all that changes the picture: only objects of
+    _PRINTED_TYPES render, no particle systems, no picture made or painted in Blender (its
+    pixels are not in the print, a file's time and size are)."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for instance in depsgraph.object_instances:
+        ob = instance.object
+        if ob.original.hide_render:
+            continue
+        if ob.type not in _PRINTED_TYPES or getattr(ob, "particle_systems", None):
+            return False
+    for image in bpy.data.images:
+        if image.users and image.type != 'RENDER_RESULT' and (
+                image.source == 'GENERATED' or image.packed_file is not None or image.is_dirty):
+            return False
+    return True
+
+
 def _frame_print(scene, frame):
     """A fingerprint of what the scene shows in the frame: the render settings, the world and
     the compositor, and of each object that renders: its place, its evaluated geometry (points,
@@ -13638,7 +13885,7 @@ def _frame_print(scene, frame):
              _rna_values(scene.world, 0) if scene.world else None,
              _compositor_print(scene, seen)]
     digest = hashlib.sha1(repr(parts).encode("utf-8"))
-    materials = {}
+    materials, meshes = {}, set()
     for instance in depsgraph.object_instances:
         ob = instance.object
         if ob.original.hide_render:
@@ -13654,11 +13901,14 @@ def _frame_print(scene, frame):
             corners = np.empty(len(data.loops), dtype=np.int32)
             data.loops.foreach_get("vertex_index", corners)
             digest.update(corners.tobytes())
-            layer = data.uv_layers.active
-            if layer is not None:
-                uvs = np.empty(len(layer.data) * 2, dtype=np.float32)
-                layer.data.foreach_get("uv", uvs)
-                digest.update(uvs.tobytes())
+            # Every attribute: UVs, smooth or sharp faces, material of each face, colors. Of
+            # the mesh as it is set too: a change that tagged nothing for an update (foreach_set
+            # in Blender 4.x) is not in the evaluated one yet, a render sees it.
+            digest.update(_attributes_print(data))
+            base = ob.original.data
+            if base is not None and base.name_full not in meshes:
+                meshes.add(base.name_full)
+                digest.update(_attributes_print(base))
         elif ob.type in ('LIGHT', 'CAMERA') or data is not None:
             digest.update(repr(_rna_values(data, 0)).encode("utf-8"))
         for slot in ob.material_slots:
@@ -13678,7 +13928,8 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
     """Render the frames start to end (those of the scene by default) as DIR/0001.png and so on.
     `every`: every Nth frame only. `missing`: only those that have no file yet. `draft`: at half
     the size, fewer samples (_draft_changes), the scene stays as it is. `changed`: only those
-    whose fingerprint (_frame_print) differs from that of their file. Returns how many frames
+    whose fingerprint (_frame_print) differs from that of their file; "auto": so where the
+    print sees all of the scene (_print_complete), else all. Returns how many frames
     were rendered; with a `budget` (seconds, _render_frames) [rendered, of how many]; with
     `changed` [rendered, of how many, kept as they were]."""
     scene = bpy.context.scene
@@ -13689,8 +13940,12 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
         return os.path.join(directory, "{:04d}.png".format(frame))
     frames = [frame for frame in range(start, end + 1, every)
               if not (missing and os.path.exists(path(frame)))]
+    asked = changed
     with _changed(_draft_changes(scene) if draft else []):
         prints, kept = {}, 0
+        if changed == "auto":
+            # Unless the scene has what the print does not see: then all frames again.
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current
@@ -13713,8 +13968,9 @@ def aif_render(directory, start=None, end=None, every=1, missing=False, budget=N
             # The frames after the first: the first also loads shaders and the scene's data.
             _render_log("render", _render_key(scene),
                         (seconds - first) / (count - 1) if count > 1 else seconds)
-    if changed:
-        return [done, len(frames), kept]
+    if asked:
+        # The last: whether the prints were used (asked "auto": only where they see all).
+        return [done, len(frames), kept, bool(changed)]
     return [done, len(frames)] if budget else done
 
 
@@ -13733,6 +13989,8 @@ def aif_detach(directory, blend, start=None, end=None, every=1, missing=False, d
               if not (missing and os.path.exists(path(frame)))]
     with _changed(_draft_changes(scene) if draft else []):
         prints = {}
+        if changed == "auto":
+            changed = _print_complete(scene)
         if changed:
             before = _render_record(directory).get("prints") or {}
             now = scene.frame_current

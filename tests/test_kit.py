@@ -130,6 +130,8 @@ def test_inspect():
 def test_look():
     before = value(SETTINGS)
     cli("look", "warm.jpg", "--width", "240")
+    # A look of the unchanged frame comes from look's cache: rendered anew here.
+    run('_aif["_LOOK_CACHE"].clear()')
     start_time = time.monotonic()
     code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")
     slow = time.monotonic() - start_time

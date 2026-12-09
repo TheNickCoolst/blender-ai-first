@@ -50,8 +50,8 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
   and `critique` in place of EEVEE: 0.9 s instead of 24 s for the default cube at 480 x 270.
   `render` and `still` keep EEVEE; toon materials and `BLENDER_AI_FIRST_PREVIEW=eevee` keep
   EEVEE for the preview too.
-- `render DIR --draft` renders at half size with fewer samples, `render DIR --changed` only
-  the frames whose scene changed; `render --estimate` learns from earlier renders
+- `render DIR --draft` renders at half size with fewer samples, a second `render DIR` only
+  the frames whose scene changed (`--all`: all); `render --estimate` learns from earlier renders
   (`renders.jsonl` in the session folder).
 - `render DIR --detach A,B` renders on other machines: scene, job and helper files go there
   by `scp`, Blender runs there by `ssh`, the frames come back; `here` is this machine. There

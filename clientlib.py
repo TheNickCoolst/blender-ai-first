@@ -2879,7 +2879,10 @@ def build_parser():
     render.add_argument("--draft", action="store_true",
                         help="half the size, fewer samples, to check the motion; the scene stays")
     render.add_argument("--changed", action="store_true",
-                        help="only the frames whose scene changed since the last render --changed")
+                        help="only the frames whose scene changed since the last render, also "
+                        "where the scene has hair, curves or particles")
+    render.add_argument("--all", action="store_true",
+                        help="every frame, also those whose scene did not change")
 
     jobs = commands.add_parser("jobs", help="renders in the background")
     jobs.add_argument("--cancel", metavar="ID")
@@ -3358,6 +3361,7 @@ def command(args, blender, out, stdin):
         out(text, None if found else sys.stderr)
         return (0 if found else 1), 0
     elif name == "render" and args.detach:
+        args.changed = render_changed(args)
         return detach_render(args, blender, out), 0
     elif name == "jobs":
         return show_jobs(blender, out, args.cancel), 0
@@ -3394,12 +3398,18 @@ def command(args, blender, out, stdin):
         # All frames in one request, without a time limit; unless they would take longer than
         # the agent's tool waits: then the frames so far, and the rest in the background.
         budget = 0.0 if args.wait else render_budget()
+        args.changed = render_changed(args)
         found = blender.run("result = _aif['aif_render']({!r}, {!r}, {!r}, {:d}, {!r}, {!r}, "
                             "{!r}, {!r})".format(directory, args.start, args.end, args.every,
                                                  args.missing, budget or None, args.draft,
                                                  args.changed), kit=True, timeout=0)
         count, total = found[:2] if budget or args.changed else (found, found)
-        kept = ", {:d} unchanged kept".format(found[2]) if args.changed else ""
+        kept = ", {:d} unchanged kept{:s}".format(
+            found[2], " (render --all: all)" if args.changed == "auto" else "") \
+            if args.changed is True or (args.changed and found[2]) else ""
+        if args.changed == "auto":
+            # What the scene allowed: frames kept by their prints, or all of them.
+            args.changed = bool(found[3])
         seconds = time.monotonic() - time_start
         if count == total:
             out("{:d} frames in {:s}{:s}, {:.0f} s".format(count, args.directory, kept, seconds))
@@ -3420,7 +3430,7 @@ def command(args, blender, out, stdin):
             out(" ".join(said), sys.stderr)
         return code, 0
     elif name == "video":
-        if no_folder(args.directory, out):
+        if no_folder(args.directory, out) or frames_rendering(blender, args.directory, out):
             return 1, 0
         frames = blender.run("result = _aif['aif_encode']({!r}, {!r}, {!r}, {!r}, {!r})".format(
             os.path.abspath(args.directory), target(args.file), args.fps, args.quality,
@@ -3554,6 +3564,9 @@ try:
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
         # The GPU is a preference of Blender, not saved in the file: chosen again here.
         kit["use_gpu"]()
+    # Cycles keeps what stays the same from frame to frame (aif_render): this copy of the
+    # scene ends with the job.
+    scene.render.use_persistent_data = True
     began = time.time()
     with kit["_png"](scene.render.image_settings):
         for frame in JOB["frames"]:
@@ -3734,6 +3747,15 @@ def render_budget():
         return max(0.0, float(os.environ.get("BLENDER_AI_FIRST_RENDER_BUDGET", RENDER_BUDGET)))
     except ValueError:
         return RENDER_BUDGET
+
+
+def render_changed(args):
+    """What render passes to aif_render as `changed`: True with --changed; False with --all or
+    --missing; else "auto": the frames whose scene did not change since they were rendered are
+    kept, where the fingerprint sees all of the scene (kit _print_complete)."""
+    if args.changed:
+        return True
+    return False if args.all or args.missing else "auto"
 
 
 def detach_render(args, blender, out):
@@ -4040,6 +4062,26 @@ def show_jobs(blender, out, cancel=None):
         return 0
     out("\n".join(job_line(state) for state in states) or "no jobs")
     return 0
+
+
+def frames_rendering(blender, directory, out, timeout=100.0):
+    """Wait for the background renders into directory, at most `timeout` seconds: video right
+    after render cuts all the frames, with no jobs or wait between. True (and says so) where
+    some still render then: the video would miss frames."""
+    where = os.path.realpath(directory)
+    end = time.monotonic() + timeout
+    while True:
+        mine = [s for s in job_states(blender) if s.get("kind", "render") == "render" and
+                s.get("directory") and os.path.realpath(s["directory"]) == where]
+        running = [s for s in mine if s["state"] in ("starting", "running")]
+        if not running or time.monotonic() >= end:
+            break
+        time.sleep(0.25)
+    bad = running
+    if bad:
+        out("frames of {:s} are not all there: {:s}; wait, or render {:s} --missing".format(
+            directory, "; ".join(job_line(s) for s in bad), directory), sys.stderr)
+    return bool(bad)
 
 
 def wait_jobs(blender, out, job_id=None, timeout=100.0):

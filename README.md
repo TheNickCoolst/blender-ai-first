@@ -50,8 +50,8 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
   `look` und `critique` statt EEVEE: 0,9 s statt 24 s für den Standardwürfel in 480 x 270.
   `render` und `still` bleiben bei EEVEE; Toon-Materialien und
   `BLENDER_AI_FIRST_PREVIEW=eevee` behalten EEVEE auch für die Vorschau.
-- `render DIR --draft` rendert halb so groß mit weniger Samples, `render DIR --changed` nur
-  die Bilder, deren Szene sich geändert hat; `render --estimate` lernt aus früheren Renders
+- `render DIR --draft` rendert halb so groß mit weniger Samples, ein zweites `render DIR` nur
+  die Bilder, deren Szene sich geändert hat (`--all`: alle); `render --estimate` lernt aus früheren Renders
   (`renders.jsonl` im Sitzungsordner).
 - `render DIR --detach A,B` rendert auf anderen Rechnern: Szene, Job und Hilfsdateien gehen
   per `scp` hin, Blender läuft dort per `ssh`, die Bilder kommen zurück; `here` ist dieser
