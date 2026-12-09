@@ -229,6 +229,25 @@ def many_at_once(session):
         ok, refused, [r for r in results if not isinstance(r, dict)][:3])
 
 
+def client_closes(session):
+    """An answer that ends the connection (not JSON, a wrong token): the server waits for the
+    client to close first, so the TIME_WAIT is the client's. Closed first by the server, Windows
+    kept it there and dropped a later connection from the same client port (WinError 10060)."""
+    found = []
+    for data in (b"garbage\n", json.dumps({"type": "ping", "token": "x"}).encode() + b"\n"):
+        with connect(session, 10.0) as sock:
+            sock.sendall(data)
+            reply = sock.makefile("rb").readline()
+            sock.setblocking(False)
+            try:
+                after = sock.recv(1)  # b"": the server closed its side first
+            except BlockingIOError:
+                after = None  # nothing yet: the server waits for us
+            found.append((reply[:40], after))
+    return all(reply.startswith(b'{"ok": false') and after is None
+               for reply, after in found), str(found)
+
+
 def many_idle(session):
     """40 connections open at once that send nothing, then all closed: the threads come back."""
     socks = []
@@ -363,6 +382,8 @@ def main():
                     ("an empty request: an error; a connection closed at once: no answer",
                      empty),
                     ("more than 16 MB, with an end of line or without: too large", too_large),
+                    ("an answer that ends the connection: the client closes first",
+                     client_closes),
                     ("40 connections at once: each answered, at most 8 refused", many_at_once),
                     ("40 idle connections, closed: then 40 at once as before", many_idle),
                     ("connections closed in the middle of a request: nothing half runs",

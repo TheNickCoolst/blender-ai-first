@@ -150,6 +150,25 @@ def test_lines():
           "headroom" in text, text)
 
 
+def test_background():
+    """Hills and a room are where the subjects are, not subjects: frame() and critique fit
+    what stands in them."""
+    subjects = ('result = sorted(o.name for o in _aif["_subjects"](bpy.context.scene, '
+                'bpy.context.evaluated_depsgraph_get()))')
+    get(NEW)
+    found = get('clear(1)\nterrain(40, 3, seed=2)\n'
+                'rock(1.2, loc=(2, 0, 1))\ncamera((0, -15, 3), (0, 0, 1))\n' + subjects)
+    check("hills 40 m wide and 3 high are ground, the rock on them the subject",
+          found == ["Rock"], str(found))
+    found = get('room(width=5, depth=4, height=2.6, name="Hall")\n'
+                'bpy.data.objects["Terrain"].hide_render = True\n'
+                'bpy.data.objects["Terrain"].hide_viewport = True\n'
+                'camera((0, -1.5, 1.6), (0, 1, 1))\n' + subjects)
+    check("a room the camera is inside is background too", found == ["Rock"], str(found))
+    found = get('clear(1)\nterrain(40, 3, seed=2)\n' + subjects)
+    check("hills alone: they are the subject", found == ["Terrain"], str(found))
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -162,6 +181,7 @@ def main():
         try:
             test_scenes()
             test_lines()
+            test_background()
         finally:
             os.chdir(HERE)
             stop(process)

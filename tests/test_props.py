@@ -25,16 +25,22 @@ LOOSE = {"books", "plant"}
 
 def test_sizes():
     new_scene()
-    found = get(BOX + CLOSED + 'out = {}\n'
-                'for i, (kind, size) in enumerate(prop().items()):\n'
-                '    ob = prop(kind, loc=(i * 3, 0, 0.5))\n'
-                '    low, high = box(ob.name)\n'
-                '    out[kind] = [size, [round(h - l, 4) for l, h in zip(low, high)], low[2], '
-                'closed(ob), len(ob.material_slots), all(s.material for s in '
-                'ob.material_slots)]\n'
-                'result = out')
-    ok = isinstance(found, dict) and len(found) >= 20
-    check("prop: 20 kinds or more", ok, str(found)[:300])
+    # In parts of 10 kinds: the answer of a step is cut at 1000 characters.
+    kinds, found = get("result = len(prop())"), {}
+    for first in range(0, kinds if isinstance(kinds, int) else 0, 10):
+        part = get(BOX + CLOSED + 'out = {}\n'
+                   'for i, (kind, size) in list(enumerate(prop().items()))[%d:%d]:\n'
+                   '    ob = prop(kind, loc=(i * 3, 0, 0.5))\n'
+                   '    low, high = box(ob.name)\n'
+                   '    out[kind] = [size, [round(h - l, 4) for l, h in zip(low, high)], low[2], '
+                   'closed(ob), len(ob.material_slots), all(s.material for s in '
+                   'ob.material_slots)]\n'
+                   'result = out' % (first, first + 10))
+        found = found.update(part) or found if isinstance(part, dict) else part
+        if not isinstance(found, dict):
+            break
+    ok = isinstance(found, dict) and len(found) >= 30
+    check("prop: 30 kinds or more", ok, str(found)[:300])
     wrong = {kind: row[:2] for kind, row in found.items() if kind not in LOOSE and not all(
         abs(got - want) <= 0.02 * want + 0.0005 for got, want in zip(row[1], row[0]))} \
         if ok else found
@@ -76,11 +82,12 @@ def test_on_and_options():
 
 INSIDE = '''
 def inside(walls):
-    """Every child but the floor, ceiling, lamp and camera within the room's inner box."""
+    """Every child but the floor, ceiling, trim (set into the walls), lamp and camera within
+    the room's inner box."""
     w, d = _aif["INTERIORS"][walls["aif_interior"]]
     bad = []
     for ob in walls.children:
-        if ob.type != 'MESH' or ob.name.endswith(("Floor", "Ceiling")):
+        if ob.type != 'MESH' or ob.name.endswith(("Floor", "Ceiling", "trim")):
             continue
         low, high = box(ob.name)
         if low[0] < -w / 2 - 0.001 or high[0] > w / 2 + 0.001 or low[1] < -d / 2 - 0.001 \\
@@ -107,8 +114,8 @@ def test_interior():
     check("everything inside the walls, on or over the floor",
           ok and all(row[1] == [] for row in found.values()),
           str({k: row[1] for k, row in found.items()} if ok else found)[:400])
-    check("the scene camera in a corner, an area light; both children of the walls",
-          ok and all(row[2] == "Interior Camera" and row[3] and row[4] == ["AREA"]
+    check("the scene camera in a corner, a ceiling light and the sun; children of the walls",
+          ok and all(row[2] == "Interior Camera" and row[3] and row[4] == ["AREA", "SUN"]
                      for row in found.values()), str(found)[:400])
     check("a living room has a sofa, a tv and books; a dining room plates and chairs",
           ok and {"sofa", "tv", "books"} <= set(found["living"][5]) and
@@ -119,6 +126,12 @@ def test_interior():
                 '[o.name for o in bpy.data.objects if ".0" in o.name]]')
     check("run again: replaced, nothing doubled", isinstance(again, list) and
           again[0] == again[1] and again[2] == [], str(again))
+    new_scene()
+    trim = get('w = interior("living", name="Trimmed")\n'
+               'result = [sorted(o.name for o in w.children if o.name.endswith(("trim", '
+               '"curtains"))), sorted(o.data.type for o in w.children if o.type == "LIGHT")]')
+    check("skirting, window frames and curtains; a ceiling light and the sun",
+          trim == [["Trimmed curtains", "Trimmed trim"], ["AREA", "SUN"]], str(trim))
     walls = get('w = interior("office", width=6, depth=5, name="Big", cam=False, lamp=False, '
                 'loc=(20, 0, 0))\n'
                 'bpy.context.view_layer.update()\n'

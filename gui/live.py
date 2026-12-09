@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import clientlib  # noqa: E402
 
 PORT = 8737
-STEPS_SHOWN = 8
+# The last steps on the page (it scrolls); the timeline and /step reach every one.
+STEPS_SHOWN = 60
 # Scenes kept for the timeline: at most this many, and this many bytes together.
 KEEP_REVISIONS = 120
 KEEP_BYTES = 200 * 1024 * 1024
@@ -200,7 +201,11 @@ class Live:
             blender.output = blender.output_error = lambda text: None
             try:
                 self.follow(blender)
-            except (OSError, ValueError, clientlib.BlenderError) as ex:
+            except Exception as ex:  # noqa: BLE001 - this thread must not end, the page waits
+                if not isinstance(ex, (OSError, ValueError, clientlib.BlenderError)):
+                    # Unforeseen: on stderr for whoever reads it; the page goes on waiting.
+                    import traceback
+                    traceback.print_exc()
                 self.publish(state="lost Blender: {:s}".format(str(ex)[:200]), pid=None,
                              busy=False)
                 time.sleep(1.0)
@@ -554,6 +559,11 @@ def handler(live):
 
 
 def main(argv=None):
+    import faulthandler
+    import signal
+    if hasattr(signal, "SIGUSR1"):
+        # kill -USR1 PID: where each thread is, on stderr; for a live.py that seems stuck.
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=PORT, help="port on 127.0.0.1 (%(default)s)")
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on (%(default)s)")

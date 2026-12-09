@@ -76,6 +76,7 @@ Ubuntu image with Python 3.13, for example one with a company's certificate.
 | `tests/` | all tests, headless |
 | `source-build/` | optional: patch, build configuration and scripts for a self-built Blender 5.2.5 |
 | `gui/` | optional: a GUI based on T3 Code, the scene live in 3D on the right (`gui/README.md`) |
+| `skill/` | all of this as a skill for agent marketplaces (SKILL.md, examples, references); `python3 skill/build_zip.py` builds the zip |
 
 ## GUI
 
