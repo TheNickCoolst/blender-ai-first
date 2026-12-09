@@ -38,11 +38,12 @@ assign is yours (back: key = _aif["key"]).
   render_setup(width, height, samples=32, engine="AUTO")   AUTO: EEVEE on a GPU, else CYCLES
 ## session: the Blender, your code, files
   help [TOPIC|NAME ...]   the core; a topic; the entry of a helper or command
-  run [FILE|-c CODE] [--timeout S] [--full] [--atomic] [--quiet]   your Python code in
+  run [FILE|-c CODE] [--timeout S] [--full] [--atomic] [--quiet] [--dry]   your Python code in
       Blender, from FILE, CODE or stdin (FILE - or none); stopped after S seconds (100, 0:
       never); --full: long output is not shortened; --atomic: if it fails or is stopped, the
       scene goes back to how it was before; stderr says what it changed: + added, - removed,
-      ~ moved, Box.001 copies (did it run twice?); --quiet: not that
+      ~ moved, Box.001 copies (did it run twice?); --quiet: not that; --dry: what it would
+      change, then the scene goes back
   stats [--reset] [--by-command]   what this session cost you so far; --reset: then count from
       zero; --by-command: which commands cost what
   do "CMD; CMD ..."   several commands in one call: one process and connection, and you write
@@ -471,7 +472,7 @@ Rain, snow, clouds: help outdoors.
       even with hair, particles); --every N: every Nth; --missing: those without a file;
       --draft: half size, fewer samples; --estimate: the time; --detach N: in N more Blenders,
       A,B: on these machines (ssh); over 80 s: the rest in the background (--wait: all)
-  jobs [--cancel ID]   background renders: frames done, time left
+  jobs [--cancel ID]   background renders: frames done, time left; --cancel all
   wait [ID] [--timeout 100]   until the jobs are done, at most so long; how far they are
   video DIR FILE [--fps N] [--quality Q] [--audio FILE]   cut the rendered frames into an
       H.264 video; Q lossless high medium low; FILE: a sound (wav, mp3) underneath
@@ -551,7 +552,8 @@ Rain, snow, clouds: help outdoors.
 A script: recipe brief --to brief.yaml (the scene, shots:, accept:), then build --plan, build,
 storyboard, check (an unmet criterion is E accept), render --draft, sheet --shots, render.
 ## recovery: go back, stopped steps, crashes
-  checkpoint [NAME]   keep the scene as it is now; no NAME: list them
+  checkpoint [NAME] [--prune]   keep the scene as it is now; no NAME: list them; --prune:
+      delete those of Blenders that are gone (old:NAME), say how much that frees
   restore NAME   back to a checkpoint, your variables follow; old:NAME: of a crashed Blender
   reset   forget your variables, keep bpy and the helpers
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back

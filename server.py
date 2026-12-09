@@ -45,7 +45,8 @@ when the helper kit of client.py is loaded in that version, else the error is ``
 history keeps the scene after it, so ``_aif["_undo"](N)`` (``client.py undo N``) can go back.
 ``"changes"`` of the answer says in one line what it added, removed and moved, unless
 ``"quiet"``. With ``"atomic"`` a step that fails or is stopped leaves the scene as it was before
-it, ``"rollback"`` of the answer says so.
+it, ``"rollback"`` of the answer says so. With ``"dry"`` the step is always taken back after
+``"changes"`` is counted: what it would do, the scene unchanged (``client.py run --dry``).
 
 A client that hangs up before its answer (killed by the time limit of the agent's tool, say) has its
 code stopped like a timeout, or not run at all while it still waits: nobody reads that answer, and
@@ -1478,6 +1479,7 @@ def _step(code, namespace, timeout, request):
     import sys
 
     atomic = bool(request.get("atomic"))
+    dry = bool(request.get("dry"))
     mark = before = None
     try:
         # The scene before the step: an atomic step that fails goes back to it. Blender writes
@@ -1502,6 +1504,17 @@ def _step(code, namespace, timeout, request):
     except Exception as ex:
         print("AI-first: variables not looked at:", repr(ex), file=sys.stderr, flush=True)
     try:
+        if dry:
+            # What it changed, then back: the scene as it was, whether the code worked or not.
+            if before is not None:
+                changes = _changes(before, _snapshot())
+                if changes:
+                    response["changes"] = changes
+            response["rollback"] = _rollback(mark, namespace)
+            if response["rollback"].startswith("(rolled back"):
+                return response
+            # Not taken back: a step as any, `undo` can.
+            response.pop("changes", None)
         if atomic and not response["ok"]:
             response["rollback"] = _rollback(mark, namespace)
             job = _state.running
