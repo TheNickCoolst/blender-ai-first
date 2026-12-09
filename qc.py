@@ -301,9 +301,12 @@ def _keyed(ob):
     return False
 
 
-def _surface_under(scene, depsgraph, name, x, y, z, lowest=False):
+def _surface_under(scene, depsgraph, name, x, y, z, lowest=False, rays=None):
     """(height, normal z, name) of the first surface straight under the point that is not part
-    of the object `name`. With `lowest` the last one that faces up: the floor. Or None."""
+    of the object `name`. With `lowest` the last one that faces up: the floor. Or None.
+    rays: a _DownRays of the scene, the same answer faster when it has many instances."""
+    if rays is not None:
+        return rays.under(name, x, y, z, lowest)
     from mathutils import Vector
     origin, down = Vector((x, y, z)), Vector((0.0, 0.0, -1.0))
     floor = None
@@ -318,6 +321,151 @@ def _surface_under(scene, depsgraph, name, x, y, z, lowest=False):
                 floor = where.z, normal.z, other.name
         origin = where + down * 1e-4
     return floor
+
+
+# Instances in a scene (rain drops, scattered particles) from which _resting casts its rays with
+# _DownRays: scene.ray_cast goes through every instance on every ray, 7 ms a ray with 22 000.
+_RAYS_INSTANCES = 1000
+# Object types scene.ray_cast hits: those that evaluate to a mesh.
+_RAY_TYPES = {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
+
+
+class _DownRays:
+    """Rays straight down through the scene as scene.ray_cast sees it, for many rays: a box
+    around each object or instance picks the few under a point, each mesh is a BVH tree built
+    once (in its own space, shared by its instances), all hits on the way down at once."""
+
+    @classmethod
+    def of(cls, depsgraph):
+        """A _DownRays when the scene has many instances, else None (scene.ray_cast is fast)."""
+        many = 0
+        for instance in depsgraph.object_instances:
+            many += instance.is_instance
+            if many > _RAYS_INSTANCES:
+                return cls(depsgraph)
+        return None
+
+    def __init__(self, depsgraph):
+        import numpy as np
+        self.depsgraph = depsgraph
+        self.trees = {}     # key -> BVHTree in the mesh's own space, or None (no faces)
+        self.keys, self.names, matrices, boxes = [], [], [], []
+        local = {}
+        for instance in depsgraph.object_instances:
+            ob = instance.object
+            if ob.type not in _RAY_TYPES:
+                continue
+            original = ob.original
+            # An instance of an object (particles, collections) shares that object's mesh:
+            # built from it when a ray needs it. Geometry made in nodes is built now: its mesh
+            # lasts only while the iteration is at it.
+            source = original.evaluated_get(depsgraph) if instance.is_instance else ob
+            if source.type == ob.type and source.data == ob.data:
+                key = ("object", original.name)
+            else:
+                key = ("data", ob.data.as_pointer() if ob.data else id(ob))
+                if key not in self.trees:
+                    self.trees[key] = self._tree(ob)
+            if key not in local:
+                local[key] = np.array([tuple(c) for c in ob.bound_box], dtype=np.float64)
+            self.keys.append(key)
+            self.names.append(original.name)
+            matrices.append(np.array(instance.matrix_world, dtype=np.float64))
+            boxes.append(local[key])
+        if not self.keys:
+            self.lows = self.highs = np.zeros((0, 3))
+            self.matrices = np.zeros((0, 4, 4))
+            return
+        self.matrices = np.array(matrices)
+        corners = np.einsum("nij,nkj->nki", self.matrices[:, :3, :3], np.array(boxes)) + \
+            self.matrices[:, None, :3, 3]
+        # A little wider: a ray along a face of the box still hits it.
+        self.lows = corners.min(axis=1) - 1e-5
+        self.highs = corners.max(axis=1) + 1e-5
+
+    @staticmethod
+    def _tree(ob):
+        """BVH tree of the evaluated object's triangles, in its own space; None without faces."""
+        from mathutils.bvhtree import BVHTree
+        import numpy as np
+        mesh = ob.data if ob.type == 'MESH' else None
+        made = mesh is None
+        if made:
+            try:
+                mesh = ob.to_mesh()
+            except RuntimeError:
+                return None
+        try:
+            if mesh is None or not len(mesh.polygons):
+                return None
+            mesh.calc_loop_triangles()
+            points = np.empty(len(mesh.vertices) * 3, dtype=np.float64)
+            mesh.vertices.foreach_get("co", points)
+            triangles = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
+            mesh.loop_triangles.foreach_get("vertices", triangles)
+            return BVHTree.FromPolygons(points.reshape(-1, 3).tolist(),
+                                        triangles.reshape(-1, 3).tolist(), all_triangles=True)
+        finally:
+            if made:
+                ob.to_mesh_clear()
+
+    def _tree_of(self, key):
+        if key not in self.trees:
+            ob = bpy.data.objects.get(key[1])
+            self.trees[key] = None if ob is None else self._tree(ob.evaluated_get(self.depsgraph))
+        return self.trees[key]
+
+    def under(self, name, x, y, z, lowest=False):
+        """As _surface_under: the hits below (x, y, z) of all objects in order from the top,
+        the first 32 of them looked at as scene.ray_cast would meet them one after another."""
+        import numpy as np
+        from mathutils import Matrix, Vector
+        near = np.nonzero((self.lows[:, 0] <= x) & (x <= self.highs[:, 0]) &
+                          (self.lows[:, 1] <= y) & (y <= self.highs[:, 1]) &
+                          (self.lows[:, 2] <= z))[0]
+        hits = []
+        for i in near:
+            tree = self._tree_of(self.keys[i])
+            if tree is None:
+                continue
+            matrix = Matrix(self.matrices[i].tolist())
+            inverse = matrix.inverted_safe()
+            turn = inverse.to_3x3()
+            origin, way = inverse @ Vector((x, y, z)), turn @ Vector((0.0, 0.0, -1.0))
+            flip = turn.transposed()
+            for _step in range(32):
+                where, normal, _index, _distance = tree.ray_cast(origin, way)
+                if where is None:
+                    break
+                world = matrix @ where
+                if world.z > z:
+                    break
+                hits.append((world.z, (flip @ normal).normalized().z, self.names[i]))
+                origin = where + way * 1e-4
+        # As scene.ray_cast goes on from 0.1 mm under each hit, surfaces closer under it are not
+        # met. Two that close (a cup on a table): the other object's, it is what is under.
+        hits.sort(key=lambda hit: -hit[0])
+        floor, below, steps = None, z, 0
+        for i, (height, up, other) in enumerate(hits):
+            if height > below:
+                continue
+            steps += 1
+            if steps > 32:
+                break
+            if other == name:
+                for close in hits[i + 1:]:
+                    if close[0] < height - 1e-4:
+                        break
+                    if close[2] != name:
+                        height, up, other = close
+                        break
+            if other != name:
+                if not lowest:
+                    return height, up, other
+                if up > 0.0:
+                    floor = height, up, other
+            below = height - 1e-4
+        return floor
 
 
 def _resting(scene, depsgraph, evaluated, names):
@@ -352,8 +500,10 @@ def _resting(scene, depsgraph, evaluated, names):
         around = ((lows >= low - _TOUCH) & (highs <= high + _TOUCH)).all(axis=1)
         return (meet & ~within & ~around).any()  # its own box is both within and around
 
+    rays = _DownRays.of(depsgraph)
+
     def under(name, spot, top):
-        hit = _surface_under(scene, depsgraph, name, spot[0], spot[1], top + 1e-3)
+        hit = _surface_under(scene, depsgraph, name, spot[0], spot[1], top + 1e-3, rays=rays)
         # Under a face that looks down it is inside another object (an eye in a head) or under
         # it. On something that does not render, it may stand on purpose.
         return hit if hit is None or (hit[1] > 0.0 and hit[2] in boxes) else False
@@ -392,7 +542,7 @@ def _resting(scene, depsgraph, evaluated, names):
             sunk.append((name, hit[0] - low[2], hit[2]))
     if floating:
         floors = [(bottom, top, _surface_under(
-            scene, depsgraph, name, *middle, top + 1e-3, lowest=True))
+            scene, depsgraph, name, *middle, top + 1e-3, lowest=True, rays=rays))
             for name, middle, bottom, top in checked]
         aloft = sum(1 for bottom, top, floor in floors
                     if floor and bottom - floor[0] > max(_TOUCH, 0.15 * (top - bottom)))
