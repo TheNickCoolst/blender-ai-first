@@ -2680,16 +2680,19 @@ def _memory_return():
 
 def _close_after_answer(connection, wait=1.0):
     """
-    End a connection that was refused, once its answer is sent: say no more (FIN), read what the
-    client still sends until it closes or `wait` s passed, then close. A socket closed with
-    unread data sends a reset, and on Windows a reset throws away the answer the client has not
-    read yet (ConnectionAbortedError 10053 instead of "Too many connections").
+    End a connection whose answer ends it (refused, not JSON, a wrong token): read what the
+    client still sends until it closes or `wait` s passed, only then close.
+
+    The client closes first, so the TIME_WAIT of the connection is on its side, where its own
+    port stays taken. Closed first here, it was on this side: Windows keeps it 2 minutes and
+    drops a new connection that comes from the same client port meanwhile, which then fails
+    with WinError 10060 after 21 s (seen in test_fuzz's 150 random requests). And a socket
+    closed with unread data sends a reset; on Windows a reset throws away the answer the client
+    has not read yet (ConnectionAbortedError 10053 instead of "Too many connections").
     """
-    import socket
     import time
 
     try:
-        connection.shutdown(socket.SHUT_WR)
         end = time.monotonic() + wait
         while True:
             left = end - time.monotonic()
@@ -2919,8 +2922,6 @@ def _refuse(refused):
     request is read first: closed with it unread, Windows resets the connection, and the client
     loses the answer it had not read yet.
     """
-    import socket
-
     while True:
         connection = refused.get()
         try:
@@ -2935,14 +2936,12 @@ def _refuse(refused):
             except OSError:
                 pass
             connection.sendall(b'{"ok": false, "error": "Too many connections"}\n')
-            connection.shutdown(socket.SHUT_WR)
-            # Until the client closed its end, which it does once it read the answer; at most
-            # REFUSE_WAIT, a client that keeps sending does not hold the others back.
-            connection.recv(65536)
         except OSError:
-            pass
-        finally:
             connection.close()
+            continue
+        # Until the client closed its end, which it does once it read the answer; at most
+        # REFUSE_WAIT, a client that keeps sending does not hold the others back.
+        _close_after_answer(connection, REFUSE_WAIT)
 
 
 def _directory_private(directory):
