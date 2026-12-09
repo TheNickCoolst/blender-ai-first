@@ -721,6 +721,31 @@ def scene_plan(spec):
     return None, lines
 
 
+def recipe_example(name):
+    """How a recipe calls the helper `name`, as `help NAME` shows it under the entry: the first
+    statement of the tested recipes that calls it (3 lines at most), None when none does."""
+    for recipe, (_what, code, _then) in RECIPES.items():
+        lines = code.split("\n")
+        for number, line in enumerate(lines):
+            # A call without arguments (bake()) shows nothing the entry does not.
+            if line.lstrip().startswith("#") or not re.search(
+                    r"(?<![\w.])" + re.escape(name) + r"\((?!\))", line):
+                continue
+            # The whole statement: on to the line where its brackets close.
+            taken, depth = [], 0
+            for more in lines[number:number + 3]:
+                taken.append(more)
+                depth += sum(more.count(c) for c in "([{") - sum(more.count(c) for c in ")]}")
+                if depth <= 0:
+                    break
+            if depth > 0:
+                taken[-1] += " ..."
+            indent = min(len(t) - len(t.lstrip()) for t in taken if t.strip())
+            return "e.g. (recipe {:s}):\n{:s}".format(recipe, "\n".join(
+                "    " + t[indent:] for t in taken))
+    return None
+
+
 def recipe_text(name):
     """The code of a recipe with what it makes and the commands before and after it."""
     import textwrap
@@ -1114,6 +1139,9 @@ def show_help(names, out):
             out(ref.topic(key))
         elif key in ref.entries:
             out(ref.entry(key))
+            example = recipe_example(key)
+            if example:
+                out(example)
         else:
             out(ref.unknown(key), sys.stderr)
             code = 1
