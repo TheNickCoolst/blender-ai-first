@@ -346,7 +346,7 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   frame(objects=None, cam=None, margin=0.1, frames=None)   move the camera along its view
       until the objects (names too) just fit; None: all but big planes; frames="all": fit
       them at every frame, for what moves
-  aim(ob, target)   turn a camera, light or object to look at a point or object
+  aim(ob, target)   turn a camera, light or object toward a point or object
   focus(cam=None, target=None, fstop=2.8, blur=0.01)   depth of field, sharp at target
       (object or meters, None: the subjects); smaller fstop, more blur; None: off; "auto":
       what stands behind blurs by blur, a share of the picture's width
@@ -357,6 +357,7 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   follow(ob, path, frames=None, turn=True)   ob moves along the curve path from start to end
       over frames (start, end); turn: faces where it goes
   cut(frame, cam)   cam is the scene camera from frame on
+  match_camera(reference, objects=None, reach=20)   turn the camera to a photo's outline
   critique [FILE] [--frame N] [--width W]   the composition by rules of thumb: size, placement,
       headroom, tilt, exposure, separation, room ahead, balance; and faults: missing textures
       (magenta), one flat color, grain; "-" lines to fix, with the fix; no FILE: a render W
@@ -16764,6 +16765,140 @@ def aif_visible(frame=None, width=160):
     if hidden:
         line += "; in view but hidden behind others: " + ", ".join(hidden[:6])
     return line
+
+
+def _reference_mask(path, wide, tall):
+    """The outline in a reference picture, as a wide x tall mask: where it is not see-through,
+    else where it differs from the color of its border (a plain background)."""
+    import numpy as np
+    px = aif_pixels(os.path.abspath(path))
+    alpha = px[:, :, 3]
+    if float(alpha.min()) < 0.5 < float(alpha.max()):
+        mask = alpha > 0.5
+    else:
+        rgb = px[:, :, :3]
+        border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+        mask = np.abs(rgb - np.median(border, axis=0)).max(axis=2) > 0.12
+    rows = (np.arange(tall) * mask.shape[0] / tall).astype(int)
+    cols = (np.arange(wide) * mask.shape[1] / wide).astype(int)
+    return mask[rows][:, cols]
+
+
+def _silhouette(scene, obs, wide):
+    """Where the objects cover the camera's picture, wide pixels across: a flat Workbench
+    render, a mask (rows from the top)."""
+    import tempfile
+    render = scene.render
+    shading = scene.display.shading
+    keep = set(obs)
+    changes = [(ob, "hide_render", True) for ob in scene.objects
+               if ob not in keep and not ob.hide_render and ob.type != 'CAMERA']
+    changes += [(render, "engine", 'BLENDER_WORKBENCH'), (shading, "light", 'FLAT'),
+                (shading, "color_type", 'SINGLE'), (shading, "show_shadows", False),
+                (shading, "show_cavity", False), (shading, "show_object_outline", False),
+                (shading, "show_xray", False), (render, "film_transparent", True),
+                (scene.display, "render_aa", 'OFF'),
+                (render, "resolution_percentage",
+                 max(1, min(100, math.ceil(100 * wide / render.resolution_x))))]
+    with tempfile.TemporaryDirectory() as directory, _png(render.image_settings):
+        path = os.path.join(directory, "outline.png")
+        changes.append((render, "filepath", path))
+        with _changed(changes):
+            image = render.image_settings
+            mode = image.color_mode
+            image.color_mode = 'RGBA'
+            try:
+                _render_still()
+            finally:
+                image.color_mode = mode
+        return aif_pixels(path)[:, :, 3] > 0.5
+
+
+def _overlap(a, b):
+    """Intersection over union of two masks, 0 to 1."""
+    union = int((a | b).sum())
+    return float((a & b).sum()) / union if union else 0.0
+
+
+def match_camera(reference, objects=None, reach=20):
+    """Turn the scene camera so the objects' outline matches the one in a reference picture
+    (a photo or render with alpha, or on a plain background): pan and tilt, at most reach
+    degrees each way; it stays where it is, its lens too. objects: names or objects, all with
+    a surface by default. A camera that aims at a target (camera()) gets the target moved.
+    Returns one line: the turn and the overlap of the outlines before and after."""
+    from mathutils import Matrix
+    width = 96
+    reach = float(reach)
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        raise RuntimeError("no camera: make one with camera(...)")
+    if objects is None:
+        obs = [ob for ob in scene.objects if _has_surface(ob)]
+    else:
+        obs = [bpy.data.objects[o] if isinstance(o, str) else o for o in (
+            [objects] if isinstance(objects, (str, bpy.types.Object)) else objects)]
+    if not obs:
+        raise ValueError("match_camera: no object with a surface to match")
+    render = scene.render
+    tall = max(1, round(width * render.resolution_y * render.pixel_aspect_y /
+                        (render.resolution_x * render.pixel_aspect_x)))
+    want = _reference_mask(reference, width, tall)
+    if not want.any():
+        raise ValueError("match_camera: no outline in {:s} (no alpha, no plain background)"
+                         .format(reference))
+    track = next((c for c in cam.constraints if c.type in ('TRACK_TO', 'DAMPED_TRACK')
+                  and c.target is not None and not c.mute), None)
+    bpy.context.view_layer.update()
+    place = cam.matrix_world.translation.copy()
+    base = cam.matrix_world.to_3x3().normalized()
+    aim_from = track.target.location.copy() if track else None
+    aim_world = track.target.matrix_world.translation.copy() if track else None
+    distance = (aim_world - place).length if track else 0.0
+
+    def turn(pan, tilt):
+        """The camera's turn: pan about the world's up, tilt about its own right."""
+        rot = Matrix.Rotation(math.radians(pan), 3, 'Z') @ \
+            Matrix.Rotation(math.radians(tilt), 3, base.col[0])
+        if track:
+            view = rot @ -base.col[2]
+            track.target.location = aim_from + (place + view * distance - aim_world)
+        else:
+            cam.matrix_world = Matrix.Translation(place) @ (rot @ base).to_4x4()
+        bpy.context.view_layer.update()
+
+    def score(pan, tilt):
+        turn(pan, tilt)
+        got = _silhouette(scene, obs, width)
+        if got.shape != want.shape:
+            return 0.0
+        return _overlap(got, want)
+
+    start = score(0.0, 0.0)
+    best = (start, 0.0, 0.0)
+    step = reach / 3.0
+    center = (0.0, 0.0)
+    tried = {}
+    for _round in range(5):
+        for i in (-3, -2, -1, 0, 1, 2, 3):
+            for j in (-3, -2, -1, 0, 1, 2, 3):
+                pan = max(-reach, min(reach, center[0] + i * step))
+                tilt = max(-reach, min(reach, center[1] + j * step))
+                key = (round(pan, 3), round(tilt, 3))
+                if key not in tried:
+                    tried[key] = score(pan, tilt)
+                if tried[key] > best[0]:
+                    best = (tried[key], pan, tilt)
+        center = best[1:]
+        step /= 3.0
+    turn(best[1], best[2])
+    if best[0] <= start:
+        turn(0.0, 0.0)
+        return "the camera stays: overlap of the outlines {:s}, no turn within {:s} degrees " \
+            "does better".format(_num(start), _num(reach))
+    return "camera turned {:s} degrees {:s}, {:s} {:s}: outlines overlap {:s} -> {:s}".format(
+        _num(abs(best[1])), "left" if best[1] > 0 else "right", _num(abs(best[2])),
+        "up" if best[2] > 0 else "down", _num(start), _num(best[0]))
 
 
 def _aif_in_view(scene, camera, ob):
