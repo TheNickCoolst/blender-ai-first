@@ -2551,7 +2551,7 @@ def qc_scene():
     # after the end is how a loop is made (the turntable keys 49 for 48 frames).
     cut = {name: end for name, end in late.items()
            if end > scene.frame_end + max(2, 0.05 * span)}
-    if cut and not endless:
+    if cut and not endless and span >= 0:  # A range that ends before it starts: frame-range.
         end = max(cut.values())
         found.append(["W", "motion-cut", "the film ends at frame {:d} while keys go on: {:s}; "
                       "scene.frame_end = {:g} or key sooner".format(
