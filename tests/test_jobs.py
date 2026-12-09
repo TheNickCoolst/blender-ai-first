@@ -64,9 +64,11 @@ def test_detach():
           isinstance(here, list) and here[1] > 0.01 and here[0] == 0,
           "background blue/red {}, now {}".format(there, here))
     code, text = cli("render", "out/rest", "--start", "1", "--end", "4", "--every", "2", "--detach")
-    cli("wait", "render-2", "--timeout", "60")
+    waited, said = cli("wait", "render-2", "--timeout", "60")
+    # What render and wait said goes into the detail: a job that ended early says how.
     check("render --detach takes --start --end --every as render does",
-          sorted(os.listdir("out/rest")) == ["0001.png", "0003.png"], str(os.listdir("out/rest")))
+          sorted(os.listdir("out/rest")) == ["0001.png", "0003.png"], repr("{} | {} | wait {}: {}"
+          .format(os.listdir("out/rest"), text.strip(), waited, said.strip())))
 
 
 def test_cancel():
@@ -124,6 +126,77 @@ def test_budget():
         os.environ["BLENDER_AI_FIRST_RENDER_BUDGET"] = "0"
 
 
+def test_bpy_retry():
+    """Windows on ARM, now and then: "DLL load failed while importing bpy", and a job ended at
+    0 frames. The job runs once more in a process of its own; twice at most, other errors not."""
+    import subprocess
+    import clientlib
+    work = tempfile.mkdtemp(dir=".")
+    # A bpy that does not load in the first process, and loads in the next.
+    with open(os.path.join(work, "bpy.py"), "w", encoding="utf-8") as fh:
+        fh.write("import os\n"
+                 "if int(os.environ.get('AIF_JOB_TRIES', '0')) < int(os.environ['FAILS']):\n"
+                 "    raise ImportError(os.environ['WHY'])\n")
+    script = os.path.join(work, "job.py")
+    with open(script, "w", encoding="utf-8") as fh:
+        fh.write(clientlib.JOB_IMPORT + "print('ran, pid', os.getpid(), 'tries', "
+                 "os.environ.get('AIF_JOB_TRIES', '0'))\n")
+
+    def run(fails, why="DLL load failed while importing bpy: The specified module could not "
+                      "be found."):
+        environ = dict(os.environ, PYTHONPATH=work, FAILS=str(fails), WHY=why)
+        environ.pop("AIF_JOB_TRIES", None)
+        done = subprocess.run([sys.executable, script], capture_output=True, text=True,
+                              env=environ, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    code, text = run(1)
+    check("bpy did not load: once more, says so, and the job runs", code == 0 and
+          text.startswith("bpy did not load, once more: DLL load failed") and
+          "tries 1" in text, text)
+    code, text = run(3)
+    check("three times not: the job ends with the error", code != 0 and
+          text.count("once more") == 2 and "ImportError: DLL load failed" in text, text)
+    code, text = run(1, why="No module named 'bpy'")
+    check("another ImportError: no second try", code != 0 and "once more" not in text, text)
+
+
+def test_last_state():
+    """A job that wrote "done" between a read of its state and its end is done, not failed
+    (Windows CI: simulate --apply found "the render process ended without finishing")."""
+    import json
+    import clientlib
+    blender = clientlib.Blender()
+    folder = clientlib.jobs_dir(blender)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "render-90.json")
+    base = dict(id="render-90", kind="render", total=24, pid=2 ** 22 + 7, started=0)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(dict(base, state="running", done=1), fh)
+    alive = clientlib.pid_alive
+
+    def ended(pid):
+        # The job writes its last state, then ends: after the client read the one before.
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(dict(base, state="done", done=24), fh)
+        return False
+    clientlib.pid_alive = ended
+    try:
+        found = [s for s in clientlib.job_states(blender) if s["id"] == "render-90"]
+    finally:
+        clientlib.pid_alive = alive
+    check("a job that ended right after its last state: done, not failed",
+          [s["state"] for s in found] == ["done"], repr(found))
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(dict(base, state="running", done=1), fh)
+    found = [s for s in clientlib.job_states(blender) if s["id"] == "render-90"]
+    check("one that ended without a last state: failed, says so", [
+        (s["state"], s.get("error")) for s in found] == [
+        ("failed", "the render process ended without finishing")], repr(found))
+    os.remove(path)
+    blender.close()
+
+
 def test_help():
     code, text = cli("help", "render")
     check("help render: --detach, jobs, wait",
@@ -141,7 +214,8 @@ def main():
         os.makedirs(work)
         os.chdir(work)
         try:
-            for test in (test_detach, test_cancel, test_timeout, test_budget, test_help):
+            for test in (test_detach, test_cancel, test_timeout, test_budget, test_bpy_retry,
+                         test_last_state, test_help):
                 test()
         finally:
             os.chdir(HERE)

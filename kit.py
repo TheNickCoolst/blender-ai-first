@@ -26,7 +26,7 @@ else set `result = ...`; print() works. Paths: relative to your folder.
 Colors: "#rrggbb", "#rgb", sRGB (r, g, b) 0-1 or "3200K". rot= in degrees, else as in bpy.
 An existing name is replaced, a material rebuilt: steps can run again. A helper's name you
 assign is yours (back: key = _aif["key"]).
-  clear(frames=1, fps=24)   empty the scene and unused data, set frame range
+  clear(frames=1, fps=24)   remove all objects, unused data; set frame range
   add(kind, mat, name=None, loc=(0,0,0), rot=(0,0,0), scale=None, **op)   new mesh object;
       kind: plane cube circle sphere ico cylinder cone torus monkey grid
   flat(name, color)   toon(name, base, shadow)   pbr(name, color, roughness=0.5, metallic=0)
@@ -148,7 +148,7 @@ Run again, each changes what has its name: no copies.
       + half copied onto the - side ("-": the other way); changes the mesh
 Each is a modifier, returned and set again when run again. Sizes are meters in the world (an
 uneven scale goes into the mesh first); past 2 million faces an error says what fits.
-## parts: rooms, stairs, pipes, furniture
+## parts: rooms, stairs, pipes, furniture, cars
   room(width=4, depth=4, height=2.6, wall=0.15, doors=(), windows=(), mat=None, floor=True,
       ceiling=False, name="Room", loc=(0,0,0))   walls round width x depth inside, on loc;
       doors [(side, along, w, h)], windows [(side, along, w, h, sill=0.9)]; side N S E W
@@ -162,6 +162,11 @@ uneven scale goes into the mesh first); past 2 million faces an error says what 
   furniture(kind=None, mat=None, soft=None, name=None, loc=(0,0,0), rot_z=0, width=None,
       depth=None, height=None)   table desk chair stool shelf bed sofa cabinet lamp in their
       usual sizes, front toward -y, on loc; soft: cushions, mattress; furniture(): the sizes
+  vehicle(kind=None, paint=None, name=None, loc=(0,0,0), rot_z=0, length=None, width=None,
+      height=None)   car van truck bike boat, usual sizes, toward +x, on loc; each wheel a
+      child "NAME wheel N"; vehicle(): the sizes
+  drive(ob, distance=None, to=None, frames=None)   distance meters along its +x (or to a
+      point, facing it) over frames, the wheels rolling
 Run again: replaced.
 ## nature: trees, terrain, rocks, ground from a picture
   plant(height=4, kind="leafy", seed=0, bark=None, leaves=None, name="Tree", loc=(0,0,0))
@@ -477,10 +482,12 @@ Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through 
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
       side size, its middle over at, standing on the ground; returns the empty
-  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground]   load() as a command, one
-      line on what came in
-  export FILE [--objects PATTERN] [--no-modifiers]   objects to obj stl ply fbx glb gltf usd
-      usdz abc, modifiers applied; read back and compared, one line
+  import FILE [--size S] [--at X,Y,Z] [--name N] [--no-ground] [--probe] [--look PIC]   load()
+      as a command, one line on what came in; --probe: only what the file holds (textures
+      missing, animation, bones, cm or mm?), scene unchanged; --look: a picture of it alone
+  export FILE [--objects PATTERN] [--no-modifiers] [--from MODEL] [--look PIC] [--web]   objects
+      to obj stl ply fbx glb gltf usd usdz abc, modifiers applied; read back and compared, one
+      line; --from: convert a model file, scene unchanged; --web: an .html beside a glb or gltf
   deliver FILE   save a .blend with every image, font and sound packed in: it opens anywhere
   append(path, kind=None, names=None)   materials node_groups worlds objects collections
       actions images meshes texts of a .blend copied in; a name that exists is replaced; no
@@ -522,6 +529,9 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
   reset   forget your variables, keep bpy and the helpers
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
+  report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
+      of the check, the pictures and files in FILE's folder, the scene, the last N steps (30)
+      and the cost
   replay FILE [--from N] [--timeout S]   run its steps again ("# step" lines), stops at one
       that fails; --timeout: for each step (100)
   progress(done, total=None, what="")   in a loop of a long step: you see "37/100 what"
@@ -3811,6 +3821,261 @@ def furniture(kind=None, mat=None, soft=None, name=None, loc=(0, 0, 0), rot_z=0,
     data.materials.append(soft)
     ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
     bevel(ob, width=0.004, segments=2)
+    return ob
+
+
+# The kinds of vehicle(): length (x), width (y), height (z) in meters, as they are on the road.
+VEHICLES = {
+    "car": (4.4, 1.8, 1.45), "van": (4.9, 1.95, 2.0), "truck": (7.5, 2.4, 3.2),
+    "bike": (1.75, 0.6, 1.05), "boat": (4.5, 1.7, 0.9)}
+
+
+def _vblock(bm, low, high, index=0, top_in=0.0):
+    """A box from corner low to corner high in bm with material index; top_in: its top face
+    shorter by that much at each end along x (a windscreen's slope)."""
+    import bmesh
+    low, high = Vector(low), Vector(high)
+    made = bmesh.ops.create_cube(bm, size=1.0)
+    for vert in made["verts"]:
+        vert.co = Vector([lo + (c + 0.5) * (hi - lo) for c, lo, hi in zip(vert.co, low, high)])
+        if top_in and vert.co.z > (low.z + high.z) / 2:
+            vert.co.x += top_in if vert.co.x < (low.x + high.x) / 2 else -top_in
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+
+
+def _vrod(bm, a, b, radius, index=0):
+    """A round bar from point a to point b in bm (a bike's frame)."""
+    import bmesh
+    a, b = Vector(a), Vector(b)
+    made = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=radius,
+                                 radius2=radius, depth=(b - a).length)
+    turn = Vector((0, 0, 1)).rotation_difference((b - a).normalized()).to_matrix()
+    for vert in made["verts"]:
+        vert.co = turn @ vert.co + (a + b) / 2
+    for face in {face for vert in made["verts"] for face in vert.link_faces}:
+        face.material_index = index
+        face.smooth = len(face.verts) == 4
+
+
+def _hull(bm, length, width, height):
+    """A boat's hull in bm: a V below, the bow at +x a point, the stern flat; deck at height."""
+    sections = []
+    for i in range(9):
+        t = i / 8
+        x = -length / 2 + t * length
+        # Full width over the back two thirds, then narrowing to the bow.
+        half = width / 2 * (1.0 if t < 0.55 else max(0.0, 1 - ((t - 0.55) / 0.45) ** 1.6))
+        keel = height * (0.0 if t < 0.6 else ((t - 0.6) / 0.4) ** 2 * 0.75)
+        sections.append((x, max(half, 0.01), keel))
+    rings = []
+    for x, half, keel in sections:
+        chine = keel + (height - keel) * 0.4
+        rings.append([bm.verts.new(p) for p in (
+            (x, -half, height), (x, -half * 0.85, chine), (x, 0.0, keel),
+            (x, half * 0.85, chine), (x, half, height))])
+    for ring, after in zip(rings, rings[1:]):
+        for k in range(4):
+            bm.faces.new((ring[k], after[k], after[k + 1], ring[k + 1]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new([ring[4] for ring in rings] + [ring[0] for ring in reversed(rings)])
+    bm.faces.new(rings[-1])
+    return sections
+
+
+def _vehicle_parts(bm, kind, l, w, h):
+    """The body of a vehicle in bm, its ground at z 0, driving toward +x; the wheels as
+    [(x, y, radius, width)] with their centers at z radius."""
+    if kind == "boat":
+        deck = h * 0.65
+        _hull(bm, l, w, deck)
+        _vblock(bm, (-l * 0.1, -w * 0.3, deck), (l * 0.12, w * 0.3, h), 1, top_in=0.08)
+        _vblock(bm, (-l / 2 + 0.25, -w * 0.38, deck), (-l / 2 + 0.75, w * 0.38, deck + 0.12),
+                2)
+        return []
+    if kind == "bike":
+        r, base = h * 0.33, l * 0.6
+        back, front = (-base / 2, 0, r), (base / 2, 0, r)
+        seat, head = (-base * 0.18, 0, h * 0.82), (base * 0.36, 0, h * 0.86)
+        crank = (-base * 0.02, 0, r * 0.95)
+        for a, b in ((back, seat), (seat, crank), (crank, back), (seat, head), (crank, head),
+                     (head, front)):
+            _vrod(bm, a, b, 0.018)
+        _vblock(bm, (seat[0] - 0.13, -0.07, seat[2]), (seat[0] + 0.1, 0.07, seat[2] + 0.05), 2)
+        _vrod(bm, (head[0] - 0.04, -w / 2, h * 0.98), (head[0] - 0.04, w / 2, h * 0.98),
+              0.014, 2)
+        _vrod(bm, head, (head[0] - 0.04, 0, h * 0.98), 0.018)
+        return [(back[0], 0.0, r, 0.04), (front[0], 0.0, r, 0.04)]
+    r = {"car": 0.32, "van": 0.36, "truck": 0.5}[kind]
+    tire = {"car": 0.22, "van": 0.23, "truck": 0.3}[kind]
+    inner = w / 2 - tire / 2
+    floor = r * 0.75
+    if kind == "car":
+        # A low body, the cabin of glass on it with a roof and a sloped screen.
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.6))
+        _vblock(bm, (-l * 0.26, -inner * 0.9, h * 0.6), (l * 0.2, inner * 0.9, h - 0.05), 1,
+                top_in=l * 0.06)
+        _vblock(bm, (-l * 0.2, -inner * 0.88, h - 0.05), (l * 0.14, inner * 0.88, h))
+        front = l / 2
+        axles = (-l * 0.3, l * 0.31)
+    elif kind == "van":
+        _vblock(bm, (-l / 2, -inner, floor), (l / 2, inner, h * 0.5))
+        _vblock(bm, (-l / 2, -inner, h * 0.5), (l * 0.32, inner, h))
+        _vblock(bm, (l * 0.32, -inner * 0.92, h * 0.5), (l * 0.42, inner * 0.92, h * 0.92), 1,
+                top_in=0.0)
+        front = l / 2
+        axles = (-l * 0.32, l * 0.3)
+    else:
+        # The cab in front, the box behind, a gap between.
+        # The box sits over the wheels, the chassis between them.
+        over = 2 * r + 0.06
+        between = inner - tire / 2 - 0.03
+        _vblock(bm, (-l / 2, -between, floor), (l * 0.25, between, over), 2)
+        _vblock(bm, (-l / 2, -w / 2, over), (l * 0.22, w / 2, h))
+        _vblock(bm, (l * 0.25, -inner, floor), (l / 2 - 0.02, inner, h * 0.8))
+        _vblock(bm, (l * 0.3, -inner - 0.01, h * 0.55), (l / 2, inner + 0.01, h * 0.75), 1)
+        front = l / 2
+        axles = (-l * 0.3, -l * 0.15, l * 0.36)
+    for sy in (-1, 1):
+        # Head lights, a trim along the bottom.
+        _vblock(bm, (front - 0.03, sy * inner * 0.7 - 0.12, floor + 0.25),
+                (front, sy * inner * 0.7 + 0.12, floor + 0.37), 3)
+    _vblock(bm, (-l / 2, -inner, floor), (-l / 2 + 0.06, inner, floor + 0.12), 2)
+    _vblock(bm, (front - 0.06, -inner, floor), (front, inner, floor + 0.12), 2)
+    return [(x, sy * inner, r, tire) for x in axles for sy in (-1, 1)]
+
+
+def _wheel(name, radius, width, tire, rim, spokes=0):
+    """A wheel mesh object: its axle along y through its origin; tire dark, the hub metal."""
+    import bmesh
+    bm = bmesh.new()
+    if spokes:
+        # A bike's wheel: a ring of a tire, spokes to a small hub; open between them.
+        tube, around = width / 2, 24
+        rings = [[bm.verts.new((math.cos(a) * (radius - tube + tube * math.cos(b)),
+                                math.sin(a) * (radius - tube + tube * math.cos(b)),
+                                tube * math.sin(b)))
+                  for b in (2 * math.pi * j / 8 for j in range(8))]
+                 for a in (2 * math.pi * i / around for i in range(around))]
+        for i in range(around):
+            for j in range(8):
+                face = bm.faces.new((rings[i][j], rings[(i + 1) % around][j],
+                                     rings[(i + 1) % around][(j + 1) % 8], rings[i][(j + 1) % 8]))
+                face.smooth = True
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=radius * 0.12,
+                                    radius2=radius * 0.12, depth=width * 1.5)
+    else:
+        made = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=radius,
+                                     radius2=radius, depth=width)
+        for face in {f for v in made["verts"] for f in v.link_faces}:
+            face.smooth = len(face.verts) == 4
+        hub = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=radius * 0.55,
+                                    radius2=radius * 0.55, depth=width * 1.04)
+    for face in {f for v in hub["verts"] for f in v.link_faces}:
+        face.material_index = 1
+    if spokes:
+        for k in range(spokes):
+            a = 2 * math.pi * k / spokes
+            _vrod(bm, (0, 0, 0), (math.cos(a) * radius * 0.9, math.sin(a) * radius * 0.9, 0),
+                  0.004, 1)
+    bm.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(tire)
+    data.materials.append(rim)
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(ob)
+    _replace(name, ob)
+    return ob
+
+
+def vehicle(kind=None, paint=None, name=None, loc=(0, 0, 0), rot_z=0, length=None,
+            width=None, height=None):
+    """A vehicle of its usual size (length x, width y, height z: VEHICLES), driving toward
+    +x, standing on loc (a boat: its keel), turned by rot_z degrees. kind: car van truck bike
+    boat; vehicle() alone: {kind: size}. paint: the body's material or color (None: a red).
+    The body is one object; each wheel its own child "NAME wheel N", which turns about its
+    own y axis: drive() rolls them. Returns the body."""
+    if kind is None:
+        return dict(VEHICLES)
+    if kind not in VEHICLES:
+        import difflib
+        close = difflib.get_close_matches(str(kind), VEHICLES, 1)
+        raise ValueError("vehicle: no kind {!r}{:s}; kinds: {:s}".format(
+            kind, " (" + close[0] + "?)" if close else "", " ".join(VEHICLES)))
+    import bmesh
+    l, w, h = (given if given is not None else usual for given, usual in zip(
+        (length, width, height), VEHICLES[kind]))
+    if min(l, w, h) <= 0.2:
+        raise ValueError("vehicle: length, width and height are meters over 0.2")
+    name = name or kind.capitalize()
+    paint = _mat(paint) if paint is not None else (
+        pbr("Paint", "#b3221b", roughness=0.3) if kind != "boat" else
+        pbr("Hull", "#f2f2ee", roughness=0.3))
+    window = pbr("Window", "#1e252e", roughness=0.05)
+    trim = pbr("Trim", "#262626", roughness=0.6)
+    light = pbr("Head light", "#e8e2d0", roughness=0.2, emission="#fff6d8", strength=2.0)
+    bm = bmesh.new()
+    wheels = _vehicle_parts(bm, kind, l, w, h)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    for mat in (paint, window, trim, light):
+        data.materials.append(mat)
+    # Old wheels of a vehicle of that name go: a step run again makes no "wheel.001".
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        _remove([child for child in old.children if child.get("aif_wheel") is not None])
+    ob = _shape_object(name, data, None, loc, (0, 0, rot_z))
+    if kind != "bike":
+        bevel(ob, width=0.02 if kind != "boat" else 0.01, segments=2)
+    tire = pbr("Tire", "#232323", roughness=0.9)
+    rim = metal("Rim", "aluminium", roughness=0.3)
+    for number, (x, y, radius, thick) in enumerate(wheels, 1):
+        wheel = _wheel("{:s} wheel {:d}".format(name, number), radius, thick, tire, rim,
+                       spokes=16 if kind == "bike" else 0)
+        wheel.parent = ob
+        wheel.location = (x, y, radius)
+        wheel["aif_wheel"] = radius
+    ob["aif_vehicle"] = kind
+    return ob
+
+
+def drive(ob, distance=None, to=None, frames=None):
+    """ob (a vehicle()) goes `distance` meters along its own +x, or to the point `to` (x, y)
+    or (x, y, z), turned to face it, over frames (start, end), the scene's range by default;
+    its wheels turn as they roll, without slipping. Returns ob."""
+    scene = bpy.context.scene
+    start, end = frames or (scene.frame_start, scene.frame_end)
+    if end <= start:
+        raise ValueError("drive: frames (start, end) with end after start")
+    if (distance is None) == (to is None):
+        raise ValueError("drive: give distance (meters along its +x) or to (a point)")
+    scene.frame_set(start)
+    here = ob.location.copy()
+    if to is not None:
+        goal = Vector((to[0], to[1], to[2] if len(to) > 2 else here.z))
+        distance = (goal - here).length
+        if (goal - here).xy.length > 1e-6:
+            # Facing the point: the wheels roll, they do not slide sideways.
+            ob.rotation_euler.z = math.atan2(goal.y - here.y, goal.x - here.x)
+            key(ob, start, "rotation_euler", interp="CONSTANT")
+    else:
+        ahead = ob.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        ahead.z = 0
+        goal = here + ahead.normalized() * distance
+    key(ob, start, location=tuple(here))
+    key(ob, end, location=tuple(goal))
+    for wheel in ob.children:
+        radius = wheel.get("aif_wheel")
+        if not radius:
+            continue
+        spin = distance / radius
+        turned = wheel.rotation_euler.y
+        key(wheel, start, rot_y=math.degrees(turned))
+        key(wheel, end, rot_y=math.degrees(turned + spin))
     return ob
 
 
@@ -9330,9 +9595,12 @@ def _post_scene_nodes(scene, amounts):
 _IMPORT = {".obj": ("wm.obj_import", {}), ".stl": ("wm.stl_import", {}),
            ".ply": ("wm.ply_import", {}), ".fbx": ("import_scene.fbx", {}),
            ".glb": ("import_scene.gltf", {}), ".gltf": ("import_scene.gltf", {}),
-           ".usd": ("wm.usd_import", {}), ".usda": ("wm.usd_import", {}),
-           ".usdc": ("wm.usd_import", {}), ".usdz": ("wm.usd_import", {}),
-           ".abc": ("wm.alembic_import", {}),
+           # The scene keeps its frames: USD and Alembic readers set them to the file's (0-0).
+           ".usd": ("wm.usd_import", {"set_frame_range": False}),
+           ".usda": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdc": ("wm.usd_import", {"set_frame_range": False}),
+           ".usdz": ("wm.usd_import", {"set_frame_range": False}),
+           ".abc": ("wm.alembic_import", {"set_frame_range": False}),
            # Motion capture: an armature with its motion, the scene's frames and fps kept.
            ".bvh": ("import_anim.bvh", {"update_scene_fps": False,
                                         "update_scene_duration": False})}
@@ -9510,6 +9778,35 @@ def _drawing_fails(scene):
     return hasattr(gpu_module, "init") and _gpu_device() is None
 
 
+# Set while look renders its preview (_previewing): on a software GPU Cycles draws it in place
+# of EEVEE (_slow_preview).
+_PREVIEW = []
+
+
+@contextlib.contextmanager
+def _previewing():
+    """While it lasts, a render is a preview (look, critique): on a software GPU Cycles stands in
+    for EEVEE (_slow_preview)."""
+    _PREVIEW.append(True)
+    try:
+        yield
+    finally:
+        _PREVIEW.pop()
+
+
+def _slow_preview(scene):
+    """True for a preview (look) of an EEVEE scene where only a software GPU draws (llvmpipe):
+    EEVEE takes 24 s for a 480 x 270 picture of the default cube there, Cycles on the CPU 0.5 s.
+    Not where toon materials are (Cycles has no Shader to RGB), not with
+    BLENDER_AI_FIRST_PREVIEW=eevee. `render` and `still` keep the scene's engine. Blender 4.x knows
+    its GPU only after its first picture (no gpu.init): until then EEVEE draws there."""
+    if not _PREVIEW or scene.render.engine not in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
+        return False
+    if os.environ.get("BLENDER_AI_FIRST_PREVIEW", "").strip().lower() == "eevee":
+        return False
+    return _gpu_device() == "SOFTWARE" and not _toon_materials()
+
+
 @contextlib.contextmanager
 def _stand_in(scene):
     """Cycles on the CPU renders for a while where the scene's engine needs a GPU this Blender
@@ -9519,9 +9816,12 @@ def _stand_in(scene):
     emission override, one sample. Workbench shaded (look --fast, --shading) and EEVEE render
     the scene's materials and lights at low samples: the layout, not the Workbench look."""
     engine = scene.render.engine
+    slow = False
     if not _drawing_fails(scene):
-        yield
-        return
+        slow = _slow_preview(scene)
+        if not slow:
+            yield
+            return
     import _cycles
     cycles = scene.cycles
     denoise = bool(getattr(_cycles, "with_openimagedenoise", False))
@@ -9551,7 +9851,13 @@ def _stand_in(scene):
     else:
         samples = max(8, min(64, scene.eevee.taa_render_samples))
         changes += [(cycles, "samples", samples), (cycles, "use_denoising", denoise)]
-    if engine not in _STOOD_IN:
+    if slow:
+        if "preview" not in _STOOD_IN:
+            import sys
+            _STOOD_IN.add("preview")
+            print("software GPU only: Cycles on the CPU draws look's preview in place of EEVEE, "
+                  "seconds faster; render and still keep EEVEE", file=sys.stderr)
+    elif engine not in _STOOD_IN:
         import sys
         _STOOD_IN.add(engine)
         # On stderr: the commands (look, render) leave out what Blender prints.
@@ -11299,11 +11605,12 @@ def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
     return [True, "\n".join(lines) + ("\n" if csv else "")]
 
 
-def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None):
-    """The import command: load(), then one line on what came in."""
+def aif_import(path, size=None, ground=True, at=(0, 0, 0), name=None, look=None):
+    """The import command: load(), then one line on what came in; look: a picture of it alone."""
     root = load(path, size, ground, at, name)
     obs = [ob for ob in _asset_tree(root) if ob is not root]
-    low, _high = _asset_box(obs)
+    if look:
+        _alone_picture(obs, look)
     return "{:s}: {:s}{:s}".format(root.name, _asset_facts(obs),
                                    ", on the ground" if ground else "")
 
@@ -11332,17 +11639,14 @@ _KEEPS = {".stl": (False, True, False), ".ply": (False, True, False),
           ".abc": (True, True, False)}
 
 
-def aif_export(path, pattern=None, modifiers=True):
+def aif_export(path, pattern=None, modifiers=True, look=None):
     """The export command: the objects (all, or those whose names match the pattern) into a
     file by its ending, then read back into the file and compared, and what was read removed
-    again. Returns one line."""
+    again; look: a picture of what was read back, alone. Returns one line."""
     import fnmatch
-    ending = os.path.splitext(path)[1].lower()
-    if ending not in _EXPORT:
-        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    _export_ending(path)
     scene = bpy.context.scene
-    obs = [ob for ob in scene.objects if ob.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META',
-                                                     'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+    obs = [ob for ob in scene.objects if ob.type in _EXPORTED
            and (pattern is None or fnmatch.fnmatchcase(ob.name, pattern))]
     if pattern is not None:
         # The objects named and what hangs below them.
@@ -11350,6 +11654,73 @@ def aif_export(path, pattern=None, modifiers=True):
     if not any(ob.type == 'MESH' for ob in obs):
         raise ValueError("nothing to export{:s}: no mesh".format(
             "" if pattern is None else " matches " + pattern))
+    return _export_checked(path, obs, modifiers, look)
+
+
+# The kinds of objects an export takes along.
+_EXPORTED = {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META', 'EMPTY', 'ARMATURE', 'LIGHT', 'CAMERA'}
+# The kinds of data an importer brings in besides objects: removed with what was read.
+_IMPORTED_DATA = ("meshes", "materials", "images", "cameras", "lights", "actions", "armatures",
+                  "curves", "node_groups", "textures", "collections", "cache_files", "fonts")
+
+
+def _export_ending(path):
+    ending = os.path.splitext(path)[1].lower()
+    if ending not in _EXPORT:
+        raise ValueError("can not export {!r}: {:s}".format(ending, " ".join(sorted(_EXPORT))))
+    return ending
+
+
+def _data_now():
+    """What bpy.data holds of the kinds an import brings: to remove what one brought later."""
+    return set(bpy.data.objects), {kind: set(getattr(bpy.data, kind)) for kind in _IMPORTED_DATA
+                                   if hasattr(bpy.data, kind)}
+
+
+def _data_back(before):
+    """Remove the objects that came after _data_now(), and the data they left unused."""
+    objects, datas = before
+    came = [ob for ob in bpy.data.objects if ob not in objects]
+    if came:
+        bpy.data.batch_remove(came)
+    # Twice: a mesh frees its materials, a material its images.
+    for _round in range(3):
+        for kind, known in datas.items():
+            extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
+            if extra:
+                bpy.data.batch_remove(extra)
+
+
+def _read_in(path):
+    """The objects of a model file (by its ending, or a .blend's), into the scene as they are:
+    no empty above them, not moved or scaled. Returns them."""
+    full = os.path.abspath(path)
+    if not os.path.isfile(full):
+        raise FileNotFoundError("no file {:s}".format(path))
+    ending = os.path.splitext(full)[1].lower()
+    if ending != ".blend" and ending not in _IMPORT:
+        raise ValueError("can not import {!r}: {:s} .blend".format(
+            ending, " ".join(sorted(_IMPORT))))
+    _object_mode()
+    before = set(bpy.data.objects)
+    if ending == ".blend":
+        with bpy.data.libraries.load(full, link=False) as (source, into):
+            into.objects = list(source.objects)
+        for ob in into.objects:
+            if ob is not None and ob.name not in bpy.context.collection.objects:
+                bpy.context.collection.objects.link(ob)
+    else:
+        import io
+        operator, settings = _IMPORT[ending]
+        with contextlib.redirect_stdout(io.StringIO()):
+            _asset_op(operator)(filepath=full, **settings)
+    return [ob for ob in bpy.data.objects if ob not in before]
+
+
+def _export_checked(path, obs, modifiers=True, look=None):
+    """obs into a file by its ending, read back and compared, what was read removed again;
+    look: a picture of what was read back. Returns one line."""
+    ending = _export_ending(path)
     operator, settings = _EXPORT[ending]
     settings = dict(settings)
     if not modifiers:
@@ -11365,18 +11736,16 @@ def aif_export(path, pattern=None, modifiers=True):
     with ctx(obs):
         _asset_op(operator)(filepath=full, **settings)
     # Read back: what came in is compared and removed, with its data.
-    before = set(bpy.data.objects)
-    datas = {kind: set(getattr(bpy.data, kind)) for kind in ("meshes", "materials", "images",
-                                                            "cameras", "lights", "actions")}
+    before = _data_now()
     _object_mode()
     _asset_op(_IMPORT[ending][0])(filepath=full, **_IMPORT[ending][1])
-    came = [ob for ob in bpy.data.objects if ob not in before]
+    came = [ob for ob in bpy.data.objects if ob not in before[0]]
     back = _asset_counts(came, unit)
-    bpy.data.batch_remove(came)
-    for kind, known in datas.items():
-        extra = [d for d in getattr(bpy.data, kind) if d not in known and d.users == 0]
-        if extra:
-            bpy.data.batch_remove(extra)
+    try:
+        if look:
+            _alone_picture(came, look)
+    finally:
+        _data_back(before)
     facts = "{:s}: {:d} meshes, {:d} points, {:d} materials".format(path, *sent)
     keeps = _KEEPS.get(ending, (True, True, True))
     if all(a == b for a, b, kept in zip(sent, back, keeps) if kept):
@@ -11385,6 +11754,146 @@ def aif_export(path, pattern=None, modifiers=True):
             ending[1:], " or ".join(m for m in lost if m == "materials") or "objects apart")
             if lost else "")
     return facts + "; read back {:d} meshes, {:d} points, {:d} materials: check it".format(*back)
+
+
+def aif_convert(source, path, modifiers=True, look=None):
+    """export --from: a model file into another format, the scene as it was before. The file
+    is read in, written as path, read back and compared, and all of it removed. One line."""
+    if os.path.abspath(source) == os.path.abspath(path):
+        raise ValueError("--from and the file are the same: {:s}".format(path))
+    _export_ending(path)
+    before = _data_now()
+    try:
+        obs = [ob for ob in _read_in(source) if ob.type in _EXPORTED]
+        if not any(ob.type == 'MESH' for ob in obs):
+            raise ValueError("{:s} has no mesh to export".format(source))
+        line = _export_checked(path, obs, modifiers, look)
+    finally:
+        _data_back(before)
+    return line.replace(path + ":", "{:s} from {:s}:".format(path, source), 1)
+
+
+def _missing_images(images):
+    """Names of the files of images that are neither packed nor there."""
+    gone = []
+    for image in images:
+        if image.source != 'FILE' or image.packed_file is not None:
+            continue
+        where = bpy.path.abspath(image.filepath) if image.filepath else ""
+        if not where or not os.path.isfile(where):
+            gone.append(os.path.basename(image.filepath) or image.name)
+    return sorted(set(gone))
+
+
+def aif_probe(path, look=None):
+    """import --probe: what a model file holds, without keeping it: objects by kind, faces,
+    materials, textures (and those missing), size, animation, bones, and a hint where the size
+    looks like centimeters or millimeters. look: a picture of it alone. Lines."""
+    before = _data_now()
+    try:
+        obs = _read_in(path)
+        if not obs:
+            raise RuntimeError("{:s} holds no objects".format(path))
+        kinds = {}
+        for ob in obs:
+            kinds[ob.type.lower()] = kinds.get(ob.type.lower(), 0) + 1
+        lines = ["{:s}: {:s}".format(path, _asset_facts(obs)) + " ({:s})".format(", ".join(
+            "{:d} {:s}".format(n, kind) for kind, n in sorted(kinds.items(), key=lambda k: -k[1])))]
+        new_images = [i for i in bpy.data.images if i not in before[1].get("images", ())]
+        if new_images:
+            gone = _missing_images(new_images)
+            lines.append("textures: {:d}{:s}".format(len(new_images), "; missing: " + ", ".join(
+                gone[:5]) + (" and {:d} more".format(len(gone) - 5) if len(gone) > 5 else "")
+                if gone else ""))
+        actions = [a for a in bpy.data.actions if a not in before[1].get("actions", ())]
+        if actions:
+            first = min(a.frame_range[0] for a in actions)
+            last = max(a.frame_range[1] for a in actions)
+            lines.append("animation: {:d} actions, frames {:d}-{:d} ({:s})".format(
+                len(actions), int(first), int(last), ", ".join(
+                    re.sub(r"\.\d{3}$", "", a.name) for a in actions[:4]) +
+                (" ..." if len(actions) > 4 else "")))
+        for ob in obs:
+            if ob.type == 'ARMATURE':
+                lines.append("armature {:s}: {:d} bones".format(ob.name, len(ob.data.bones)))
+        # Without the .001 that a name in the scene gave them: as the file names them.
+        names = [re.sub(r"\.\d{3}$", "", ob.name) for ob in obs if ob.parent not in obs]
+        lines.append("top: " + ", ".join(names[:6]) + (
+            " and {:d} more".format(len(names) - 6) if len(names) > 6 else ""))
+        low, high = _asset_box(obs)
+        side = max(high - low)
+        if side > 50:
+            lines.append("{:s} m across: made in {:s}? import --size S sets the size".format(
+                _num(side), "millimeters" if side > 500 else "centimeters"))
+        elif 0 < side < 0.05:
+            lines.append("{:s} m across: tiny; import --size S sets the size".format(_num(side)))
+        if look:
+            _alone_picture(obs, look)
+            lines.append("picture: {:s}".format(look))
+    finally:
+        _data_back(before)
+    lines.append("the scene is as it was")
+    return "\n".join(lines)
+
+
+def _alone_picture(obs, path, width=320):
+    """A small picture of these objects alone, from the front left and a bit above, in a light
+    of its own: every other object, the scene's camera, world and render settings are as they
+    were afterwards. Cycles on the CPU, few samples: the same on every machine, GPU or none."""
+    import tempfile
+    scene = bpy.context.scene
+    render = scene.render
+    shown = [ob for ob in obs if _has_surface(ob)]
+    if not shown:
+        raise ValueError("nothing with a surface to show")
+    low, high = _asset_box(shown)
+    middle = (low + high) / 2
+    reach = max(0.01, (high - low).length)
+    cam_data = bpy.data.cameras.new("AIF alone")
+    cam = bpy.data.objects.new("AIF alone", cam_data)
+    sun_data = bpy.data.lights.new("AIF alone", 'SUN')
+    sun_data.energy = 3.0
+    sun = bpy.data.objects.new("AIF alone sun", sun_data)
+    world = bpy.data.worlds.new("AIF alone")
+    for ob in (cam, sun):
+        scene.collection.objects.link(ob)
+    try:
+        cam.location = middle + Vector((1.0, -1.4, 0.8)).normalized() * reach * 2
+        cam.rotation_euler = (middle - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        sun.rotation_euler = (math.radians(40), math.radians(15), math.radians(30))
+        tree = _nodes(world)
+        if tree is not None and "Background" in tree.nodes:
+            tree.nodes["Background"].inputs[0].default_value = (0.45, 0.47, 0.5, 1.0)
+            tree.nodes["Background"].inputs[1].default_value = 1.0
+        else:
+            world.color = (0.45, 0.47, 0.5)
+        keep = set(shown) | {cam, sun}
+        changes = [(ob, "hide_render", True) for ob in scene.objects
+                   if ob not in keep and not ob.hide_render]
+        changes += [(scene, "camera", cam), (scene, "world", world),
+                    (render, "engine", 'CYCLES'), (render, "resolution_x", width),
+                    (render, "resolution_y", width), (render, "resolution_percentage", 100),
+                    (render, "film_transparent", False), (render, "use_border", False),
+                    (render, "filepath", render.filepath),
+                    (scene.cycles, "device", 'CPU'), (scene.cycles, "samples", 16),
+                    (scene.cycles, "use_denoising", False),
+                    (scene.view_settings, "view_transform", 'Standard'),
+                    (scene.view_settings, "look", 'None'),
+                    (scene.view_settings, "exposure", 0.0), (scene.view_settings, "gamma", 1.0)]
+        with tempfile.TemporaryDirectory() as directory:
+            png = os.path.join(directory, "alone.png")
+            with _changed(changes), _png(render.image_settings):
+                bpy.context.view_layer.update()
+                frame(shown, cam, margin=0.08)
+                render.filepath = png
+                bpy.ops.render.render(write_still=True)
+            return aif_save_image(aif_pixels(png)[:, :, :3], path)
+    finally:
+        bpy.data.objects.remove(cam)
+        bpy.data.objects.remove(sun)
+        bpy.data.cameras.remove(cam_data)
+        bpy.data.lights.remove(sun_data)
+        bpy.data.worlds.remove(world)
 
 
 def aif_deliver(path):
@@ -11945,7 +12454,7 @@ def aif_look(path, width=480, frame=None, fast=False, crop=None, views=False, sh
             extra = (_shading_settings(scene, shading) if shading else
                      _fast_settings(scene) if fast else []) + (
                 _crop_settings(scene, crop, width) if crop else [])
-            with _changed(changes + extra), _png(render.image_settings):
+            with _changed(changes + extra), _png(render.image_settings), _previewing():
                 aif_render_frame(frame_before if frame is None else frame, png)
         finally:
             scene.frame_set(frame_before)

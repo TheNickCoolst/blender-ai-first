@@ -2367,6 +2367,105 @@ def history_text(steps, pid):
     return "\n".join(parts)
 
 
+# Files a report shows or links, found in its folder: pictures inline, the rest as links.
+REPORT_PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+REPORT_LINKED = (".mp4", ".webm", ".mov", ".mkv", ".blend", ".glb", ".gltf", ".fbx", ".obj",
+                 ".stl", ".usdz", ".py")
+
+
+def report_files(folder, report, limit=12):
+    """What the folder of a report holds: [(name, kind, size, mtime)] of its files, newest first
+    (kind "picture", "file"), and [(name, count)] of its folders of rendered frames."""
+    files, folders = [], []
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return files, folders
+    for entry in entries:
+        name = entry.name
+        if entry.is_dir():
+            with contextlib.suppress(OSError):
+                count = sum(1 for inner in os.scandir(entry.path)
+                            if inner.name.lower().endswith(REPORT_PICTURES))
+                if count:
+                    folders.append((name, count))
+            continue
+        lower = name.lower()
+        if os.path.abspath(entry.path) == report or not lower.endswith(
+                REPORT_PICTURES + REPORT_LINKED):
+            continue
+        with contextlib.suppress(OSError):
+            info = entry.stat()
+            files.append((name, "picture" if lower.endswith(REPORT_PICTURES) else "file",
+                          info.st_size, info.st_mtime))
+    files.sort(key=lambda item: -item[3])
+    pictures = [item for item in files if item[1] == "picture"][:limit]
+    return pictures + [item for item in files if item[1] == "file"], sorted(folders)
+
+
+def report_text(path, summary, steps, found, usage, state, args):
+    """The Markdown of `report`: for a person who wants to see in a minute what the agent did."""
+    folder = os.path.dirname(path)
+
+    def size(count):
+        return ("{:.1f} MB".format(count / 1e6) if count >= 1e6 else
+                "{:.0f} KB".format(count / 1e3))
+
+    def link(name):
+        return name.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+    errors = [item for item in found if item[0] == "E"]
+    times = [step.get("time", "") for step in steps if step.get("time")]
+    changed = sum(bool(step.get("changed")) for step in steps)
+    lines = ["# Report: {:s}".format(os.path.splitext(os.path.basename(path))[0]), "",
+             "{:s}, Blender {:s}, up {:s}.".format(
+                 time.strftime("%Y-%m-%d %H:%M"), str(state.get("blender", "?")),
+                 duration(float(state.get("up_s", 0) or 0))), ""]
+    lines.append("**{:s}.** {:d} steps ({:d} changed the scene){:s}; check: {:s}.".format(
+        "Ready" if not errors else "Not ready", len(steps), changed,
+        ", {:s} to {:s}".format(times[0], times[-1]) if times else "",
+        "no problems" if not found else "{:d} error{:s}, {:d} warning{:s}".format(
+            len(errors), "s" * (len(errors) != 1), len(found) - len(errors),
+            "s" * (len(found) - len(errors) != 1))))
+    files, folders = report_files(folder, path)
+    pictures = [item for item in files if item[1] == "picture"]
+    if pictures or folders or len(files) > len(pictures):
+        lines += ["", "## Output", ""]
+        for name, _kind, count, _mtime in pictures:
+            lines += ["![{:s}]({:s})".format(name, link(name)), "",
+                      "`{:s}`, {:s}".format(name, size(count)), ""]
+        for name, kind, count, _mtime in files:
+            if kind == "file":
+                lines.append("- [{:s}]({:s}), {:s}".format(name, link(name), size(count)))
+        for name, count in folders:
+            lines.append("- `{:s}/`: {:d} frames".format(name, count))
+    lines += ["", "## Check", ""]
+    if args.frames or args.video:
+        lines.append("Of the scene{:s}{:s}.".format(
+            ", the frames in `{:s}`".format(args.frames) if args.frames else "",
+            ", the video `{:s}`".format(args.video) if args.video else ""))
+        lines.append("")
+    lines += ["- {:s} `{:s}`: {:s}".format(level, code, text)
+              for level, code, text in sorted(found, key=lambda item: item[0])] or [
+        "No problems found."]
+    lines += ["", "## Scene", "", "```", summary.rstrip(), "```", "", "## Steps", ""]
+    if steps:
+        shown = list(enumerate(steps, 1))[-max(1, args.steps):]
+        if len(shown) < len(steps):
+            lines.append("The last {:d} of {:d}; `history --save FILE` keeps all.".format(
+                len(shown), len(steps)))
+            lines.append("")
+        lines += ["| # | time | | first line |", "|---|---|---|---|"]
+        lines += ["| {:d} | {:s} | {:s} | `{:s}` |".format(
+            number, step.get("time", ""), "~" if step.get("changed") else "",
+            first_line(step["code"]).replace("|", "\\|").replace("`", "'"))
+            for number, step in shown]
+    else:
+        lines.append("No steps in the history.")
+    lines += ["", "## Cost", "", usage + ".", ""]
+    return "\n".join(lines)
+
+
 def replay_steps(text):
     """The steps of a file for replay: the code between its "# step" lines; a file without
     them is one step. Comments before the first one are no step."""
@@ -2694,11 +2793,19 @@ def build_parser():
     importer.add_argument("--at", default="0,0,0", metavar="X,Y,Z")
     importer.add_argument("--name")
     importer.add_argument("--no-ground", action="store_true", help="leave its height as it is")
+    importer.add_argument("--probe", action="store_true", help="only say what the file holds, "
+                          "the scene stays as it is")
+    importer.add_argument("--look", metavar="PICTURE", help="a picture of the model alone")
 
     exporter = commands.add_parser("export", help="objects into a model file, read back")
     exporter.add_argument("file")
     exporter.add_argument("--objects", metavar="PATTERN", help="names, * and ? work")
     exporter.add_argument("--no-modifiers", action="store_true")
+    exporter.add_argument("--from", dest="source", metavar="MODEL", help="convert that model "
+                          "file, the scene stays as it is")
+    exporter.add_argument("--look", metavar="PICTURE", help="a picture of what was read back")
+    exporter.add_argument("--web", action="store_true", help="glb, gltf: a page beside it "
+                          "that shows the model in a browser")
 
     deliver = commands.add_parser("deliver", help="a .blend with all its files packed in")
     deliver.add_argument("file")
@@ -2803,6 +2910,14 @@ def build_parser():
     check.add_argument("--video", help="video made from the frames")
     check.add_argument("--frames", type=int, help="number of frames there should be")
 
+    report = commands.add_parser("report", help="what this session made, as Markdown for a "
+                                 "person: scene, steps, check, pictures, cost")
+    report.add_argument("file", help="the .md file, pictures linked from its folder")
+    report.add_argument("--frames", metavar="DIR", help="rendered frames, checked too")
+    report.add_argument("--video", metavar="FILE", help="the video of them, checked too")
+    report.add_argument("--steps", type=int, default=30, metavar="N",
+                        help="the last N steps listed (%(default)s), all counted")
+
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
@@ -2842,6 +2957,60 @@ def target(path):
     path = os.path.abspath(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     return path
+
+
+def picture_ok(path, out):
+    """True when path is None or ends as a picture look writes (.jpg, .png); else one line."""
+    if path is None or os.path.splitext(path)[1].lower() in (".jpg", ".jpeg", ".png"):
+        return True
+    out("--look writes a .jpg or .png picture, not {:s}".format(path), sys.stderr)
+    return False
+
+
+# The viewer of web_page(): Google's <model-viewer>, a version that stays as it is.
+MODEL_VIEWER = "https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"
+# Larger .glb files are not put into the page: it would load slowly and be hard to send.
+WEB_INLINE_MB = 20
+
+
+def web_page(model):
+    """An HTML page beside a .glb or .gltf file that shows it in a browser, turning with the
+    mouse. A .glb under WEB_INLINE_MB goes into the page, one file to send; else the page
+    names the file next to it. The viewer is loaded from the web when the page opens.
+    Returns the path of the page."""
+    import base64
+    import html
+    page = os.path.splitext(model)[0] + ".html"
+    name = os.path.basename(model)
+    if model.lower().endswith(".glb") and os.path.getsize(model) <= WEB_INLINE_MB * 1e6:
+        with open(model, "rb") as fh:
+            source = "data:model/gltf-binary;base64," + base64.b64encode(fh.read()).decode()
+    else:
+        source = name
+    title = html.escape(os.path.splitext(name)[0])
+    text = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<script type="module" src="{viewer}"></script>
+<style>
+html, body {{ margin: 0; height: 100%; background: #1d1f22; color: #ddd; font: 14px sans-serif; }}
+model-viewer {{ width: 100%; height: calc(100% - 2em); --poster-color: transparent; }}
+p {{ margin: 0; height: 2em; line-height: 2em; text-align: center; }}
+</style>
+</head>
+<body>
+<model-viewer src="{source}" alt="{title}" camera-controls auto-rotate shadow-intensity="1"
+  exposure="1" environment-image="neutral" ar></model-viewer>
+<p>{title} &middot; drag to turn, scroll to zoom</p>
+</body>
+</html>
+""".format(title=title, viewer=MODEL_VIEWER, source=html.escape(source, quote=True))
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return page
 
 
 def duration(seconds):
@@ -3082,14 +3251,46 @@ def command(args, blender, out, stdin):
         if len(at) != 3:
             out("--at is X,Y,Z, like 0,0,0", sys.stderr)
             return 1, 0
-        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r})".format(
-            args.file, args.size, not args.no_ground, at, args.name), kit=True, timeout=0))
+        if not picture_ok(args.look, out):
+            return 1, 0
+        if args.look:
+            target(args.look)
+        if args.probe:
+            out(blender.run("result = _aif['aif_probe']({!r}, {!r})".format(
+                args.file, args.look), kit=True, timeout=0))
+            return 0, 0
+        out(blender.run("result = _aif['aif_import']({!r}, {!r}, {!r}, {!r}, {!r}, {!r})".format(
+            args.file, args.size, not args.no_ground, at, args.name, args.look), kit=True,
+            timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
     elif name == "export":
+        ending = os.path.splitext(args.file)[1].lower()
+        if args.web and ending not in (".glb", ".gltf"):
+            out("--web shows a .glb or .gltf file, not {:s}".format(ending or args.file),
+                sys.stderr)
+            return 1, 0
+        if args.source and args.objects:
+            out("--from converts a whole file: --objects picks in the scene", sys.stderr)
+            return 1, 0
+        if not picture_ok(args.look, out):
+            return 1, 0
         target(args.file)
+        if args.look:
+            target(args.look)
         # Relative, as the agent typed it: Blender runs in the agent's directory, and the line
         # it reads back is shorter.
-        out(blender.run("result = _aif['aif_export']({!r}, {!r}, {!r})".format(
-            args.file, args.objects, not args.no_modifiers), kit=True, timeout=0))
+        if args.source:
+            code = "result = _aif['aif_convert']({!r}, {!r}, {!r}, {!r})".format(
+                args.source, args.file, not args.no_modifiers, args.look)
+        else:
+            code = "result = _aif['aif_export']({!r}, {!r}, {!r}, {!r})".format(
+                args.file, args.objects, not args.no_modifiers, args.look)
+        out(blender.run(code, kit=True, timeout=0))
+        if args.look:
+            out("picture: {:s}".format(args.look))
+        if args.web:
+            out("page: {:s}".format(web_page(args.file)))
     elif name == "deliver":
         if not args.file.lower().endswith(".blend"):
             out("deliver writes a .blend file", sys.stderr)
@@ -3235,6 +3436,22 @@ def command(args, blender, out, stdin):
             target(args.file), args.width, args.columns), kit=True)
         out.picture(args.file, size)
         out("\n".join(lines))
+    elif name == "report":
+        if args.frames and no_folder(args.frames, out):
+            return 1, 0
+        path = target(args.file)
+        found = blender.run("result = _aif['qc_run']({!r}, {!r}, None)".format(
+            args.frames and os.path.abspath(args.frames),
+            args.video and os.path.abspath(args.video)), kit=True)
+        text = report_text(path, blender.run("result = _aif['aif_summary']()", kit=True),
+                           history_steps(blender.key()), found, Usage(blender).text(),
+                           blender.ping().get("result") or {}, args)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        errors = sum(level == "E" for level, _code, _text in found)
+        out("wrote {:s}: {:d} steps, {:d} problems{:s}, {:d} pictures".format(
+            args.file, len(history_steps(blender.key())), len(found),
+            " ({:d} E)".format(errors) if errors else "", text.count("\n![")))
     elif name == "check":
         if args.directory and no_folder(args.directory, out):
             return 1, 0
@@ -3250,10 +3467,28 @@ def command(args, blender, out, stdin):
 
 # The second Blender of render --detach: opens the copy of the scene, renders frame after frame,
 # writes how far it is after each, stops when its cancel file appears.
-JOB_SCRIPT = r'''
+# The first lines of a job script (JOB_SCRIPT, SIM_SCRIPT). Windows on ARM, now and then (about
+# 1 start in 100 on CI): the bpy module does not load, "DLL load failed while importing bpy", and
+# the job ended at 0 frames; the next process loads it (start retries the same way). The job runs
+# once more in a process of its own, which this one waits for: the process ID the client keeps
+# stays alive while the job runs, its output goes on in the same file.
+JOB_IMPORT = r'''
 import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+try:
+    import bpy
+except ImportError as ex:
+    _tries = int(os.environ.get("AIF_JOB_TRIES", "0"))
+    if "DLL load failed" not in str(ex) or _tries >= 2:
+        raise
+    import subprocess
+    print("bpy did not load, once more: " + str(ex), flush=True)
+    time.sleep(0.5)
+    sys.exit(subprocess.call([sys.executable] + sys.argv,
+                             env=dict(os.environ, AIF_JOB_TRIES=str(_tries + 1))))
+'''
+
+
+JOB_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 if JOB.get("relative"):
     # On another machine (render --detach A,B): its files are next to this script.
     for name in ("directory", "blend", "state", "here", "cache"):
@@ -3569,10 +3804,7 @@ def detach_render(args, blender, out):
 
 # simulate --detach: a second Blender bakes the simulations of a copy of the scene and saves it
 # baked; simulate --apply loads that file in place of the scene when the scene is as it was.
-SIM_SCRIPT = r'''
-import json, os, sys, time, traceback
-import bpy
-JOB = json.loads({job!r})
+SIM_SCRIPT = JOB_IMPORT + r'''JOB = json.loads({job!r})
 {loader}
 
 def write(**state):
@@ -3718,11 +3950,16 @@ def job_states(blender):
             with contextlib.suppress(OSError, ValueError):
                 with open(os.path.join(folder, state["id"] + ".pid"), encoding="utf-8") as fh:
                     state["pid"] = int(fh.read())
-        # A job whose process ended without saying so has died.
+        # A job whose process ended without saying so has died. Read once more first: its last
+        # state ("done") may have come between the read above and its end (seen on Windows).
         if state.get("state") in ("starting", "running") and state.get("pid") and \
                 not pid_alive(state["pid"]):
-            state["state"] = "failed"
-            state.setdefault("error", "the render process ended without finishing")
+            with contextlib.suppress(OSError, ValueError):
+                with open(os.path.join(folder, state["id"] + ".json"), encoding="utf-8") as fh:
+                    state.update(json.load(fh))
+            if state.get("state") in ("starting", "running"):
+                state["state"] = "failed"
+                state.setdefault("error", "the render process ended without finishing")
     return sorted(states, key=lambda state: (int(state["id"].split("-")[1]), state["id"]))
 
 

@@ -1,5 +1,5 @@
 """Checks without Blender: run_all.py writes the time of each test file to the GitHub step
-summary (a Markdown table) and with --times FILE as JSON.
+summary (a Markdown table) and with --times FILE as JSON; --jobs N runs files side by side.
 
     python3 tests/test_run_all.py
 """
@@ -79,7 +79,48 @@ def main():
             env=env, timeout=60)
         check("--times without FILE is an error, nothing runs", result.returncode == 2 and
               "--times needs a FILE" in result.stdout, short(result.stdout + result.stderr))
+        jobs(directory, env)
     finish()
+
+
+SLEEPER = '''import time
+began = time.time()
+time.sleep(1.0)
+print("ok    slept from {:.2f}".format(began))
+print("all passed")
+'''
+
+
+def jobs(directory, env):
+    """--jobs 2: two files that sleep a second each end together; a SERIAL file runs after them,
+    alone."""
+    for name in ("test_sleep_a.py", "test_sleep_b.py", "test_sleep_c.py"):
+        with open(os.path.join(directory, name), "w", encoding="utf-8") as fh:
+            fh.write(SLEEPER)
+    times = os.path.join(directory, "jobs.json")
+    code = ("import sys, time; sys.path.insert(0, {here!r}); import run_all; "
+            "run_all.HERE = {dir!r}; run_all.TESTS = ['test_sleep_a.py', 'test_sleep_b.py', "
+            "'test_sleep_c.py']; run_all.SERIAL = {{'test_sleep_a.py'}}; began = time.time(); "
+            "code = run_all.main(['--jobs', '2', '--times', {times!r}]); "
+            "print('took %.2f' % (time.time() - began)); sys.exit(code)").format(
+        here=HERE, dir=directory, times=times)
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                            env=env, timeout=120)
+    out = result.stdout
+    took = float(out.rsplit("took ", 1)[-1]) if "took " in out else 99.0
+    starts = {}
+    for line in out.splitlines():
+        if line.startswith("test_sleep_"):
+            starts[line.split()[0]] = line
+    check("--jobs 2: three files of 1 s in about 2 s, all passed", result.returncode == 0 and
+          1.9 < took < 2.9 and "3 checks passed in 3 files" in out, short(out + result.stderr))
+    check("the SERIAL file runs after the others", out.find("test_sleep_a.py") >
+          max(out.find("test_sleep_b.py"), out.find("test_sleep_c.py")) and
+          "2 files 2 at a time, then 1 one by one" in out, short(out))
+    result = subprocess.run([sys.executable, "-c", code.replace("'2'", "'two'")],
+                            capture_output=True, text=True, env=env, timeout=60)
+    check("--jobs with a wrong number is an error", result.returncode == 2 and
+          "--jobs: not two" in result.stdout, short(result.stdout + result.stderr))
 
 
 if __name__ == "__main__":
