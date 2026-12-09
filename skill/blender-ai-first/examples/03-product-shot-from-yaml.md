@@ -43,29 +43,26 @@ scene needs more than the file format offers.
 
 `help NAME` shows each helper's arguments in order.
 
-## Make the subject big enough
-
-The first version used `{frame: [Mug], margin: 0.25}`. Numbers showed the mug too small:
+## Is the subject big enough? Numbers, then the picture
 
 ```sh
-python3 client.py visible
+python3 client.py do "visible; check"
 ```
 ```
-Floor 95.45%, Mug 2.82%; background 1.73%
+Floor 65.81%, Mug 8.31%; background 25.88%
+ok accept: 3 of 3 met: Mug visible; Mug fills 15%+ (45 % of width or height); no E
 ```
 
-`lens_for` zooms (the camera stays) until the subject fills a share of the width:
+The two numbers measure different things: `visible` gives the share of the picture's **area**
+(8 %), an `accept` line `fills` the share of its **width or height** (45 %). A mug that is 45 %
+of the height reads as a clear product shot.
 
-```yaml
-steps:
-  - {lights: product}
-  - {lens_for: Mug, fill: 0.45}
-  - {focus: null, target: Mug, fstop: 2.8}
-```
-```
-Floor 84.03%, Mug 8.32%; background 7.66%
-ok accept: 3 of 3 met: Mug visible; Mug fills 15%+; no E
-```
+Two ways to size the subject, both tested with this file:
+
+- `{lens_for: Mug, fill: 0.45}` (used in `mug.yaml`): zoom until the mug fills that share, the
+  camera stays where it is, so the perspective stays.
+- `{frame: [Mug], margin: 0.25}`: move the camera along its view until the mug fits with that
+  margin; here the mug ends up at 44 % of the height, nearly the same.
 
 ## Deliver a still
 

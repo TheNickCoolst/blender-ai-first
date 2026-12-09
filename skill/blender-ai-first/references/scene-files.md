@@ -52,7 +52,8 @@ accept:         # tested by every check; one not met is an E
   - no E
 ```
 
-`accept` lines: `NAME visible|hidden|moves|still`, `NAME fills 10%+`, `NAME left of NAME`,
+`accept` lines: `NAME visible|hidden|moves|still`, `NAME fills 10%+` (share of the picture's
+width or height, not its area as `visible` gives), `NAME left of NAME`,
 `length 5 s`, `shots 3`, `no E`, `no W`, `no CODE`; after them `in shot 2`, `at 24`,
 `1-48`, `start`, `end`.
 
