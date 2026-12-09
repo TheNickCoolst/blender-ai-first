@@ -1831,7 +1831,9 @@ def forget(pid, key, checkpoints=True):
     """
     import shutil
     directory = session_dir()
-    for name in ("session-{:d}.json", "blender-{:d}.out"):
+    # Its kit and usage files too: remove_leftovers takes only those of processes that are gone,
+    # and a Blender that was just told to stop may still be ending (test_e2e saw kit-PID left).
+    for name in ("session-{:d}.json", "blender-{:d}.out", "kit-{:d}", "usage-{:d}.json"):
         with contextlib.suppress(OSError):
             os.remove(os.path.join(directory, name.format(pid)))
     if checkpoints:
