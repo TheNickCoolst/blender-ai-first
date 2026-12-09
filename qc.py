@@ -2,7 +2,7 @@
 
 It finds output that is broken: missing or black frames, a file that is gone, an empty camera
 view, lit materials without light, frames that repeat or flicker, a video that does not match
-its frames; and things placed wrong: floating, sunk into the ground, cut by the edge of the
+its frames; and things placed wrong: floating, sunk or buried in the ground, cut by the edge of the
 picture, left twice by a step that ran twice. The scene is checked before rendering, so a broken
 scene costs no render. It can not tell a good picture from a dull one, that stays a job for a
 person (see `client.py sheet`).
@@ -356,9 +356,40 @@ def _hung(scene, depsgraph, name, low, high):
     return False
 
 
+def _ground_over(scene, depsgraph, boxes, name, point, size, closed):
+    """The name of the ground the point is under: the first surface straight up from it, not
+    of the object `name`, faces up (the point is below it, not in a room under its ceiling),
+    is of an object at least twice as wide as `size` in x and y and has no inside (closed(G)
+    False: in a table top or a room box the point is inside it, not under it). Else None."""
+    from mathutils import Vector
+    origin, up = Vector(point), Vector((0.0, 0.0, 1.0))
+    for _step in range(16):
+        hit, where, normal, _index, other, _matrix = scene.ray_cast(depsgraph, origin, up)
+        if not hit:
+            return None
+        if other.name != name:
+            box = boxes.get(other.name)
+            if normal.z > 0.5 and box is not None and \
+                    ((box[1] - box[0])[:2] >= 2.0 * size[:2]).all() and not closed(other.name):
+                return other.name
+            return None
+        origin = where + up * 1e-4
+    return None
+
+
+def _stands_up(name):
+    """Whether the object `name` stands on its feet: a person (bound to an armature), a piece of
+    furniture, a prop, a vehicle, a building (they know their front). Half of one in the ground
+    is a mistake, half of a rock is not."""
+    ob = bpy.data.objects.get(name)
+    return ob is not None and (ob.get("front") is not None or any(
+        mod.type == 'ARMATURE' and mod.object is not None for mod in ob.modifiers))
+
+
 def _resting(scene, depsgraph, evaluated, names):
-    """(floating, sunk, standing) of the objects `names`: lists of (name, how far, name of the
-    surface); standing: (name, surface) of those that stand on it.
+    """(floating, sunk, standing, buried) of the objects `names`: lists of (name, how far, name
+    of the surface); standing: (name, surface) of those that stand on it; buried: (name, how,
+    ground) of those all under a ground, or one that stands on its feet (_stands_up) half.
 
     Floating: at each of a few points of its bottom, the lowest point is more than _TOUCH and
     15 % of its height above the surface straight under it, and its box meets no other box.
@@ -395,13 +426,32 @@ def _resting(scene, depsgraph, evaluated, names):
         # it. On something that does not render, it may stand on purpose.
         return hit if hit is None or (hit[1] > 0.0 and hit[2] in boxes) else False
 
-    floating, sunk, checked, standing = [], [], [], []
+    floating, sunk, checked, standing, buried = [], [], [], [], []
+    shut = {}
+
+    def closed(other):
+        if other not in shut:
+            ob = evaluated.get(other)
+            shut[other] = ob is None or ob.type != 'MESH' or _qc32_closed(ob)
+        return shut[other]
+
     # A ray costs more the more objects there are: the 250 biggest are enough.
     for name in sorted(vertices, key=lambda n: -(boxes[n][1] - boxes[n][0]).max())[:250]:
         points, (low, high) = vertices[name], boxes[name]
         size = high - low
         if size[2] <= 0.01 * size.max():
             continue  # flat: a ground plane, a rug, a picture on a wall; or of no size
+        center = (low + high) / 2.0
+        ground = _ground_over(scene, depsgraph, boxes, name, (center[0], center[1], high[2]),
+                              size, closed)
+        if ground is not None:
+            buried.append((name, "all", ground))
+            continue
+        if _stands_up(name):
+            ground = _ground_over(scene, depsgraph, boxes, name, tuple(center), size, closed)
+            if ground is not None:
+                buried.append((name, "half", ground))
+                continue
         foot = points[points[:, 2] <= low[2] + max(_TOUCH, 0.02 * size[2]), :2]
         middle = foot.mean(axis=0)
         hit = under(name, middle, high[2])
@@ -436,7 +486,7 @@ def _resting(scene, depsgraph, evaluated, names):
                     if floor and bottom - floor[0] > max(_TOUCH, 0.15 * (top - bottom)))
         if aloft > 0.75 * len(floors):
             floating = []
-    return floating, sunk, standing
+    return floating, sunk, standing, buried
 
 
 def _plain(value):
@@ -2058,7 +2108,7 @@ def qc_scene():
     spans = []
     # Per checked frame: the pairs of objects that pass through each other then.
     meets = {}
-    floating = sunk = standing = ()
+    floating = sunk = standing = buried = ()
     if scene.camera is None:
         found.append(["E", "no-camera", "the scene has no camera, nothing can be rendered"])
     else:
@@ -2107,7 +2157,7 @@ def qc_scene():
                 set(evaluated) - _scenery(evaluated))))
             if frame == frames[0]:
                 # Seen from inside, nobody sees what it stands on.
-                floating, sunk, standing = _resting(scene, depsgraph, evaluated, [
+                floating, sunk, standing, buried = _resting(scene, depsgraph, evaluated, [
                     ob.name for ob in objects if ob.name in now and not _keyed(ob) and
                     not _around(evaluated[ob.name], eye)])
         scene.frame_set(frame_before)
@@ -2160,6 +2210,11 @@ def qc_scene():
     if sunk:
         found.append(["W", "sunk", "sunk into the ground, the middle still above it: " + _names(
             "{:s} ({:.2g} deep in {:s})".format(*hint) for hint in sunk)])
+    buried = [hint for hint in buried if len(places[hint[0]]) == 1]
+    if buried:
+        found.append(["W", "buried", "in the ground: " + _names(
+            "{:s} ({:s} under {:s})".format(*hint) for hint in buried) +
+            "; move it up, or on= of prop(), crowd(), scatter() puts it on a ground"])
     found += _qc31_no_shadow(scene, [hint for hint in standing if len(places[hint[0]]) == 1])
     twins = _twins(scene)
     if twins:
