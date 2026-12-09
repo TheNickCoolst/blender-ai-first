@@ -132,10 +132,76 @@ def test_interior():
                 'result = [m.name if m else None for m in r.data.materials]')
     check("room() with windows and doors: no empty material slot left by the cuts",
           slots == ["#ffffff"], str(slots))
+    for kind in ("living", "office"):
+        new_scene()
+        get('interior({!r}, seed=3)'.format(kind))
+        _code, text = cli("check")
+        check("check: the shelf of a {:s} room has no faces of no area".format(kind),
+              "mesh-health" not in text, text.strip().replace("\n", " | ")[:300])
     passed, text = failed('interior("garage")', "kinds: living bedroom")
     check("a kind that is none: one line with all kinds", passed, text)
     passed, text = failed('interior("office", width=1)', "width")
     check("a room too small: one line", passed, text)
+    new_scene()
+    get('interior("bedroom", seed=1)')
+    _code, text = cli("check")
+    check("check: the candle of a bedroom glows, it is no flat color to keep from AgX",
+          "tone-mapped" not in text and "no-bloom" not in text,
+          text.strip().replace("\n", " | ")[:300])
+
+
+FACING = '''
+def facing(walls):
+    """Chairs of the room whose front points away from the nearest table or desk."""
+    tables = [o for o in walls.children if o.get("aif_furniture") in ("table", "desk")]
+    bad = []
+    for chair in [o for o in walls.children if o.get("aif_furniture") == "chair"]:
+        at = chair.matrix_world.translation
+        table = min(tables, key=lambda t: (t.matrix_world.translation - at).length)
+        toward = (table.matrix_world.translation - at) * Vector((1, 1, 0))
+        front = chair.matrix_world.to_3x3() @ Vector((0, -1, 0))
+        if front.normalized().dot(toward.normalized()) < 0.5:
+            bad.append(chair.name)
+    return bad
+'''
+
+
+def test_facing():
+    found = {}
+    for kind in ("office", "kitchen", "dining"):
+        new_scene()
+        get(BOX + FACING + 'walls = interior({!r})\nresult = facing(walls)'.format(kind))
+        found[kind] = [get('result = facing(bpy.data.objects["Interior"])'),
+                       [line for line in cli("check")[1].splitlines()
+                        if line.split()[1:2] in (["faces-away"], ["faces-wall"], ["tipped"])]]
+    check("interior: every chair faces its table or desk, check has nothing to say",
+          all(row == [[], []] for row in found.values()), str(found)[:500])
+    new_scene()
+    get('t = furniture("table")\n'
+        'furniture("chair", name="Good", loc=(0, -0.7, 0), rot_z=180)\n'
+        'furniture("chair", name="Bad", loc=(0.5, 0.7, 0), rot_z=180)\n'
+        'add("plane", "#888888", name="Wall", loc=(0, 3, 1), rot=(90, 0, 0), scale=3)\n'
+        'furniture("sofa", name="Sofa", loc=(0, 2.5, 0))\n'
+        'furniture("sofa", name="Backwards", loc=(3, 2.5, 0), rot_z=180)\n'
+        'prop("laptop", name="Flipped", loc=(-3, 0, 0.1)).rotation_euler.x = math.pi\n'
+        'camera((0, -9, 5), (0, 0, 0.5))')
+    lines = cli("check")[1]
+    hints = {code: line for line in lines.splitlines() for code in ("faces-away", "faces-wall",
+                                                                    "tipped") if code in line}
+    check("check: the chair turned from the table, not the one at it", "Bad from Table" in
+          hints.get("faces-away", "") and "Good" not in hints.get("faces-away", ""), lines)
+    check("check: the sofa with its front to the wall, not the one with its back to it",
+          "Backwards into Wall" in hints.get("faces-wall", "") and
+          "Sofa " not in hints.get("faces-wall", ""), lines)
+    check("check: the laptop upside down", "Flipped (180 deg)" in hints.get("tipped", ""), lines)
+    code, text = cli("inspect", "Bad")
+    check("inspect: where the front points", code == 0 and "front toward +y" in text, text)
+    get('own = add("cube", "#888888", name="Own", loc=(6, 0, 0.5))\n'
+        'own["front"] = "+X"\n'
+        'own.rotation_euler.y = math.radians(90)')
+    code, text = cli("inspect", "Own")
+    check('an own model with own["front"]: inspect and check know it',
+          "front toward -z" in text and "Own (90 deg)" in cli("check")[1], text)
 
 
 def test_help():
@@ -157,7 +223,8 @@ def main():
         try:
             get("import warnings\nwarnings.simplefilter('always')\n"
                 "warnings.warn('aif-probe', DeprecationWarning)")
-            for test in (test_sizes, test_on_and_options, test_interior, test_help):
+            for test in (test_sizes, test_on_and_options, test_interior, test_facing,
+                         test_help):
                 test()
         finally:
             os.chdir(HERE)

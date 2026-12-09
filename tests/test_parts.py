@@ -268,6 +268,11 @@ def test_terrain_rock():
           found[4], str(found))
     passed, text = failed('rock(detail=9)', "detail is 1 to 5")
     check("a detail out of range: one line", passed, text)
+    mats = get('result = [[m.name for m in terrain(detail=4).data.materials], '
+               '[m.name for m in rock().data.materials], '
+               '[m.name for m in rock(mat="#ff0000", name="Red rock").data.materials]]')
+    check("no mat given: terrain a grass, rock a stone, not a flat gray; mat still taken",
+          mats == [["Grass"], ["Stone"], ["#ff0000"]], str(mats))
 
 
 def test_help():

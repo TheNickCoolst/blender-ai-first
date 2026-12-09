@@ -12,8 +12,10 @@ agent.
 - **Click an object**: which step of the agent made it and which changed it last, with the code.
 - **Click a step** in the list below: what it made or changed lights up.
 - **Timeline**: drag back to any earlier state of the scene (120 kept), *Back to live* returns.
-- **Picture**: the newest picture the agent made (`look`, `still`, `render`, in `out/`), click
-  to enlarge.
+- **Picture**: the newest picture or video the agent made (`look`, `still`, `render`, `video`,
+  in `out/`), click to enlarge; a video plays and can be scrubbed there.
+- **Renders in the background** (`render` hands long ones to `jobs`): how many frames are done
+  and about how long it takes yet, a bar each; green when done, red when it failed.
 - **Animation**: a bar in Blender's frames (frame range and fps of the scene): play, pause
   (Space), drag to any frame.
 - *agent working…* while a step runs; *Follow* frames the scene after each change, *Camera* (`C`)
@@ -24,6 +26,10 @@ Start: double-click `gui/start.command` (macOS) or `gui/start.cmd` (Windows), or
 ```sh
 python3 gui/t3code.py run       # sets T3 Code up on the first start, opens the browser
 ```
+
+After a `git pull` that changed the GUI (`t3code.patch`, `T3CODE_COMMIT`) `run` sets T3 Code up
+again by itself. Ctrl-C, or closing the window, ends T3 Code and the live view with everything
+they started; a live view that runs already on the port is used, not started twice.
 
 It needs git, Python 3 and Node.js 26 (https://nodejs.org); pnpm comes through `npx` when it is
 not installed. `run --desktop` starts the desktop app (Electron) in place of the web app. In T3 Code, add this
