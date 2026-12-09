@@ -11124,6 +11124,11 @@ def animal(kind=None, color=None, name=None, loc=(0, 0, 0), rot_z=0, size=None):
         mesh.materials.append(look)
     body = _shape_object(name + " body", mesh, None)
     arm = rig(body, bones, name=name)
+    # A trotting leg turns its thigh far: linear blending thins the skin there to half (check:
+    # volume-loss), dual quaternions keep it round.
+    for mod in body.modifiers:
+        if mod.type == 'ARMATURE':
+            mod.use_deform_preserve_volume = True
     arm.location = loc
     arm.rotation_euler = (0.0, 0.0, math.radians(rot_z))
     arm["aif_animal"] = kind
