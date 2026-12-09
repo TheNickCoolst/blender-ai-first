@@ -10143,7 +10143,31 @@ def rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce
     body.mass = mass
     body.friction = friction
     body.restitution = bounce
+    _rb_mesh_source(ob)
     return ob
+
+
+# Modifiers that leave the mesh as it is: a rigid body shape of the base mesh is the same.
+_RB_SAME_MESH = {'COLLISION'}
+
+
+def _rb_mesh_source(ob):
+    """The shape of a rigid body from the base mesh when its modifiers do not change it. Blender
+    (seen in 5.3) reads the deformed mesh of an object for its shape while the depsgraph builds
+    that mesh again on another thread: a Collision modifier re-evaluates it every frame, and a
+    bake or a frame change of a collider with the default DEFORM source crashed now and then
+    (Segmentation fault in rigidbody_validate_sim_shape). The base mesh is not rebuilt. A
+    modifier that changes the mesh added later: DEFORM again, unless BASE was the user's."""
+    body = ob.rigid_body
+    if body is None or ob.type != 'MESH':
+        return
+    same = all(mod.type in _RB_SAME_MESH for mod in ob.modifiers)
+    if same and body.mesh_source == 'DEFORM':
+        body.mesh_source = 'BASE'
+        ob["aif_rb_base"] = True
+    elif not same and body.mesh_source == 'BASE' and ob.get("aif_rb_base"):
+        body.mesh_source = 'DEFORM'
+        del ob["aif_rb_base"]
 
 
 def collider(ob, friction=0.5, bounce=0.0):
@@ -10153,6 +10177,7 @@ def collider(ob, friction=0.5, bounce=0.0):
     rigid(ob, "PASSIVE", shape="MESH", friction=friction, bounce=bounce)
     if not any(mod.type == 'COLLISION' for mod in ob.modifiers):
         ob.modifiers.new("Collision", 'COLLISION')
+    _rb_mesh_source(ob)
     ob.collision.cloth_friction = 5 + 20 * friction
     return ob
 
@@ -10215,6 +10240,10 @@ def bake():
         cache.frame_start = scene.frame_start
         cache.frame_end = scene.frame_end
     world = scene.rigidbody_world
+    if world is not None and world.collection is not None:
+        # Modifiers added after rigid(): the shape source again (see _rb_mesh_source).
+        for ob in world.collection.objects:
+            _rb_mesh_source(ob)
     if world is not None:
         # Its cache reset: Blender 4.2 bakes on from frames it kept after a body changed.
         world.time_scale = world.time_scale
