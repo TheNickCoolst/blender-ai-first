@@ -476,7 +476,8 @@ Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
       Blender, in the background (jobs, wait ID); --apply: load what it baked if the scene
       is as it was (--force: anyway, the changes are dropped)
 Unbaked, a frame jumped to (look --frame, render --every) shows the start: bake() first.
-Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through a collider).
+Baked, check finds E sim-explodes (too fast, grown) and E fell-through (through a collider);
+E sim-stale: a body made after the bake hangs still, bake() again.
 ## effects: particles, smoke, fire, water, grass, hair
   emit(ob, count=200, frames=None, lifetime=48, speed=2.0, size=0.05, shape=None,
       gravity=True, bounce=(), seed=0)   particles from ob's surface, falling, bouncing off
