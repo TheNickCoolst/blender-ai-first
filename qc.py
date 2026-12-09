@@ -69,6 +69,13 @@ def _renders(ob):
     # A fog or smoke box is no object anybody sees.
     if ob.hide_render or ob.type not in _GEOMETRY or _volume_only(ob):  # noqa: F821, kit.py
         return False
+    # An emitter of copies that is not drawn itself (rain, scattered stones): only the copies
+    # show, with their own materials. Hair is drawn with the emitter's material: it counts.
+    if not ob.show_instancer_for_render and (ob.instance_type in {'VERTS', 'FACES'} or (
+            ob.particle_systems and all(system.settings.render_type in {'OBJECT', 'COLLECTION',
+                                                                        'NONE'}
+                                        for system in ob.particle_systems))):
+        return False
     return ob.type != 'MESH' or len(ob.data.polygons) > 0 or any(
         m.type in _GENERATORS and m.show_render for m in ob.modifiers)
 
