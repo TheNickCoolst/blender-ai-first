@@ -183,9 +183,12 @@ def test_dangling(agent):
     # A file loaded frees bpy.data (Main) and every ID; data at those addresses may be new.
     agent("run", "-c", "bpy.ops.wm.read_homefile(use_factory_startup=True)")
     code, out, err = agent("run", "-c", "paths = _aif['_safe_paths'](globals())\n"
-                           "result = [paths['objects'], paths['render']]\ndel paths")
+                           "result = [paths['objects'], 'render' in paths, render is None]\n"
+                           "del paths")
+    # scene.render, data inside the old scene, is None after the step that loaded the file
+    # (_owners_gone); bpy.data.objects of the old Main stays, and is not read.
     check("after a file loaded: the bpy.data and the scene.render of before are gone, their "
-          "memory is not read", code == 0 and out.strip() == '["",""]', out + err)
+          "memory is not read", code == 0 and out.strip() == '["",false,true]', out + err)
     found = [agent("checkpoint", "L")[0], agent("restore", "L")[0]]
     code, out, err = agent("ping")
     check("checkpoint and restore after that, Blender stays", found == [0, 0] and code == 0 and
