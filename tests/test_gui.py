@@ -167,7 +167,10 @@ def alive(pid):
     # A zombie child of ours is gone for this test.
     try:
         with open("/proc/{:d}/stat".format(pid)) as fh:
-            return fh.read().split(") ")[-1][:1] != "Z"
+            return fh.read().split(") ")[-1][:1] not in ("Z", "X")
+    except (FileNotFoundError, ProcessLookupError):
+        # Reaped between the kill and the open: gone (where there is no /proc, nothing known).
+        return not os.path.isdir("/proc/self")
     except OSError:
         return True
 
