@@ -743,11 +743,12 @@ def _qc7_reads_uv(material):
 
 
 def _qc9_keys(scene):
-    """(first and last key frame of everything keyed, keys outside the range per object, endless)
+    """(first and last key frame of everything keyed, keys outside the range per object, endless,
+    the last key per object that has keys after the range and in it)
     endless: a curve repeats (Cycles, Noise) or drivers move things: motion has no end."""
     first = last = None
     endless = False
-    outside = {}
+    outside, late = {}, {}
     for ob in scene.objects:
         owners = [ob, ob.data] + [slot.material for slot in ob.material_slots if slot.material]
         frames = []
@@ -764,7 +765,9 @@ def _qc9_keys(scene):
             last = max(frames + ([last] if last is not None else []))
             if max(frames) < scene.frame_start or min(frames) > scene.frame_end:
                 outside[ob.name] = (min(frames), max(frames))
-    return first, last, outside, endless
+            elif max(frames) > scene.frame_end:
+                late[ob.name] = max(frames)
+    return first, last, outside, endless, late
 
 
 def _qc10_unweighted(ob):
@@ -1621,16 +1624,36 @@ def _qc32_spans(frames, step):
     return ", ".join(parts[:4]) + (" ..." if len(parts) > 4 else "")
 
 
+def _qc32_lost(scene, cam, first, last):
+    """(subject, frames) when the subject shot() framed is out of the picture of its shot at
+    two or more of five frames over it: it walks on and the camera stands. None when it is in
+    the picture, or out at one end only (it may walk in or out)."""
+    shot = cam.get("aif_shot")
+    try:
+        names = [str(name) for name in shot["subject"]] if shot else []
+    except (KeyError, TypeError):
+        return None
+    subjects = [bpy.data.objects[name] for name in names if name in bpy.data.objects]
+    if not subjects:
+        return None
+    out = []
+    for frame in sorted({first + round((last - first) * part / 4) for part in range(5)}):
+        scene.frame_set(frame)
+        if not any(_in_view(scene, cam, ob) for ob in subjects):
+            out.append(frame)
+    return (subjects[0].name, out) if len(out) >= 2 else None
+
+
 def _qc32_camera(scene, objects, inside, checked):
     """What the shots and their cameras do wrong: W short-shot, cut-jump, tilted,
-    camera-through, camera-under, title-safe."""
+    camera-through, camera-under, subject-lost, title-safe."""
     found = []
     shots = _qc32_shots(scene)
     if not shots:
         return found
     fps = scene.render.fps / scene.render.fps_base
     now = scene.frame_current
-    jumps, rolls, through, step, under = [], {}, {}, 2, {}
+    jumps, rolls, through, step, under, lost = [], {}, {}, 2, {}, []
     try:
         # Only between two cuts: a film may start or end on a short shot of a title.
         short = ["{:s} {:d}-{:d}".format(cam.name, first, last)
@@ -1663,6 +1686,10 @@ def _qc32_camera(scene, objects, inside, checked):
                 jump = _qc32_jump(scene, shots[index - 1], shots[index])
                 if jump:
                     jumps.append(jump)
+            gone = _qc32_lost(scene, cam, first, last)
+            if gone:
+                lost.append("{:s} in {:s} at {:s}".format(
+                    gone[0], cam.name, ", ".join(str(frame) for frame in gone[1])))
         unsafe = _qc32_title_safe(scene, objects, checked)
     finally:
         scene.frame_set(now)
@@ -1689,6 +1716,10 @@ def _qc32_camera(scene, objects, inside, checked):
                               name, ground, min(frames), max(frames))
                           for (name, ground), frames in sorted(under.items())) +
                       "; raise the camera above the ground"])
+    if lost:
+        found.append(["W", "subject-lost", "the subject of a shot is out of its picture, it "
+                      "moves on and the camera stands: " + _names(lost) + "; move=\"follow\" "
+                      "turns the camera with it, chase() goes with it, or frame it wider"])
     through = {name: frames for name, frames in through.items() if name not in inside}
     if through:
         found.append(["W", "camera-through", "the moving camera goes through an object (inside "
@@ -2562,7 +2593,7 @@ def qc_scene():
         found.append(["W", "no-animation", "{:d} frames but nothing is animated".format(
             scene.frame_end - scene.frame_start + 1)])
 
-    first, last, outside, endless = _qc9_keys(scene)
+    first, last, outside, endless, late = _qc9_keys(scene)
     if outside:
         found.append(["W", "keys-outside", "keys only outside frames {:d}-{:d}, the motion is "
                       "never seen: {:s}".format(scene.frame_start, scene.frame_end, ", ".join(
@@ -2577,6 +2608,17 @@ def qc_scene():
         found.append(["W", "motion-ends", "everything stops at frame {:g} of {:d}-{:d}, the "
                       "rest is a still: key later, loop() it or shorten clear(N)".format(
                           last, scene.frame_start, scene.frame_end)])
+
+    # The film ends while things still move: a bounce keyed to 90 in 72 frames. A key or two
+    # after the end is how a loop is made (the turntable keys 49 for 48 frames).
+    cut = {name: end for name, end in late.items()
+           if end > scene.frame_end + max(2, 0.05 * span)}
+    if cut and not endless and span >= 0:  # A range that ends before it starts: frame-range.
+        end = max(cut.values())
+        found.append(["W", "motion-cut", "the film ends at frame {:d} while keys go on: {:s}; "
+                      "scene.frame_end = {:g} or key sooner".format(
+                          scene.frame_end, ", ".join("{:s} (to {:g})".format(name, cut[name])
+                                                     for name in sorted(cut)[:4]), end)])
 
     loose = {ob.name: share for ob in objects if ob.name in seen
              for share in [_qc10_unweighted(ob)] if share > 0.02}

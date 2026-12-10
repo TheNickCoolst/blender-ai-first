@@ -346,14 +346,16 @@ def test_frames(work):
     cli("render", "wb")
     cli("video", "wb", "wb.mp4")
     expect("six frames and their video", gate("wb", "--video", "wb.mp4"), 0, [])
+    # Keys to 8 in 3 frames: motion-cut says so as well (the test is of the files).
     run("bpy.context.scene.frame_end = 3")
     expect("frames 4-6 of a longer render are left in the folder", gate("wb"), 0,
-           ["W extra-frames"], "1-3: 4-6")
+           ["W motion-cut", "W extra-frames"], "1-3: 4-6")
     expect("and the video made of them has three frames too many",
-           gate("wb", "--video", "wb.mp4"), 1, ["W extra-frames", "E video-frames"])
+           gate("wb", "--video", "wb.mp4"), 1,
+           ["W motion-cut", "W extra-frames", "E video-frames"])
     os.remove(os.path.join(work, "wb", "0002.png"))
     expect("a gap in the range is still missing frames", gate("wb"), 1,
-           ["E missing-frames", "W extra-frames"], "row: 2")
+           ["E missing-frames", "W motion-cut", "W extra-frames"], "row: 2")
     cli("render", "wb", "--missing")
     run("bpy.context.scene.frame_end = 8")
     expect("six frames of eight: missing frames, none extra", gate("wb"), 1, ["E missing-frames"],

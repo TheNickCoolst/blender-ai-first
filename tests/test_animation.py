@@ -150,6 +150,17 @@ def test_checks():
     new_scene(24)
     get(BALL)
     check("keys over the whole film: nothing", gate() == (0, []), str(gate()))
+    get('key(bpy.data.objects["Ball"], 25, location=(0, 0, 5))')
+    check("one key after the end, as a loop has it: nothing", gate() == (0, []), str(gate()))
+    get('key(bpy.data.objects["Ball"], 40, location=(0, 0, 1))')
+    found = gate()
+    check("keys go on long after the end: W motion-cut, the end it needs",
+          found == (0, ["W motion-cut"]), str(found))
+    code, text = cli("check")
+    check("motion-cut names the object, its last key and the frame_end to set",
+          "Ball (to 40)" in text and "frame_end = 40" in text, text.strip())
+    get('loop(bpy.data.objects["Ball"])')
+    check("looped, the keys after the end are no cut: nothing", gate() == (0, []), str(gate()))
 
 
 def test_help():

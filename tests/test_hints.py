@@ -39,6 +39,12 @@ tree = bpy.data.node_groups.new('Comp', 'CompositorNodeTree')
 # (what, a step that fails as 4.x code would, what its hint says, the fix it names, what the fix
 # prints or None). The fix runs in the same scene, after the failing step.
 FIXES = [
+    ("scene, a name of scripts elsewhere", "scene.frame_set(2)",
+     "hint: scene = bpy.context.scene",
+     "scene = bpy.context.scene\nscene.frame_set(2)\nresult = scene.frame_current", "2"),
+    ("C, the console's short name", "C.scene.frame_set(3)",
+     "hint: the console's short names: C = bpy.context, D = bpy.data",
+     "C = bpy.context\nC.scene.frame_set(3)\nresult = C.scene.frame_current", "3"),
     ("OBJ export", "bpy.ops.export_scene.obj(filepath='out/a.obj')",
      "hint: 5.x: bpy.ops.wm.obj_import / bpy.ops.wm.obj_export",
      "bpy.ops.wm.obj_export(filepath='out/a.obj')", None),

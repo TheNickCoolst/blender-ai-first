@@ -352,32 +352,43 @@ def test_join():
     check("a second scene, 9 frames", code == 0 and os.path.exists("out/b.mp4"), text[-200:])
     if not get('result = bool(bpy.app.build_options.codec_ffmpeg)'):
         return
-    code, text = cli("concat", "out/a.mp4", "out/b.mp4", "out/film.mp4")
-    check("concat: one film of both, 15 frames, said in one line",
-          code == 0 and "out/film.mp4, 15 frames" in text and "from 2 videos" in text, text)
-    facts = get('clip = bpy.data.movieclips.load(os.path.abspath("out/film.mp4"))\n'
-                'result = [clip.frame_duration, list(clip.size), round(clip.fps, 2)]\n'
-                'bpy.data.movieclips.remove(clip)')
-    check("the file: 15 frames in the size and at the rate of the first",
-          facts == [15, [160, 90], 24.0], str(facts))
-    left = get('result = [s.name for s in bpy.data.scenes]')
-    check("the scene it cut in is gone again", isinstance(left, list) and len(left) == 1,
-          str(left))
-    if get('result = bool(getattr(bpy.app.build_options, "audaspace", True))'):
-        code, text = cli("concat", "out/a.mp4", "out/b.mp4", "out/sound.mp4", "--audio",
-                         "out/m.wav", "--fade", "0.1")
-        plain = os.path.getsize("out/film.mp4")
-        check("concat --audio --fade: the film with the music under it (a bigger file)",
-              code == 0 and os.path.exists("out/sound.mp4") and
-              os.path.getsize("out/sound.mp4") > plain, text)
-        dark = get('import tempfile\n'
-                   'with tempfile.TemporaryDirectory() as d:\n'
-                   '    paths, n = _aif["_video_stills"](os.path.abspath("out/sound.mp4"), '
-                   '[1, 4], d)\n'
-                   '    result = [n] + [round(float(_aif["aif_pixels"](p)[:, :, :3].mean()), '
-                   '3) for p in paths]')
-        check("--fade: its first frame is black, the middle of the part is not",
-              isinstance(dark, list) and dark[0] == 15 and dark[1] < 0.02 < dark[2], str(dark))
+    # With Blender's sequencer, and with an ffmpeg program where there is one (the default
+    # then: a film of five minutes in seconds, not in more minutes than a step may take).
+    import shutil
+    rounds = [("0", "Blender")] + ([(None, "ffmpeg")] if shutil.which("ffmpeg") else [])
+    for value, by in rounds:
+        get('os.environ.pop("BLENDER_AI_FIRST_FFMPEG", None)' if value is None else
+            'os.environ["BLENDER_AI_FIRST_FFMPEG"] = {!r}'.format(value))
+        for name in ("out/film.mp4", "out/sound.mp4"):
+            if os.path.exists(name):
+                os.remove(name)
+        code, text = cli("concat", "out/a.mp4", "out/b.mp4", "out/film.mp4")
+        check("concat by " + by + ": one film of both, 15 frames, said in one line",
+              code == 0 and "out/film.mp4, 15 frames" in text and "from 2 videos" in text, text)
+        facts = get('clip = bpy.data.movieclips.load(os.path.abspath("out/film.mp4"))\n'
+                    'result = [clip.frame_duration, list(clip.size), round(clip.fps, 2)]\n'
+                    'bpy.data.movieclips.remove(clip)')
+        check(by + ": the file has 15 frames in the size and at the rate of the first",
+              facts == [15, [160, 90], 24.0], str(facts))
+        left = get('result = [s.name for s in bpy.data.scenes]')
+        check(by + ": no scene it cut in is left", isinstance(left, list) and len(left) == 1,
+              str(left))
+        if get('result = bool(getattr(bpy.app.build_options, "audaspace", True))'):
+            code, text = cli("concat", "out/a.mp4", "out/b.mp4", "out/sound.mp4", "--audio",
+                             "out/m.wav", "--fade", "0.1")
+            plain = os.path.getsize("out/film.mp4")
+            check(by + ": --audio --fade, the film with the music under it (a bigger file)",
+                  code == 0 and os.path.exists("out/sound.mp4") and
+                  os.path.getsize("out/sound.mp4") > plain, text)
+            dark = get('import tempfile\n'
+                       'with tempfile.TemporaryDirectory() as d:\n'
+                       '    paths, n = _aif["_video_stills"](os.path.abspath("out/sound.mp4"), '
+                       '[1, 4], d)\n'
+                       '    result = [n] + [round(float(_aif["aif_pixels"](p)[:, :, :3].mean()), '
+                       '3) for p in paths]')
+            check(by + ": --fade, its first frame is black, the middle of the part is not",
+                  isinstance(dark, list) and dark[0] == 15 and dark[1] < 0.02 < dark[2], str(dark))
+    get('os.environ.pop("BLENDER_AI_FIRST_FFMPEG", None)')
     code, text = cli("concat", "out/a.mp4", "out/none.mp4", "out/x.mp4")
     check("a video that is not there: one line, no film", code == 1 and
           "no video out/none.mp4" in text and not os.path.exists("out/x.mp4"), text)
