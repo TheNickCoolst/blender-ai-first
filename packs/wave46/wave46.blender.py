@@ -420,7 +420,6 @@ def explode_lines(originals, radius=0.004, name="ExplodeLines"):
     curve_data.dimensions = "3D"
     curve_data.bevel_depth = float(radius)
     curve_data.bevel_resolution = 2
-    count = 0
     for obj_name, orig_pos in originals.items():
         ob = bpy.data.objects.get(obj_name)
         if ob is None:
@@ -433,7 +432,6 @@ def explode_lines(originals, radius=0.004, name="ExplodeLines"):
         spline.points.add(1)
         spline.points[0].co = (p0.x, p0.y, p0.z, 1.0)
         spline.points[1].co = (p1.x, p1.y, p1.z, 1.0)
-        count += 1
     ob = bpy.data.objects.new(name, curve_data)
     bpy.context.scene.collection.objects.link(ob)
     return ob
