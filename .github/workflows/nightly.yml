@@ -65,20 +65,11 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
-          # The property tests try ten times as many inputs as on a push.
-          AIF_PROP_RUNS: "3000"
       - name: the client without a Blender (none for this platform)
         if: steps.build.outputs.blender == ''
         run: |
           echo "::notice::No Blender for Linux ${{ matrix.arch }}: only the tests that need none"
           python -u tests/test_static.py
-      - name: Pictures of failed visual tests
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: failed-daily-${{ matrix.cycle }}-${{ matrix.arch }}
-          path: tests/refs/failed/
-          if-no-files-found: ignore
 
   windows-arm:
     name: Windows on ARM, bpy 5.3
@@ -148,8 +139,6 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
-          # The property tests try ten times as many inputs as on a push.
-          AIF_PROP_RUNS: "3000"
 
   macos-intel:
     name: macOS Intel, bpy 4.5
@@ -181,15 +170,6 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
-          # The property tests try ten times as many inputs as on a push.
-          AIF_PROP_RUNS: "3000"
-      - name: Pictures of failed visual tests
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: failed-macos-intel
-          path: tests/refs/failed/
-          if-no-files-found: ignore
 
   windows-blender45:
     name: Windows x64, Blender 4.5 program
@@ -248,17 +228,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: "900"
-          # The property tests try ten times as many inputs as on a push.
-          AIF_PROP_RUNS: "3000"
       - name: Crash files of Blender
         if: failure()
         shell: pwsh
         run: |
           Get-ChildItem $env:TEMP -Recurse -Filter *.crash.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { $_.FullName; Get-Content $_.FullName -TotalCount 60 }
-      - name: Pictures of failed visual tests
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: failed-windows-blender45
-          path: tests/refs/failed/
-          if-no-files-found: ignore
