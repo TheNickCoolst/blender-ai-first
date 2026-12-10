@@ -82,7 +82,7 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `CHANGELOG.md`, `CONTRIBUTING.md` | changes per wave; how to work on this folder |
 | `pyproject.toml`, `Dockerfile` | package and container |
 | `CLAUDE.md`, `.claude/settings.json` | instructions and permissions for Claude Code |
-| `tests/` | all tests, headless |
+| `tests/` | core tests, headless |
 | `blender/` | Blender 5.2.5 as source code, with the changes for the AI (GPU without a window on macOS, faster loops of operators, `blender --command ai`) |
 | `source-build/` | optional: `build.sh` builds a Blender of its own from `blender/` into `build_ai/`, `upstream.py` compares `blender/` with the original ([source-build/README.md](source-build/README.md), German) |
 | `gui/` | optional: a GUI based on T3 Code, the scene live in 3D on the right (`gui/README.md`) |
@@ -107,23 +107,7 @@ An unofficial build, not by T3 Tools Inc.; license and trademarks: `gui/README.m
 python3 tests/run_all.py /path/to/blender     # or a Python with the bpy module
 ```
 
-Tested with the bpy module of Blender 5.3, 5.2, 4.5, 4.4 and 4.2. `tests/test_visual.py` compares
-rendered scenes with the pictures in `tests/refs` (`--update` after an intended change).
-`tests/test_bench.py` has a scripted agent carry out five scene briefs and measures success,
-tokens and time.
-
-`tests/agent_bench.py` gives the same briefs to real agents (Claude Code, `claude -p`) in an
-empty folder with only the shipped files, and afterwards checks by itself what they delivered
-(film there, ball falls, arm moves, ...). Measured:
-
-| Model | Briefs | done | Tokens per brief (median) | of which fresh | Total cost |
-|---|---|---|---|---|---|
-| Haiku | 5 × 2 | 10 of 10 | 423,000 | 19,000 | 0.09 USD |
-| Sonnet | 8 × 1 | 8 of 8 | 264,000 | 15,000 | 1.00 USD |
-
-```sh
-python3 tests/agent_bench.py --model haiku --runs 2 --json out/bench.json
-```
+Tested with the bpy module of Blender 5.3, 5.2, 4.5, 4.4 and 4.2.
 
 ## Limits
 
