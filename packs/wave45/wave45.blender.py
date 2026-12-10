@@ -7,7 +7,7 @@ import math
 import random
 
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 
 def _arch_mat(name, color, roughness=0.6, metallic=0.0, emission=0.0, transmission=0.0):
