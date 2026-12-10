@@ -1,0 +1,4 @@
+name = "rig_anim"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Wave 51 Rigging & Character Animation: idle motion, natural look-at, hand poses, ragdoll, crowd, secondary motion, foot lock, motion trails, pose library, spring bones"
