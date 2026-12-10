@@ -1,6 +1,7 @@
 # Lint for the code outside the kit (C9). Start small: syntax errors (E9) and pyflakes (F).
 # kit.py and its parts are left out until the split into kit_*.py has landed.
-extend-exclude = ["kit.py", "kit_*.py", "kit/", "source-build/", "out/"]
+# blender/ is Blender's own source tree with its own rules (blender/pyproject.toml).
+extend-exclude = ["kit.py", "kit_*.py", "kit/", "source-build/", "blender/", "build_ai/", "out/"]
 
 [lint]
 select = ["E9", "F"]

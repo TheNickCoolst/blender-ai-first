@@ -39,6 +39,15 @@ Im Container rendert Cycles auf der CPU, Bilder, Video und `.blend` landen im ei
 Ordner (dem Benutzer root gehörend). `--build-arg BASE=...` baut auf einem anderen Debian- oder
 Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 
+Oder mit dem Blender, das in diesem Repo liegt: `blender/` ist der Quellcode von Blender 5.2.5
+mit den Änderungen für die KI. Gebaut auf macOS mit Apple Silicon; braucht Xcode, CMake, Ninja
+und git-lfs ([source-build/README.md](source-build/README.md)):
+
+```sh
+source-build/build.sh                 # holt Blenders Bibliotheken (2,3 GB), baut nach build_ai/
+python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blender
+```
+
 ## Tempo
 
 - `kit.py` und `qc.py` werden je Version einmal übersetzt und in `kit-cache/` im
@@ -74,7 +83,8 @@ Ubuntu-Image mit Python 3.13 auf, etwa einem mit dem Zertifikat einer Firma.
 | `pyproject.toml`, `Dockerfile` | Paket und Container |
 | `CLAUDE.md`, `.claude/settings.json` | Anweisungen und Rechte für Claude Code |
 | `tests/` | alle Tests, headless |
-| `source-build/` | wahlweise: Patch, Build-Einstellung und Skripte für ein eigens gebautes Blender 5.2.5 |
+| `blender/` | Blender 5.2.5 als Quellcode, mit den Änderungen für die KI (GPU ohne Fenster auf macOS, schnellere Operator-Schleifen, `blender --command ai`) |
+| `source-build/` | wahlweise: `build.sh` baut aus `blender/` ein eigenes Blender nach `build_ai/`, `upstream.py` vergleicht `blender/` mit dem Original ([source-build/README.md](source-build/README.md)) |
 | `gui/` | wahlweise: GUI auf Basis von T3 Code, rechts die Szene live in 3D (`gui/README.md`) |
 | `skill/` | das Ganze als Skill für Agenten-Marktplätze (SKILL.md, Beispiele, Referenzen); `python3 skill/build_zip.py` baut die Zip |
 

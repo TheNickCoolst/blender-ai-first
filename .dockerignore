@@ -10,6 +10,8 @@ skill
 source-build
 *.blend
 build
+blender
+build_ai
 dist
 *.egg-info
 CHANGELOG.md

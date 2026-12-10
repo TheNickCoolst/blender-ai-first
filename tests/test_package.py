@@ -33,8 +33,11 @@ def test_wheel(base, blender):
     wheels = os.path.join(base, "wheels")
     # Built from a copy: setuptools leaves build/ and an .egg-info in the folder it builds.
     source = os.path.join(base, "source")
+    # Without blender/ (Blender's sources, 330 MB, and its libraries) and what is built from it:
+    # the package has neither.
     shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(
-        ".git", "out", "tests", "build", "*.egg-info", "__pycache__", "worktrees"))
+        ".git", "out", "tests", "build", "*.egg-info", "__pycache__", "worktrees",
+        "blender", "build_ai"))
     # pip gets setuptools for the build; without a package index, the one installed is tried.
     for isolation in ([], ["--no-build-isolation"]):
         code, text = run([sys.executable, "-m", "pip", "wheel", source, "--no-deps", "-w",
