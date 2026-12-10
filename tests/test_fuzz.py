@@ -6,8 +6,9 @@ Starts one headless Blender on the channel it takes by default (a Unix socket in
 directory on Linux and macOS, TCP on 127.0.0.1 on Windows) and sends it what no client.py
 sends: cut-off JSON, wrong types, an empty request, more than 16 MB, 40 connections at once,
 connections closed in the middle of a request, 50 wrong tokens in a row, Unicode garbage in the
-code, and seeded random bytes. Every case is a check of its own; after each, `ping` must answer
-as usual and Blender must still run. At the end its memory must not have grown by 50 MB.
+code, and seeded random bytes ($AIF_FUZZ_RUNS, default 300). Every case is a check of its own;
+after each, `ping` must answer as usual and Blender must still run. At the end its memory must
+not have grown by 50 MB.
 """
 import json
 import os
@@ -26,6 +27,7 @@ import harness  # noqa: E402
 TOO_LARGE = 16 * 1024 * 1024 + 10
 # MB the memory of Blender may grow by over all cases.
 RSS_GROWTH_MAX = 50.0
+FUZZ_RUNS = max(1, int(os.environ.get("AIF_FUZZ_RUNS") or 300))
 
 
 def start(blender, directory):
@@ -344,7 +346,7 @@ def random_bytes(session):
     values = [None, True, 0, -1, 1.5, "", "x", [], {}, [None], {"a": []}, "\ud800",
               session["token"], "exec", "ping", "reset", "alive", 10 ** 30]
     bad = []
-    for i in range(150):
+    for i in range(FUZZ_RUNS):
         if i % 3 == 0:
             data = bytes(rng.randrange(256) for _ in range(rng.randrange(1, 300)))
             data = data.replace(b"\n", b"") + b"\n"
@@ -392,7 +394,8 @@ def main():
                      wrong_tokens),
                     ("Unicode garbage in the code: an answer for each, right where it runs",
                      unicode_code),
-                    ("150 seeded random requests: an answer for each", random_bytes)):
+                    ("{:d} seeded random requests: an answer for each".format(FUZZ_RUNS),
+                     random_bytes)):
                 fuzz.case(name, lambda run=run: run(session))
                 cases.append((name, run))
             # A second round: a leak grows again, a high-water mark does not. The first round

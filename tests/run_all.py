@@ -1,10 +1,11 @@
 """Runs every test that works without a person and sums them up.
 
-    python3 tests/run_all.py [BLENDER] [--times FILE] [--jobs N] [test_NAME.py ...]
+    python3 tests/run_all.py [BLENDER] [--times FILE] [--jobs N] [--repeat N] [test_NAME.py ...]
 
 BLENDER: as for the single tests; test files named: only those.
 
-BLENDER may also come from $AIF_BLENDER, N from $AIF_TEST_JOBS (1: one file after the other).
+BLENDER may also come from $AIF_BLENDER, N from $AIF_TEST_JOBS (1: one file after the other),
+and repeats from $AIF_TEST_REPEAT (1: once; > 1 to hunt flaky tests).
 With N > 1, N files run side by side (each test starts its own Blenders, on free ports, in
 temporary folders), the slowest first; the files that time themselves (SERIAL) run after them,
 one at a time.
@@ -234,6 +235,7 @@ def main(argv=None):
     try:
         times_file = option(args, "--times", str)
         jobs = option(args, "--jobs", int)
+        repeat = option(args, "--repeat", int)
     except ValueError as ex:
         print(str(ex).replace("--times needs a value", "--times needs a FILE"))
         return 2
@@ -243,6 +245,12 @@ def main(argv=None):
         except ValueError:
             jobs = 1
     jobs = max(1, jobs)
+    if repeat is None:
+        try:
+            repeat = int(os.environ.get("AIF_TEST_REPEAT", "1"))
+        except ValueError:
+            repeat = 1
+    repeat = max(1, repeat)
     try:
         timeout = float(os.environ.get("AIF_TEST_TIMEOUT", TEST_TIMEOUT))
     except ValueError:
@@ -264,20 +272,23 @@ def main(argv=None):
             failed.append(bad)
             print(text, flush=True)
 
-    # Side by side, the files that do not time themselves; those that do (SERIAL) after them,
-    # one at a time, in a quiet machine.
-    together = [name for name in names if name not in SERIAL] if jobs > 1 else []
-    if together:
-        print("{:d} files {:d} at a time, then {:d} one by one".format(
-            len(together), jobs, len(names) - len(together)), flush=True)
-        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            # The slowest first: the last file does not run alone for minutes.
-            for done in [pool.submit(one, name) for name in sorted(
-                    together, key=lambda name: -SLOW.get(name, 0))]:
-                done.result()
-    for name in names:
-        if name not in together:
-            one(name)
+    for round_no in range(1, repeat + 1):
+        if repeat > 1:
+            print("=== round {:d}/{:d} ===".format(round_no, repeat), flush=True)
+        # Side by side, the files that do not time themselves; those that do (SERIAL) after them,
+        # one at a time, in a quiet machine.
+        together = [name for name in names if name not in SERIAL] if jobs > 1 else []
+        if together:
+            print("{:d} files {:d} at a time, then {:d} one by one".format(
+                len(together), jobs, len(names) - len(together)), flush=True)
+            with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+                # The slowest first: the last file does not run alone for minutes.
+                for done in [pool.submit(one, name) for name in sorted(
+                        together, key=lambda name: -SLOW.get(name, 0))]:
+                    done.result()
+        for name in names:
+            if name not in together:
+                one(name)
     total = sum(row[1] for row in rows)
     write_times(rows, times_file)
     print("{:d} checks passed in {:d} files, {:s}".format(

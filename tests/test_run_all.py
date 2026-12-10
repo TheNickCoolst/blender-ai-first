@@ -1,5 +1,6 @@
 """Checks without Blender: run_all.py writes the time of each test file to the GitHub step
-summary (a Markdown table) and with --times FILE as JSON; --jobs N runs files side by side.
+summary (a Markdown table) and with --times FILE as JSON; --jobs N runs files side by side;
+--repeat N runs the suite multiple times to catch flaky tests.
 
     python3 tests/test_run_all.py
 """
@@ -80,6 +81,7 @@ def main():
         check("--times without FILE is an error, nothing runs", result.returncode == 2 and
               "--times needs a FILE" in result.stdout, short(result.stdout + result.stderr))
         jobs(directory, env)
+        repeat(directory, env)
     finish()
 
 
@@ -121,6 +123,23 @@ def jobs(directory, env):
                             capture_output=True, text=True, env=env, timeout=60)
     check("--jobs with a wrong number is an error", result.returncode == 2 and
           "--jobs: not two" in result.stdout, short(result.stdout + result.stderr))
+
+
+def repeat(directory, env):
+    """--repeat N runs the selected test files N times to uncover flaky tests."""
+    code = ("import sys; sys.path.insert(0, {here!r}); import run_all; "
+            "run_all.HERE = {dir!r}; run_all.TESTS = ['test_fast_a.py']; "
+            "sys.exit(run_all.main(['--repeat', '2']))").format(here=HERE, dir=directory)
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                            env=env, timeout=120)
+    out = result.stdout
+    check("--repeat 2 runs the test file twice and sums all checks",
+          result.returncode == 0 and "=== round 1/2 ===" in out and "=== round 2/2 ===" in out and
+          "4 checks passed in 2 files" in out, short(out + result.stderr))
+    result = subprocess.run([sys.executable, "-c", code.replace("'2'", "'bad'")],
+                            capture_output=True, text=True, env=env, timeout=60)
+    check("--repeat with a wrong number is an error", result.returncode == 2 and
+          "--repeat: not bad" in result.stdout, short(result.stdout + result.stderr))
 
 
 if __name__ == "__main__":

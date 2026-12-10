@@ -10,7 +10,7 @@ smallest input found that breaks it (the generator shrinks it), so the failure c
 
     AIF_PROP_SEED=1234 python3 tests/test_properties.py
 
-$AIF_PROP_RUNS sets the inputs per rule (default 300, the nightly run takes more).
+$AIF_PROP_RUNS sets the inputs per rule (default 600, CI runs 1500, nightly runs 10000).
 No YAML or property library: the generator is here, CI installs nothing for it.
 """
 import argparse
@@ -30,7 +30,7 @@ sys.path.insert(0, ROOT)
 import clientlib  # noqa: E402
 
 SEED = int(os.environ.get("AIF_PROP_SEED") or time.time_ns() % 100000)
-RUNS = int(os.environ.get("AIF_PROP_RUNS") or 300)
+RUNS = int(os.environ.get("AIF_PROP_RUNS") or 600)
 
 # Characters an agent and a model put into scene files and commands: plain, YAML's own, quotes,
 # backslashes, Unicode, a little control.
@@ -577,6 +577,9 @@ def test_help():
             return "said nothing"
         return None
 
+    empty = [name for name in names if not (ref.entry(name) or "").strip()]
+    check("help: every known entry returns non-empty text ({:d} entries)".format(len(names)),
+          not empty, ", ".join(empty[:10]))
     prove("help: any names, known or not, give text and exit 0 or 1",
           lambda rng: [rng.choice([rng.choice(names), word(rng), text(rng, PLAIN + SPECIAL, 8),
                                    rng.choice(names).upper(), rng.choice(names)[:-1]])

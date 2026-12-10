@@ -3,6 +3,7 @@
     python3 tests/test_static.py
 """
 import ast
+import json
 import os
 import sys
 
@@ -24,6 +25,61 @@ def top_level_names(name):
     return names
 
 
+def extra_python_files():
+    """Python scripts in extensions/, gui/, skill/, and .github/."""
+    found = []
+    for folder in ("extensions", "gui", "skill", ".github"):
+        path = os.path.join(ROOT, folder)
+        if not os.path.isdir(path):
+            continue
+        for name in sorted(os.listdir(path)):
+            if name.endswith(".py") and os.path.isfile(os.path.join(path, name)):
+                found.append(folder + "/" + name)
+    return found
+
+
+def test_configs_and_recipes():
+    """Validate JSON/TOML configuration files and compile every built-in recipe."""
+    settings = os.path.join(ROOT, ".claude", "settings.json")
+    if os.path.isfile(settings):
+        try:
+            with open(settings, encoding="utf-8") as fh:
+                parsed = json.load(fh)
+            ok = isinstance(parsed, dict)
+            detail = ""
+        except (OSError, ValueError) as ex:
+            ok = False
+            detail = str(ex)
+        check(".claude/settings.json is valid JSON", ok, detail)
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+        for name in ("pyproject.toml", "ruff.toml"):
+            path = os.path.join(ROOT, name)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, "rb") as fh:
+                    parsed = tomllib.load(fh)
+                ok = isinstance(parsed, dict)
+                detail = ""
+            except (OSError, ValueError) as ex:
+                ok = False
+                detail = str(ex)
+            check("{:s} is valid TOML".format(name), ok, detail)
+
+    sys.path.insert(0, ROOT)
+    import clientlib
+    bad = []
+    for recipe_name, (_what, code, _then) in sorted(getattr(clientlib, "RECIPES", {}).items()):
+        try:
+            compile(code, "<recipe:{:s}>".format(recipe_name), "exec")
+        except SyntaxError as ex:
+            bad.append("{:s}: line {:d}: {:s}".format(recipe_name, ex.lineno or 0, ex.msg))
+    check("every recipe in clientlib.RECIPES compiles ({:d} recipes)".format(
+        len(getattr(clientlib, "RECIPES", {}))), not bad, "; ".join(bad))
+
+
 def main():
     # kit.py and qc.py run in one namespace inside Blender, the second one would replace a
     # function of the first with the same name. Imports are left out: they are the same module.
@@ -40,7 +96,9 @@ def main():
           not public & modules, ", ".join(sorted(public & modules)))
     tests = sorted("tests/" + name for name in os.listdir(os.path.join(ROOT, "tests"))
                    if name.endswith(".py"))
-    for name in ["client.py", "clientlib.py", "server.py", "kit.py", "qc.py"] + tests:
+    all_py = ["client.py", "clientlib.py", "server.py", "kit.py", "qc.py"] + tests + \
+        extra_python_files()
+    for name in all_py:
         with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
             source = fh.read()
         try:
@@ -56,6 +114,7 @@ def main():
     check("run_all.py runs every test file", files == set(run_all.TESTS),
           "not run: %s, missing: %s" % (sorted(files - set(run_all.TESTS)),
                                         sorted(set(run_all.TESTS) - files)))
+    test_configs_and_recipes()
     test_python()
     test_daily_build()
     return finish()

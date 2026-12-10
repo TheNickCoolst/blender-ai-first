@@ -9,7 +9,7 @@ name: tests
 
 on:
   push:
-    branches: [main, "ccr-*", "claude/**"]
+    branches: [main, "ccr-*", "claude/**", "optimize/**"]
     paths-ignore: ["**.md", "source-build/**"]
   pull_request:
     paths-ignore: ["**.md", "source-build/**"]
@@ -40,9 +40,11 @@ jobs:
           - {os: windows-latest, python: "3.13", bpy: "5.3.*", minutes: 50, test_seconds: 600, jobs: 2, shard: 2, shards: 2}
           - {os: macos-latest, python: "3.13", bpy: "5.3.*", minutes: 25, test_seconds: 300, jobs: 2, shard: 1, shards: 2}
           - {os: macos-latest, python: "3.13", bpy: "5.3.*", minutes: 25, test_seconds: 300, jobs: 2, shard: 2, shards: 2}
-          # The LTS versions before 5: Python 3.11 (server.py, `_quiet_install`). Whole, with
+          # All supported Blender versions on Linux (5.2, 4.5, 4.4 with numpy<2, 4.2):
           # 4 at a time (a Linux runner has 4 cores): fewer jobs waiting for a runner.
+          - {os: ubuntu-latest, python: "3.13", bpy: "5.2.*", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
           - {os: ubuntu-latest, python: "3.11", bpy: "4.5.*", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
+          - {os: ubuntu-latest, python: "3.11", bpy: "4.4.*", extra_pip: "numpy<2", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
           - {os: ubuntu-latest, python: "3.11", bpy: "4.2.*", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
     steps:
       - uses: actions/checkout@v6
@@ -95,7 +97,7 @@ jobs:
           Get-ChildItem $python\*.dll | Select-Object Name
           "GALLIUM_DRIVER=d3d12" >> $env:GITHUB_ENV
       - name: bpy ${{ matrix.bpy }}
-        run: python -m pip install -q "bpy==${{ matrix.bpy }}"
+        run: python -m pip install -q "bpy==${{ matrix.bpy }}" ${{ matrix.extra_pip }}
       - name: doctor
         continue-on-error: true
         run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
@@ -134,10 +136,13 @@ jobs:
           PYTHONIOENCODING: utf-8
           # A test file that hangs is stopped and named well before the job's limit.
           AIF_TEST_TIMEOUT: ${{ matrix.test_seconds }}
+          # Run deeper property and channel fuzz sweeps on every push.
+          AIF_PROP_RUNS: "1500"
+          AIF_FUZZ_RUNS: "300"
       # The times of the commands an agent uses most, on this platform: a table in the summary.
       # Once per system (bpy 5.3, shard 1): about a minute each.
       - name: Command times
-        if: (success() || failure()) && matrix.shard == 1 && matrix.python == '3.13'
+        if: (success() || failure()) && matrix.shard == 1 && matrix.python == '3.13' && matrix.bpy == '5.3.*'
         continue-on-error: true
         timeout-minutes: 10
         run: python -u tests/perf_report.py "${{ steps.python.outputs.python-path }}"
