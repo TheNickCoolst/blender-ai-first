@@ -10,3 +10,4 @@ select = ["E9", "F"]
 # Extensions get `command` and `clientlib` given (client side), bpy and the helpers (Blender side).
 "extensions/*.py" = ["F821"]
 "docs/extensions/*.py" = ["F821"]
+"packs/**/*.py" = ["F821"]
