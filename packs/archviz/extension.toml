@@ -1,0 +1,4 @@
+name = "archviz"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Architectural building blocks: window frames, doors, baseboards, and floorplan walls"
