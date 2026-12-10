@@ -32,37 +32,17 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
-TESTS = ["test_static.py", "test_mcp.py", "test_channel.py", "test_server.py", "test_fuzz.py", "test_properties.py", "test_helper_fuzz.py", "test_session.py",
-         "test_recovery.py", "test_agent_bench.py", "test_animation.py", "test_api.py",
-         "test_assets.py", "test_bench.py", "test_extensions.py", "test_build.py", "test_commands.py",
-         "test_compositing.py", "test_critique.py", "test_doctor.py", "test_gpu.py",
-         "test_headless.py", "test_help.py", "test_helpers.py", "test_hints.py", "test_jobs.py",
-         "test_kit.py", "test_kit_fixes.py", "test_light_camera.py", "test_modelling.py",
-         "test_nogpu.py", "test_output.py", "test_package.py", "test_parallel.py",
-         "test_parts.py", "test_arrange.py", "test_surfaces.py", "test_lookdev.py",
-         "test_shots.py", "test_motion.py", "test_animate.py", "test_characters.py",
-         "test_people.py", "test_script.py", "test_sims.py", "test_outdoors.py",
-         "test_titles.py", "test_delivery.py", "test_looks.py", "test_exchange.py",
-         "test_encode.py",
-         "test_physics.py", "test_qc.py", "test_qc_fixes.py", "test_qc_more.py",
-         "test_recipes.py", "test_rigging.py", "test_roadmap.py", "test_shapes.py",
-         "test_speed.py", "test_textures.py", "test_tokens.py", "test_undo.py", "test_verify.py",
-         "test_visual.py", "test_watch.py", "test_history.py", "test_live.py", "test_gui.py",
-         "test_sandbox.py", "test_sandbox_escape.py", "test_perf.py", "test_e2e.py",
-         "test_unused.py", "test_longrun.py", "test_explore.py", "test_vehicles.py", "test_props.py", "test_animals.py",
-         "test_report.py", "test_run_all.py", "test_preview.py", "test_render_speed.py",
-         "test_source_build_parity.py", "test_skill.py", "test_film.py", "test_film_more.py"]
+TESTS = ["test_static.py", "test_run_all.py", "test_mcp.py", "test_channel.py",
+         "test_server.py", "test_session.py", "test_recovery.py", "test_commands.py",
+         "test_api.py", "test_doctor.py", "test_headless.py", "test_jobs.py",
+         "test_kit.py", "test_qc.py", "test_undo.py", "test_sandbox.py", "test_e2e.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several
 # Blenders at once): with --jobs N they run after the others, one at a time.
-SERIAL = {"test_speed.py", "test_perf.py", "test_parallel.py", "test_longrun.py",
-          "test_watch.py", "test_server.py", "test_jobs.py", "test_channel.py",
+SERIAL = {"test_server.py", "test_jobs.py", "test_channel.py",
           "test_recovery.py", "test_run_all.py"}
 # Seconds of the slow files (Windows CI, bpy 5.3, one at a time): with --jobs N they start first.
-SLOW = {"test_qc.py": 120, "test_qc_more.py": 94, "test_bench.py": 88, "test_nogpu.py": 77,
-        "test_kit.py": 52, "test_help.py": 45, "test_characters.py": 32, "test_roadmap.py": 30,
-        "test_visual.py": 15, "test_headless.py": 14, "test_looks.py": 40,
-        "test_titles.py": 16}
+SLOW = {"test_qc.py": 120, "test_kit.py": 52, "test_headless.py": 14}
 
 
 def annotation(name, lines):

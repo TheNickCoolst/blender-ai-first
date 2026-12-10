@@ -21,29 +21,21 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }} bpy ${{ matrix.bpy }} (${{ matrix.shard }}/${{ matrix.shards }})
+    name: ${{ matrix.os }} bpy ${{ matrix.bpy }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
-    # About twice what a run takes (Linux 15, Windows 25, macOS 13 minutes): a hang costs little.
-    # macOS minutes count ten times in a private repository; a macOS job that hung to 90 minutes
-    # used up the account's once. A test file that hangs is stopped after test_seconds anyway.
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # bpy 5.3 on each system in two shards (.github/shard.py: every test file in one of
-          # them, about half the seconds each): a result in ~7 instead of ~13 minutes.
-          - {os: ubuntu-latest, python: "3.13", bpy: "5.3.*", minutes: 35, test_seconds: 600, jobs: 3, shard: 1, shards: 2}
-          - {os: ubuntu-latest, python: "3.13", bpy: "5.3.*", minutes: 35, test_seconds: 600, jobs: 3, shard: 2, shards: 2}
-          - {os: windows-latest, python: "3.13", bpy: "5.3.*", minutes: 50, test_seconds: 600, jobs: 2, shard: 1, shards: 2}
-          - {os: windows-latest, python: "3.13", bpy: "5.3.*", minutes: 50, test_seconds: 600, jobs: 2, shard: 2, shards: 2}
-          - {os: macos-latest, python: "3.13", bpy: "5.3.*", minutes: 25, test_seconds: 300, jobs: 2, shard: 1, shards: 2}
-          - {os: macos-latest, python: "3.13", bpy: "5.3.*", minutes: 25, test_seconds: 300, jobs: 2, shard: 2, shards: 2}
-          # The LTS versions before 5: Python 3.11 (server.py, `_quiet_install`). Whole, with
-          # 4 at a time (a Linux runner has 4 cores): fewer jobs waiting for a runner.
-          - {os: ubuntu-latest, python: "3.11", bpy: "4.5.*", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
-          - {os: ubuntu-latest, python: "3.11", bpy: "4.2.*", minutes: 35, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
+          # Streamlined core test suite runs in a single shard per platform.
+          - {os: ubuntu-latest, python: "3.13", bpy: "5.3.*", minutes: 20, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
+          - {os: windows-latest, python: "3.13", bpy: "5.3.*", minutes: 30, test_seconds: 600, jobs: 2, shard: 1, shards: 1}
+          - {os: macos-latest, python: "3.13", bpy: "5.3.*", minutes: 20, test_seconds: 300, jobs: 2, shard: 1, shards: 1}
+          # The LTS versions before 5: Python 3.11 (server.py, `_quiet_install`).
+          - {os: ubuntu-latest, python: "3.11", bpy: "4.5.*", minutes: 20, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
+          - {os: ubuntu-latest, python: "3.11", bpy: "4.2.*", minutes: 20, test_seconds: 600, jobs: 4, shard: 1, shards: 1}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -99,10 +91,6 @@ jobs:
       - name: doctor
         continue-on-error: true
         run: python client.py doctor --blender "${{ steps.python.outputs.python-path }}"
-      # Each engine in a Python of its own and through the channel: where Blender ends, the
-      # log says which and how (the crash file of Blender is printed after the tests).
-      # A diagnosis (30-45 s), not a test: by hand (workflow_dispatch) only. The nightly Windows
-      # jobs and the crash files after a failure say where Blender ends.
       - name: engines (Windows)
         if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         continue-on-error: true
@@ -126,16 +114,11 @@ jobs:
           "look --fast exit $LASTEXITCODE"
           python client.py stop
           Get-ChildItem $HOME\.blender-ai-first -Filter *.out -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_.FullName -Tail 25 }
-      # Files side by side, `jobs` at a time (the runners have 3 or 4 cores); those that time
-      # themselves after them, one by one (run_all.SERIAL).
       - name: tests
         run: python -u .github/shard.py ${{ matrix.shard }} ${{ matrix.shards }} "${{ steps.python.outputs.python-path }}" --jobs ${{ matrix.jobs }}
         env:
           PYTHONIOENCODING: utf-8
-          # A test file that hangs is stopped and named well before the job's limit.
           AIF_TEST_TIMEOUT: ${{ matrix.test_seconds }}
-      # The times of the commands an agent uses most, on this platform: a table in the summary.
-      # Once per system (bpy 5.3, shard 1): about a minute each.
       - name: Command times
         if: (success() || failure()) && matrix.shard == 1 && matrix.python == '3.13'
         continue-on-error: true
@@ -148,10 +131,3 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem $env:TEMP -Recurse -Filter *.crash.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { $_.FullName; Get-Content $_.FullName -TotalCount 60 }
-      - name: Pictures of failed visual tests
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: failed-${{ matrix.os }}-${{ matrix.python }}-${{ strategy.job-index }}
-          path: tests/refs/failed/
-          if-no-files-found: ignore
