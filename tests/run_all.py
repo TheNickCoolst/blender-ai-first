@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
 TESTS = ["test_static.py", "test_mcp.py", "test_channel.py", "test_server.py", "test_fuzz.py", "test_properties.py", "test_helper_fuzz.py", "test_session.py",
          "test_recovery.py", "test_agent_bench.py", "test_animation.py", "test_api.py",
-         "test_assets.py", "test_bench.py", "test_extensions.py", "test_build.py", "test_commands.py",
+         "test_assets.py", "test_bench.py", "test_extensions.py", "test_wave44.py", "test_build.py", "test_commands.py",
          "test_compositing.py", "test_critique.py", "test_doctor.py", "test_gpu.py",
          "test_headless.py", "test_help.py", "test_helpers.py", "test_hints.py", "test_jobs.py",
          "test_kit.py", "test_kit_fixes.py", "test_light_camera.py", "test_modelling.py",
