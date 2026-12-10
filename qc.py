@@ -743,11 +743,12 @@ def _qc7_reads_uv(material):
 
 
 def _qc9_keys(scene):
-    """(first and last key frame of everything keyed, keys outside the range per object, endless)
+    """(first and last key frame of everything keyed, keys outside the range per object, endless,
+    the last key per object that has keys after the range and in it)
     endless: a curve repeats (Cycles, Noise) or drivers move things: motion has no end."""
     first = last = None
     endless = False
-    outside = {}
+    outside, late = {}, {}
     for ob in scene.objects:
         owners = [ob, ob.data] + [slot.material for slot in ob.material_slots if slot.material]
         frames = []
@@ -764,7 +765,9 @@ def _qc9_keys(scene):
             last = max(frames + ([last] if last is not None else []))
             if max(frames) < scene.frame_start or min(frames) > scene.frame_end:
                 outside[ob.name] = (min(frames), max(frames))
-    return first, last, outside, endless
+            elif max(frames) > scene.frame_end:
+                late[ob.name] = max(frames)
+    return first, last, outside, endless, late
 
 
 def _qc10_unweighted(ob):
@@ -2590,7 +2593,7 @@ def qc_scene():
         found.append(["W", "no-animation", "{:d} frames but nothing is animated".format(
             scene.frame_end - scene.frame_start + 1)])
 
-    first, last, outside, endless = _qc9_keys(scene)
+    first, last, outside, endless, late = _qc9_keys(scene)
     if outside:
         found.append(["W", "keys-outside", "keys only outside frames {:d}-{:d}, the motion is "
                       "never seen: {:s}".format(scene.frame_start, scene.frame_end, ", ".join(
@@ -2605,6 +2608,17 @@ def qc_scene():
         found.append(["W", "motion-ends", "everything stops at frame {:g} of {:d}-{:d}, the "
                       "rest is a still: key later, loop() it or shorten clear(N)".format(
                           last, scene.frame_start, scene.frame_end)])
+
+    # The film ends while things still move: a bounce keyed to 90 in 72 frames. A key or two
+    # after the end is how a loop is made (the turntable keys 49 for 48 frames).
+    cut = {name: end for name, end in late.items()
+           if end > scene.frame_end + max(2, 0.05 * span)}
+    if cut and not endless and span >= 0:  # A range that ends before it starts: frame-range.
+        end = max(cut.values())
+        found.append(["W", "motion-cut", "the film ends at frame {:d} while keys go on: {:s}; "
+                      "scene.frame_end = {:g} or key sooner".format(
+                          scene.frame_end, ", ".join("{:s} (to {:g})".format(name, cut[name])
+                                                     for name in sorted(cut)[:4]), end)])
 
     loose = {ob.name: share for ob in objects if ob.name in seen
              for share in [_qc10_unweighted(ob)] if share > 0.02}
