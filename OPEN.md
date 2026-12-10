@@ -1,25 +1,29 @@
 # Offene Punkte
 
-Stand: 9. Dezember 2026. `main` hat die Wellen 21 bis 39 (PR #3 und der PR, der die Wellen
-37 bis 39 von `claude/wave22-179667258415320` nachholt). Was jede Welle bringt, steht in
-[ROADMAP.md](ROADMAP.md).
+Stand: 10. Dezember 2026. `main` hat die Wellen 21 bis 39 sowie die ersten Film-Findings
+(PR #140 und #141). GitHub Actions (`tests` und `lint`) laufen wieder grün auf `main`.
+Was jede Welle bringt, steht in [ROADMAP.md](ROADMAP.md).
 Alle 210 Ideen mit Nummer, Welle und Stand: [IDEAS.md](IDEAS.md).
 
 Regel für jede Welle: Sie kommt erst auf den Branch, wenn die vorige gepusht ist und die volle
 Suite (`tests/run_all.py`) auf Blender 5.3, 5.2, 4.5, 4.4 und 4.2 grün ist. Die Wellen laufen
 streng nacheinander.
 
-## Fertig, aber noch nicht gepusht
+## Offene Pull Requests (Auswahl)
+
+- **#143** (`claude/blender-in-tree`): Blender 5.2.5 Source direkt im Repo (`blender/`)
+- **#142** (`film-findings-2`): weitere Fixes aus der Filmproduktion
+- **#137–#139**: `W motion-cut`, `frame()` ohne Kamera, `imgstats --at X Y`
+- **#18**: Fix für flaky Wrong-Token-Check in `test_server`
+- **#8** (Draft, veraltet): `kit.py`-Split auf altem `wave22`-Branch (sollte neu auf `main` aufgesetzt werden)
+
+## Fertig, aber noch nicht vollständig gemergt
 
 | Welle | Ideen | Inhalt | Stand |
 |---|---|---|---|
-| 40 | 168 bis 177 | Das Bild beurteilt: `relief()`, `reference()`, `silhouette()`, `match_camera()`; `critique` findet Clipping, eine Farbe, leeres Bild, Rauschen; `imgstats` misst Rauschen; `check` findet `W flicker-region`; `angle A B [C]`; Ziel einer Lampe oder Kamera auch als Name | committet; ihre volle Suite läuft |
-| 41 | 178 bis 187 | Zahlen, die vergleichen, und weniger Tokens: `imgstats --at`, `scene --diff`, `--terse`, Beispiele unter `help NAME`, `explain`, Fehler mit korrigierter Zeile (`fix:`), `vars`, `stats --budget`, `try`/`if`/`unless`/`\|\|` in `do` | committet; neue und berührte Tests grün auf 5.3 und 4.2 |
-| 42 | 188 bis 197 | Erst probieren, dann tun: `run --dry`, `look --gray`, Jobs mit `--low`, `jobs --cancel all`, abgestürzte Jobs starten selbst neu, Fortschritt beim Baken, `checkpoint --prune`; Benchmark mit 24 Aufträgen nach Schwierigkeit und Verlauf | committet; neue und berührte Tests grün auf 5.3 und 4.2 |
-
-Die Wellen 40 bis 42 liegen bisher nur als lokale Commits im Cloud-Container (Branches
-`wave40` bis `wave42`). Wird der Container abgeräumt, gehen sie verloren. Sie lassen sich zur
-Sicherung auf einen eigenen Branch pushen. Das geschieht nur, wenn du es freigibst.
+| 40 | 168 bis 177 | Das Bild beurteilt: `relief()`, `reference()`, `silhouette()`, `match_camera()`; `critique` findet Clipping, eine Farbe, leeres Bild, Rauschen; `imgstats` misst Rauschen; `check` findet `W flicker-region`; `angle A B [C]`; Ziel einer Lampe oder Kamera auch als Name | teilweise über PRs/Branches auf GitHub; Rest noch lokal |
+| 41 | 178 bis 187 | Zahlen, die vergleichen, und weniger Tokens: `imgstats --at`, `scene --diff`, `--terse`, Beispiele unter `help NAME`, `explain`, Fehler mit korrigierter Zeile (`fix:`), `vars`, `stats --budget`, `try`/`if`/`unless`/`\|\|` in `do` | teilweise als PR (#139) offen; Rest lokal |
+| 42 | 188 bis 197 | Erst probieren, dann tun: `run --dry`, `look --gray`, Jobs mit `--low`, `jobs --cancel all`, abgestürzte Jobs starten selbst neu, Fortschritt beim Baken, `checkpoint --prune`; Benchmark mit 24 Aufträgen nach Schwierigkeit und Verlauf | lokal auf `wave42` |
 
 ## Geplant
 
@@ -52,13 +56,11 @@ Sicherung auf einen eigenen Branch pushen. Das geschieht nur, wenn du es freigib
      Chat oder eine Datei.
    - Die drei Kaggle-Tokens aus den Screenshots gelten als offengelegt. Bitte widerrufe sie
      bei Kaggle und erzeuge neue.
-3. **GitHub Actions:**
-   - Seit dem Zahlungs- bzw. Ausgabenlimit-Fehler startet kein Job mehr.
-   - Bis das behoben ist, prüft nur die lokale Suite (Linux, bpy 4.2 bis 5.3).
-   - Windows und macOS (Aufgabe P3) sind seitdem ungeprüft.
-4. **Wellen 37 bis 39 nach `main`:** PR #3 ist gemergt (bis Welle 36). Für die Wellen danach
-   braucht es einen neuen PR, und es ist zu klären, auf welchen Branch sie kommen.
-5. **Sicherung der Wellen 40 bis 42:** auf einen eigenen Branch pushen, ja oder nein.
+3. **PR #143 (`blender/` im Repo) & `kit.py`-Split:**
+   - Entscheiden, ob der volle Blender-Source direkt im Repo liegt oder als Submodul/eigenes Repo.
+   - Nach dem Merge von #137–#142 den `kit.py`-Split sauber auf `main` neu aufsetzen (PR #8 schließen).
+4. **Sicherung verbliebener lokaler Commits (`wave40`–`wave42`):**
+   - Prüfen, welche Commits noch nicht über PRs auf GitHub sind, und ggf. auf einen Backup-Branch pushen.
 
 ## Bekannte Grenzen der neuen Prüfungen
 

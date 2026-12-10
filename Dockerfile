@@ -14,8 +14,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1 libegl1 libglx-mesa0 libgl1-mesa-dri libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Install bpy in its own layer before copying the repository so code or doc changes reuse the
+# cached wheel instead of re-downloading Blender on every build.
+RUN pip install --no-cache-dir "bpy>=5.2"
+
 COPY . /tmp/blender-ai-first
-RUN pip install --no-cache-dir "/tmp/blender-ai-first[bpy]" && rm -rf /tmp/blender-ai-first
+RUN pip install --no-cache-dir --no-deps /tmp/blender-ai-first && rm -rf /tmp/blender-ai-first
 
 # The folder the agent works in gets client.py, CLAUDE.md and .claude/settings.json at the
 # start, also when it is a folder mounted from outside.

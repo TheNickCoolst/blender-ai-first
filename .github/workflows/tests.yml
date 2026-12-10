@@ -50,6 +50,7 @@ jobs:
         id: python
         with:
           python-version: ${{ matrix.python }}
+          cache: "pip"
       - name: Libraries bpy loads (Linux)
         if: runner.os == 'Linux'
         # Most are on the runner image already: only the missing ones are installed, and
@@ -65,6 +66,13 @@ jobs:
             sudo apt-get update -q
             sudo apt-get install -y -q --no-install-recommends $missing
           fi
+      - name: Cache Mesa (Windows)
+        if: runner.os == 'Windows'
+        id: mesa-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mesa-26.0.3
+          key: mesa-dist-win-26.0.3-x64
       # A Windows runner has no OpenGL 4.3 (no GPU, GDI only): Blender ends on EEVEE, Workbench
       # and look. Mesa's OpenGL next to python.exe draws on the CPU: its Direct3D 12 driver on
       # WARP, the software device of Windows. llvmpipe of Mesa 26 (LLVM 22) ends Blender on the
@@ -75,10 +83,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download 26.0.3 -R pal1000/mesa-dist-win -p "mesa3d-*-release-msvc.7z" -O mesa.7z
-          7z x mesa.7z -omesa -y | Out-Null
+          $mesaDir = Join-Path $env:RUNNER_TEMP "mesa-26.0.3"
+          if (-not (Test-Path (Join-Path $mesaDir "opengl32.dll"))) {
+            gh release download 26.0.3 -R pal1000/mesa-dist-win -p "mesa3d-*-release-msvc.7z" -O mesa.7z
+            7z x mesa.7z -omesa -y | Out-Null
+            New-Item -ItemType Directory -Force -Path $mesaDir | Out-Null
+            Get-ChildItem mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll, mesa\x64\libglapi.dll, mesa\x64\dxil.dll -ErrorAction SilentlyContinue | Copy-Item -Destination $mesaDir
+          }
           $python = Split-Path "${{ steps.python.outputs.python-path }}"
-          Get-ChildItem mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll, mesa\x64\libglapi.dll, mesa\x64\dxil.dll -ErrorAction SilentlyContinue | Copy-Item -Destination $python
+          Copy-Item "$mesaDir\*.dll" -Destination $python
           Get-ChildItem $python\*.dll | Select-Object Name
           "GALLIUM_DRIVER=d3d12" >> $env:GITHUB_ENV
       - name: bpy ${{ matrix.bpy }}
