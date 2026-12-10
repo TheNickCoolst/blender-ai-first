@@ -16,7 +16,9 @@
 #include "RNA_types.hh"
 
 #include "BLI_listbase.h"
+#include "BLI_path_utils.hh"
 #include "BLI_string.h"
+#include "BLI_threads.h"
 
 #include "../generic/py_capi_rna.hh"
 #include "../generic/py_capi_utils.hh"
@@ -80,11 +82,14 @@ static const char *opname_as_py(const char *opname, char opname_buf[OP_MAX_TYPEN
 /**
  * Update view layer dependencies.
  * If there is no active view layer update all view layers.
+ *
+ * \return false when an update had to be left out because its depsgraph is being evaluated.
  */
-static void bpy_op_view_layer_update(bContext *C)
+static bool bpy_op_view_layer_update(bContext *C)
 {
   Main *bmain = CTX_data_main(C);
   ViewLayer *view_layer = CTX_data_view_layer(C);
+  bool complete = true;
 
   BKE_main_view_layers_synced_ensure(bmain);
 
@@ -97,6 +102,9 @@ static void bpy_op_view_layer_update(bContext *C)
       DEG_make_active(depsgraph);
       BKE_scene_graph_update_tagged(depsgraph, bmain);
     }
+    else if (depsgraph) {
+      complete = false;
+    }
   }
   else {
     /* No active view layer: update all view layers in all scenes. */
@@ -107,10 +115,102 @@ static void bpy_op_view_layer_update(bContext *C)
           DEG_make_active(depsgraph);
           BKE_scene_graph_update_tagged(depsgraph, bmain);
         }
+        else if (depsgraph) {
+          complete = false;
+        }
       }
     }
   }
+  return complete;
 }
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Deferred View Layer Update
+ *
+ * Every operator call from Python is followed by a view layer update, so that values Python
+ * reads next (world matrices, bounds, animated properties) are current. After an operator that
+ * adds an object this rebuilds the relations of the whole dependency graph, which makes a loop
+ * of such calls quadratic in the number of objects.
+ *
+ * For the operators listed in #bpy_op_update_is_deferrable the update is not run right away.
+ * It is owed instead, and paid before the first thing that could observe the difference:
+ * the next operator that is not on the list, any RNA function call that is not known to work
+ * on original data only, and any read of a value through `bpy_rna.cc`.
+ * A loop that only adds objects and assigns to them never pays it.
+ *
+ * Limits:
+ * - Only the operators on the list are covered. Any other operator in the loop, or reading a
+ *   value in it, pays for the update as before.
+ * - The owed update runs later than it would have, so it also sees assignments made in between.
+ *   A value read while an update is owed is therefore never older than without deferral, but it
+ *   can be newer: `add(); ob.scale = (2, 2, 2); ob.dimensions` gives the scaled size here and
+ *   the unscaled one when the update ran right after `add()`.
+ * - Assigning to a data-block that has animation data pays the update first, so that restoring
+ *   animated values cannot discard the assignment.
+ * - `depsgraph_update_pre/post` handlers run when the update is paid, not right after the call.
+ *
+ * Set the environment variable `BLENDER_OPS_EAGER_UPDATE` to get the update after every call.
+ * \{ */
+
+bool bpy_op_update_deferred = false;
+
+void bpy_op_update_deferred_flush()
+{
+  if (!bpy_op_update_deferred) {
+    return;
+  }
+  bContext *C = BPY_context_get();
+  if (C == nullptr || !BLI_thread_is_main()) {
+    /* Keep owing it: an update is only valid from the main thread. */
+    return;
+  }
+  /* Clear first, the evaluation can run Python (drivers, handlers) which reads values. */
+  bpy_op_update_deferred = false;
+  if (!bpy_op_view_layer_update(C)) {
+    bpy_op_update_deferred = true;
+  }
+}
+
+/**
+ * Operators that add one object in object mode. They read no evaluated data, and they leave
+ * the new object with a valid world matrix (see #object::init_transform_on_add).
+ */
+static bool bpy_op_update_is_deferrable(const bContext *C, const char *idname)
+{
+  static const bool eager = BLI_getenv("BLENDER_OPS_EAGER_UPDATE") != nullptr;
+  if (eager) {
+    return false;
+  }
+  if (!STR_ELEM(idname,
+                "MESH_OT_primitive_plane_add",
+                "MESH_OT_primitive_cube_add",
+                "MESH_OT_primitive_circle_add",
+                "MESH_OT_primitive_cylinder_add",
+                "MESH_OT_primitive_cone_add",
+                "MESH_OT_primitive_grid_add",
+                "MESH_OT_primitive_monkey_add",
+                "MESH_OT_primitive_uv_sphere_add",
+                "MESH_OT_primitive_ico_sphere_add",
+                "OBJECT_OT_add",
+                "OBJECT_OT_empty_add",
+                "OBJECT_OT_light_add",
+                "OBJECT_OT_camera_add"))
+  {
+    return false;
+  }
+  /* In edit mode a primitive is added to the mesh being edited, using its world matrix.
+   * With a context override the members the operator sees are not the ones checked here. */
+  return BLI_thread_is_main() && CTX_py_dict_get(C) == nullptr &&
+         CTX_data_edit_object(C) == nullptr;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Operator Call
+ * \{ */
 
 static bool bpy_op_parse_args(PyObject *args, const char **r_context_str, bool *r_is_undo)
 {
@@ -410,23 +510,44 @@ static PyObject *bpy_op_fn_call(BPyOpFunction *self, PyObject *args, PyObject *k
     return nullptr;
   }
 
+  /* An operator on the list neither needs the pre-call update nor an immediate post-call one,
+   * see #bpy_op_update_deferred. */
+  const bool defer = bpy_op_update_is_deferrable(C, self->idname);
+
   /* Pre-call view-layer update.
    *
    * Run to account for any RNA values the user changes.
    * NOTE: We only update active view-layer, since that's what
    * operators are supposed to operate on. There might be some
    * corner cases when operator need a full scene update though. */
-  bpy_op_view_layer_update(C);
+  if (!defer) {
+    bpy_op_update_deferred = false;
+    bpy_op_view_layer_update(C);
+  }
 
   std::optional<wmOperatorStatus> result = bpy_op_fn_call_impl(
       self->idname, kwargs, context_str, is_undo);
 
   if (!result) {
+    if (defer) {
+      /* The skipped pre-call update is still owed. */
+      bpy_op_update_deferred = true;
+    }
     return nullptr;
   }
 
+  if (defer && CTX_wm_manager(C) == wm && CTX_data_edit_object(C) == nullptr) {
+    /* Owe both updates. Selection and the active object are valid without them. */
+    BKE_main_view_layers_synced_ensure(CTX_data_main(C));
+    bpy_op_update_deferred = true;
+  }
+  else if (defer) {
+    /* Left in edit mode (`enter_editmode`): run the two updates that were skipped. */
+    bpy_op_update_deferred = false;
+    bpy_op_view_layer_update(C);
+  }
   /* Post-call: if operator finished and window manager unchanged, update view-layer again. */
-  if ((*result & OPERATOR_FINISHED) && CTX_wm_manager(C) == wm) {
+  else if ((*result & OPERATOR_FINISHED) && CTX_wm_manager(C) == wm) {
     bpy_op_view_layer_update(C);
   }
 

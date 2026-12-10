@@ -42,6 +42,7 @@
 #include "WM_types.hh"
 
 #include "bpy_capi_utils.hh"
+#include "bpy_operator_function.hh"
 #include "bpy_rna.hh"
 #include "bpy_rna_anim.hh"
 
@@ -354,6 +355,8 @@ char pyrna_struct_keyframe_insert_doc[] =
     "   :rtype: bool\n";
 PyObject *pyrna_struct_keyframe_insert(BPy_StructRNA *self, PyObject *args, PyObject *kw)
 {
+  /* Keying reads the current values, visual keying the world matrix. */
+  bpy_op_update_ensure();
   using namespace blender::animrig;
   /* args, pyrna_struct_keyframe_parse handles these */
   const char *path_full = nullptr;

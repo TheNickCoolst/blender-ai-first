@@ -37,4 +37,20 @@ PyObject *pyop_getrna_type(PyObject *self, PyObject *value);
  */
 int BPyOpFunction_InitTypes();
 
+/**
+ * True while a view layer update that would normally follow an operator call is still owed,
+ * see the comment in `bpy_operator_function.cc`.
+ */
+extern bool bpy_op_update_deferred;
+
+/** Run the owed update, if any. Must be called before reading a value that depends on it. */
+void bpy_op_update_deferred_flush();
+
+inline void bpy_op_update_ensure()
+{
+  if (bpy_op_update_deferred) [[unlikely]] {
+    bpy_op_update_deferred_flush();
+  }
+}
+
 }  // namespace blender

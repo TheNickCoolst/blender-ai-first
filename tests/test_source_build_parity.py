@@ -2,7 +2,7 @@
 
     python3 tests/test_source_build_parity.py        # no Blender needed, a Blender argument is ignored
 
-`server.py` is the channel of client.py. `source-build/blender/scripts/modules/bl_ai/` is the one of
+`server.py` is the channel of client.py. `blender/scripts/modules/bl_ai/` is the one of
 the self-built Blender (`blender --command ai`, source-build/README.md): an MCP server with one
 tool and a Unix socket for the `blender-ai` launcher. A fix to one that the other misses breaks
 the self-built Blender silently, nothing in tests/ runs it. So both are read with `ast`, never run,
@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 from harness import ROOT, check, finish  # noqa: E402
 
 SERVER = "server.py"
-BL_AI = "source-build/blender/scripts/modules/bl_ai/"
+BL_AI = "blender/scripts/modules/bl_ai/"
 
 SAME = {
     "listen_backlog": "the listen backlog is socket.SOMAXCONN",

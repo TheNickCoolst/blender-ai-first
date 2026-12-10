@@ -5,4 +5,6 @@ out
 tests
 *.blend
 build
+blender
+build_ai
 *.egg-info

@@ -5,6 +5,10 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- Blender itself is in the repository: `blender/` is the source tree of Blender v5.2.5 with the changes for the AI in it (before: a patch and files to copy into a checkout of Blender next to this one).
+  - `source-build/build.sh` fetches Blender's precompiled libraries into `blender/lib/` at the commit v5.2.5 names and builds into `build_ai/`.
+  - `source-build/upstream.py` compares `blender/` with the original and names every file that differs (7 changed, 7 added); `--patch` writes the changes as a patch.
+  - Not copied: `tests/files/` (793 MB of data for Blender's own tests). The 360 files upstream keeps in Git LFS are ordinary files here.
 - Found by making a five-minute film of five scenes with the tool (`tests/test_film.py`):
   - `check` no longer takes the plane of `clouds()` for the ground (every camera was `camera-under`, every object `buried` "under Clouds") nor `fog()` and `smoke()` for closed objects (every lamp in fog was `light-inside`).
   - `gait()`: the animal sets off from standing and stands again at the end. Its legs stayed where the last stride left them, bent in the air, for the rest of the film.

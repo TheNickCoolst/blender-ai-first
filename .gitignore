@@ -7,3 +7,5 @@ build/
 *.egg-info/
 gui/t3code-app/
 dist/
+/blender/lib/
+/build_ai/

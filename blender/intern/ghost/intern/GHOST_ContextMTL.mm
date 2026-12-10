@@ -435,3 +435,14 @@ void GHOST_ContextMTL::metalSwapBuffers()
                               drawable);
   }
 }
+
+/* Used by #GHOST_SystemHeadless, which cannot include the Objective-C++ header. */
+GHOST_IContext *GHOST_ContextMTL_create_offscreen(const GHOST_ContextParams &context_params)
+{
+  GHOST_Context *context = new GHOST_ContextMTL(context_params, nullptr, nullptr);
+  if (context->initializeDrawingContext()) {
+    return context;
+  }
+  delete context;
+  return nullptr;
+}

@@ -1,51 +1,64 @@
 # source-build
 
-Ein eigens gebautes Blender 5.2.5 nur für die KI. Dieser Ordner ist wahlweise: nichts im Rest
-des Repos braucht ihn, `client.py` läuft weiter mit jedem Blender 5.2/5.3 oder `pip install bpy`.
+Blender selbst liegt in diesem Repo: `blender/` ist der Quellcode von Blender 5.2.5, die
+Änderungen für die KI sind schon drin. Daraus baut `build.sh` ein eigenes Blender nur für die
+KI. Das ist wahlweise: `client.py` läuft weiter mit jedem Blender 5.2/5.3 oder `pip install bpy`.
 
-## Was drin ist
+## Was wo liegt
 
-| Datei | Wofür |
+| Pfad | Wofür |
 |---|---|
-| `blender-5.2.5.patch` | sechs geänderte C++-Dateien, Basis Blender `v5.2.5` (`5f2fd03c`) |
-| `blender/build_files/cmake/config/blender_ai.cmake` | Build-Einstellung: headless, alles nur für Menschen aus, FFmpeg bleibt |
-| `blender/scripts/modules/bl_ai/` | Sitzung, MCP-Server und Hilfsfunktionen in Python |
-| `blender/scripts/startup/bl_ai_command.py` | meldet den Befehl `blender --command ai` an |
+| `blender/` | Blender `v5.2.5` (`5f2fd03c`), jede Datei wie im Original bis auf die unten genannten |
+| `source-build/build.sh` | holt die fertigen Bibliotheken, konfiguriert und baut nach `build_ai/` |
+| `source-build/upstream.py` | vergleicht `blender/` mit dem Original und nennt jede Abweichung |
 
-Die Pfade unter `blender/` sind die Pfade im Blender-Quellcode.
+Gegenüber dem Original sind sieben Dateien geändert und sieben neu. Die Liste steht in
+`upstream.py` und wird dort geprüft:
 
-Der Patch ändert zwei Dinge:
-
-- **GPU ohne Fenster auf macOS.** Das headless Blender bekommt einen Metal-Kontext, der nichts
+- **GPU ohne Fenster auf macOS** (`intern/ghost/intern/GHOST_ContextMTL.mm`,
+  `GHOST_SystemHeadless.hh`). Das headless Blender bekommt einen Metal-Kontext, der nichts
   anzeigt. Damit laufen EEVEE und andere GPU-Renderer ohne Fenstersystem.
-- **Schnellere Schleifen mit Operatoren.** Nach einem Operator, der ein Objekt hinzufügt,
+- **Schnellere Schleifen mit Operatoren** (`source/blender/python/intern/bpy_operator_function.cc`
+  und `.hh`, `bpy_rna.cc`, `bpy_rna_anim.cc`). Nach einem Operator, der ein Objekt hinzufügt,
   rechnet Blender die Szene nicht sofort neu, sondern erst, wenn etwas den Unterschied sehen
   könnte. Eine Schleife mit vielen `bpy.ops.mesh.primitive_..._add()` wird so nicht mehr mit
   jedem Objekt langsamer. Die Umgebungsvariable `BLENDER_OPS_EAGER_UPDATE` stellt das alte
   Verhalten her. Die Grenzen stehen im Kommentar in `bpy_operator_function.cc`.
+- **Neu:** `build_files/cmake/config/blender_ai.cmake` (Build-Einstellung: headless, alles nur
+  für Menschen aus, FFmpeg bleibt), `scripts/modules/bl_ai/` (Sitzung, MCP-Server und
+  Hilfsfunktionen in Python) und `scripts/startup/bl_ai_command.py` (meldet den Befehl
+  `blender --command ai` an).
+- **`.gitattributes`:** Icons, Schriften, Pinsel und Startdateien (360 Dateien, 27 MB) liegen
+  im Original in Git LFS, hier sind es gewöhnliche Dateien.
+
+Zwei Dinge aus dem Original sind nicht hier:
+
+- `tests/files/`, das Material für Blenders eigene Regressionstests (7064 Dateien, 793 MB).
+  Der Build braucht es nicht.
+- `lib/`, die fertig übersetzten Bibliotheken (für macOS arm64 2,3 GB). `build.sh` holt sie
+  beim ersten Lauf nach `blender/lib/`, in genau dem Stand, den Blender 5.2.5 für sie nennt.
+  Der Ordner steht in `.gitignore`.
 
 ## Bauen
 
-Neben diesem Repo, mit CMake und Ninja:
+Braucht git mit git-lfs, CMake, Ninja und einen C++-Compiler (macOS: Xcode).
 
 ```sh
-git clone --branch v5.2.5 https://github.com/blender/blender.git
-cd blender
-make update                                     # Blenders fertige Bibliotheken
-git apply ../blender-ai-first/source-build/blender-5.2.5.patch
-cp -R ../blender-ai-first/source-build/blender/. .
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -C build_files/cmake/config/blender_ai.cmake -S . -B ../build_ai
-ninja -C ../build_ai install
+source-build/build.sh
 ```
 
-Auf macOS liegt das Programm danach in `../build_ai/bin/Blender.app/Contents/MacOS/Blender`.
-Es hat kein Fenster.
+Das holt beim ersten Mal die Bibliotheken, konfiguriert mit `blender_ai.cmake` und baut nach
+`build_ai/` (ebenfalls in `.gitignore`). Auf macOS liegt das Programm danach in
+`build_ai/bin/Blender.app/Contents/MacOS/Blender`. Es hat kein Fenster.
+
+`build.sh --libs` holt nur die Bibliotheken, `build.sh --configure` hört nach CMake auf,
+weitere Argumente (`-DWITH_...=OFF`) gehen an CMake. `BLENDER_AI_BUILD_DIR` nennt einen anderen
+Build-Ordner.
 
 ## Benutzen
 
 ```sh
-BLENDER=../build_ai/bin/Blender.app/Contents/MacOS/Blender
+BLENDER=build_ai/bin/Blender.app/Contents/MacOS/Blender
 $BLENDER --factory-startup --command ai help          # Befehle, Hilfsfunktionen, MCP-Eintrag
 $BLENDER --factory-startup --command ai install ~/bin # schreibt den Starter `blender-ai`
 blender-ai 'add("cube"); scene()'                     # Sitzung bleibt zwischen Aufrufen offen
@@ -63,20 +76,50 @@ laufen in getrennten Blender-Prozessen und kommen sich nicht in die Quere.
 
 ## Mit `client.py` dieses Repos
 
-Das gebaute Programm geht auch als `--blender` für `client.py`. Auf einem Mac mit Apple
-Silicon liefen damit: `doctor`, `start`, `run`, `scene`, `look` (auch `--fast` und mit Cycles
-auf Metal), `check`, `imgstats`, `stop`. `tests/run_all.py` lief damit nicht.
+Das gebaute Programm geht auch als `--blender` für `client.py`:
+
+```sh
+python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blender
+```
+
+Auf einem Mac mit Apple Silicon liefen damit: `doctor`, `start`, `run`, `scene`, `look` (auch
+`--fast` und mit Cycles auf Metal), `check`, `imgstats`, `stop`. `tests/run_all.py` lief damit
+nicht.
+
+## Blender ändern, Blender erneuern
+
+Eine Änderung an Blender ist eine Änderung in `blender/`, wie an jeder anderen Datei hier.
+Kommt eine weitere Datei von Blender dazu oder eine neue hinein, gehört sie in die Liste
+`CHANGED` oder `ADDED` in `upstream.py`:
+
+```sh
+python3 source-build/upstream.py             # holt v5.2.5 (350 MB) und vergleicht
+python3 source-build/upstream.py --patch     # die Änderungen an Blenders Dateien als Patch
+```
+
+Auf eine neuere Blender-Version: mit `--patch` den Patch schreiben, die neuen Dateien (`ADDED`)
+beiseitelegen, `blender/` durch den neuen Quellcode ersetzen (ohne `tests/files/`, LFS-Dateien
+ausgecheckt, `.gitattributes` ohne `filter=lfs`), Patch anwenden, Dateien zurücklegen. Dann
+`TAG` und `COMMIT` in `upstream.py` und die Commits der Bibliotheken in `build.sh` anpassen.
+
+## Lizenz
+
+Blender steht unter der GPL, Version 2 oder später, wie dieses Repo; einzelne Teile unter
+anderen freien Lizenzen. Die Texte liegen in `blender/doc/license/`, wer Blender geschrieben
+hat, steht in `blender/AUTHORS`. Blender ist eine Marke der Blender Foundation. Dieses Repo ist
+kein Projekt der Blender Foundation.
 
 ## Grenzen
 
-- Gebaut und benutzt nur auf macOS mit Apple Silicon. Linux und Windows: nicht versucht.
-- Der Bauweg oben ist so aufgeschrieben, wie der Build entstand. Als Ganzes von null lief er
-  kein zweites Mal durch. Geprüft ist, dass der Patch zu `5f2fd03c` passt.
+- Gebaut und benutzt nur auf macOS mit Apple Silicon. Dort lief `build.sh` am 10. Dezember 2026
+  aus `blender/` von null durch, und das Programm rendert mit `client.py` (`start`, `run`,
+  `check`, `look`, `look --fast`, `imgstats`, `stop`). `build.sh` kennt auch Linux x86_64, dort
+  ist nur das Konfigurieren geprüft (`.github/workflows/source-build.yml`). Windows: nicht
+  versucht.
 - Für dieses Blender gibt es hier keine Tests in `tests/`, die es starten.
   `tests/test_source_build_parity.py` liest `bl_ai/` und `server.py` ohne Blender und prüft,
   dass beide Kanäle gleich bleiben, wo sie dasselbe meinen; gewollte Unterschiede stehen dort
   mit Begründung.
+- Blenders eigene Tests (`ctest`) laufen ohne `tests/files/` nur zum Teil.
 - `doctor` meldet auf dem Mac `no GPU device` für Cycles, obwohl `use_gpu()` danach `METAL`
   einstellt und Cycles auf der Grafikkarte rendert.
-
-GPL-2.0-or-later, wie Blender.

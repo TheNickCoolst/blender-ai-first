@@ -21,6 +21,12 @@
 #endif
 #include "GHOST_ContextNone.hh"
 
+#if defined(WITH_METAL_BACKEND) && defined(__APPLE__)
+/* Defined in `GHOST_ContextMTL.mm`. Declared here (not via the Objective-C++ header)
+ * because this header is included from plain C++. */
+GHOST_IContext *GHOST_ContextMTL_create_offscreen(const GHOST_ContextParams &context_params);
+#endif
+
 class GHOST_WindowNULL;
 
 class GHOST_SystemHeadless : public GHOST_System {
@@ -173,6 +179,13 @@ class GHOST_SystemHeadless : public GHOST_System {
         }
 
         return context;
+      }
+#endif
+
+#if defined(WITH_METAL_BACKEND) && defined(__APPLE__)
+      /* Off-screen Metal context so GPU render engines work without a window system. */
+      case GHOST_kDrawingContextTypeMetal: {
+        return GHOST_ContextMTL_create_offscreen(context_params_offscreen);
       }
 #endif
 

@@ -37,6 +37,7 @@
 
 #include "bpy_capi_utils.hh"
 #include "bpy_intern_string.hh"
+#include "bpy_operator_function.hh"
 #include "bpy_props.hh"
 #include "bpy_rna.hh"
 #include "bpy_rna_anim.hh"
@@ -57,6 +58,7 @@
 
 #include "DNA_windowmanager_types.h"
 
+#include "BKE_anim_data.hh"
 #include "BKE_context.hh"
 #include "BKE_global.hh" /* evil G.* */
 #include "BKE_idprop.hh"
@@ -576,6 +578,7 @@ static int mathutils_rna_generic_check(BaseMathObject *bmo)
 
 static int mathutils_rna_vector_get(BaseMathObject *bmo, int subtype)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
 
   PYRNA_PROP_CHECK_INT(self);
@@ -598,6 +601,7 @@ static int mathutils_rna_vector_get(BaseMathObject *bmo, int subtype)
 
 static int mathutils_rna_vector_set(BaseMathObject *bmo, int subtype)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
   float min, max;
 
@@ -653,6 +657,7 @@ static int mathutils_rna_vector_set(BaseMathObject *bmo, int subtype)
 
 static int mathutils_rna_vector_get_index(BaseMathObject *bmo, int /*subtype*/, int index)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
 
   PYRNA_PROP_CHECK_INT(self);
@@ -667,6 +672,7 @@ static int mathutils_rna_vector_get_index(BaseMathObject *bmo, int /*subtype*/, 
 
 static int mathutils_rna_vector_set_index(BaseMathObject *bmo, int /*subtype*/, int index)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
 
   PYRNA_PROP_CHECK_INT(self);
@@ -712,6 +718,7 @@ static uchar mathutils_rna_matrix_cb_index = -1; /* Index for our callbacks. */
 
 static int mathutils_rna_matrix_get(BaseMathObject *bmo, int /*subtype*/)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
 
   PYRNA_PROP_CHECK_INT(self);
@@ -726,6 +733,7 @@ static int mathutils_rna_matrix_get(BaseMathObject *bmo, int /*subtype*/)
 
 static int mathutils_rna_matrix_set(BaseMathObject *bmo, int /*subtype*/)
 {
+  bpy_op_update_ensure();
   BPy_PropertyRNA *self = reinterpret_cast<BPy_PropertyRNA *>(bmo->cb_user);
 
   PYRNA_PROP_CHECK_INT(self);
@@ -2531,6 +2539,7 @@ static int pyrna_prop_collection_ass_subscript_int(BPy_PropertyRNA *self,
 
 static PyObject *pyrna_prop_array_subscript_int(BPy_PropertyArrayRNA *self, Py_ssize_t keynum)
 {
+  bpy_op_update_ensure();
   int len;
 
   PYRNA_PROP_CHECK_OBJ((BPy_PropertyRNA *)self);
@@ -2772,6 +2781,7 @@ static PyObject *pyrna_prop_array_subscript_slice(BPy_PropertyArrayRNA *self,
                                                   Py_ssize_t slice_length,
                                                   Py_ssize_t array_length)
 {
+  bpy_op_update_ensure();
   Py_ssize_t count, index;
   int totdim;
   PyObject *tuple;
@@ -3443,6 +3453,7 @@ static int prop_subscript_ass_array_int(BPy_PropertyArrayRNA *self,
                                         Py_ssize_t keynum,
                                         PyObject *value)
 {
+  bpy_op_update_ensure();
   PYRNA_PROP_CHECK_INT((BPy_PropertyRNA *)self);
 
   int len = pyrna_prop_array_length(self);
@@ -3463,6 +3474,7 @@ static int pyrna_prop_array_ass_subscript(BPy_PropertyArrayRNA *self,
                                           PyObject *key,
                                           PyObject *value)
 {
+  bpy_op_update_ensure();
   // char *keyname = nullptr; /* Not supported yet. */
   int ret = -1;
 
@@ -3692,6 +3704,7 @@ static PySequenceMethods pyrna_struct_as_sequence = {
 
 static PyObject *pyrna_struct_subscript(BPy_StructRNA *self, PyObject *key)
 {
+  bpy_op_update_ensure();
   /* Mostly copied from BPy_IDGroup_Map_GetItem. */
   const char *name = PyUnicode_AsUTF8(key);
 
@@ -3727,6 +3740,7 @@ static PyObject *pyrna_struct_subscript(BPy_StructRNA *self, PyObject *key)
 
 static int pyrna_struct_ass_subscript(BPy_StructRNA *self, PyObject *key, PyObject *value)
 {
+  bpy_op_update_ensure();
   PYRNA_STRUCT_CHECK_INT(self);
 
   IDProperty *group = RNA_struct_idprops(&self->ptr.value(), true);
@@ -3779,6 +3793,7 @@ PyDoc_STRVAR(
     "\n" BPY_DOC_ID_PROP_TYPE_NOTE);
 static PyObject *pyrna_struct_keys(BPy_StructRNA *self)
 {
+  bpy_op_update_ensure();
   PYRNA_STRUCT_CHECK_OBJ(self);
 
   if (RNA_struct_idprops_check(self->ptr->type) == 0) {
@@ -3804,6 +3819,7 @@ PyDoc_STRVAR(
     "\n" BPY_DOC_ID_PROP_TYPE_NOTE);
 static PyObject *pyrna_struct_items(BPy_StructRNA *self)
 {
+  bpy_op_update_ensure();
   PYRNA_STRUCT_CHECK_OBJ(self);
 
   if (RNA_struct_idprops_check(self->ptr->type) == 0) {
@@ -3829,6 +3845,7 @@ PyDoc_STRVAR(
     "\n" BPY_DOC_ID_PROP_TYPE_NOTE);
 static PyObject *pyrna_struct_values(BPy_StructRNA *self)
 {
+  bpy_op_update_ensure();
   PYRNA_STRUCT_CHECK_OBJ(self);
 
   if (RNA_struct_idprops_check(self->ptr->type) == 0) {
@@ -4077,6 +4094,7 @@ PyDoc_STRVAR(
     "   :rtype: Any | :class:`bpy.types.bpy_prop`\n");
 static PyObject *pyrna_struct_path_resolve(BPy_StructRNA *self, PyObject *args)
 {
+  bpy_op_update_ensure();
   const char *path;
   PyObject *coerce = Py_True;
   PointerRNA r_ptr;
@@ -4784,6 +4802,45 @@ static PyObject *pyrna_struct_id_properties_clear(BPy_StructRNA *self)
 }
 
 /* ---------------getattr-------------------------------------------- */
+/**
+ * True when reading \a prop of \a ptr could show a value that an owed view layer update would
+ * change, see #bpy_op_update_deferred. Pointers and collections of original data stay valid
+ * without the update, everything else is treated as depending on it.
+ */
+static bool pyrna_prop_read_needs_update(PointerRNA *ptr, PropertyRNA *prop)
+{
+  if (ptr->type == RNA_Depsgraph) {
+    return true;
+  }
+  if (ptr->owner_id && (ptr->owner_id->tag & ID_TAG_COPIED_ON_EVAL)) {
+    return true;
+  }
+  switch (RNA_property_type(prop)) {
+    case PROP_COLLECTION:
+      return false;
+    case PROP_POINTER:
+      return RNA_property_pointer_type(ptr, prop) == RNA_Depsgraph;
+    default:
+      return true;
+  }
+}
+
+/** RNA functions that only touch original data, so an owed update can stay owed. */
+static bool pyrna_func_call_needs_update(const PointerRNA *ptr, FunctionRNA *func)
+{
+  if (ptr->owner_id && (ptr->owner_id->tag & ID_TAG_COPIED_ON_EVAL)) {
+    return true;
+  }
+  const char *id = RNA_function_identifier(func);
+  if (STR_ELEM(id, "new", "link", "append", "add", "select_set")) {
+    return false;
+  }
+  if (STREQ(id, "update") && ptr->type && RNA_struct_is_a(ptr->type, RNA_Mesh)) {
+    return false;
+  }
+  return true;
+}
+
 static PyObject *pyrna_struct_getattro(BPy_StructRNA *self, PyObject *pyname)
 {
   const char *name = PyUnicode_AsUTF8(pyname);
@@ -4813,6 +4870,10 @@ static PyObject *pyrna_struct_getattro(BPy_StructRNA *self, PyObject *pyname)
     }
   }
   else if ((prop = RNA_struct_find_property(&self->ptr.value(), name))) {
+    if (UNLIKELY(bpy_op_update_deferred) && pyrna_prop_read_needs_update(&self->ptr.value(), prop))
+    {
+      bpy_op_update_deferred_flush();
+    }
     ret = pyrna_prop_to_py(&self->ptr.value(), prop);
   }
   /* RNA function only if callback is declared (no optional functions). */
@@ -5078,6 +5139,48 @@ static int pyrna_struct_meta_idprop_setattro(PyObject *cls, PyObject *attr, PyOb
   return PyType_Type.tp_setattro(cls, attr, value);
 }
 
+/**
+ * True when assigning \a name on \a ptr has to wait for an owed view layer update,
+ * see #bpy_op_update_deferred.
+ *
+ * - The update restores animated and driven properties. Running it after the assignment instead
+ *   of before would throw the assigned value away.
+ * - Some setters compute from evaluated data (a parent's world matrix, the bounds).
+ *
+ * Any other assignment leaves the update owed. That is what keeps a loop of "add an object,
+ * then set it up" from re-evaluating the scene on every pass.
+ */
+static bool pyrna_prop_write_needs_update(const PointerRNA *ptr, const char *name)
+{
+  if (ptr->owner_id) {
+    if (ptr->owner_id->tag & ID_TAG_COPIED_ON_EVAL) {
+      return true;
+    }
+    if (BKE_animdata_from_id(ptr->owner_id) != nullptr) {
+      return true;
+    }
+  }
+  if (STRPREFIX(name, "matrix") || STR_ELEM(name, "dimensions", "co_object")) {
+    return true;
+  }
+  /* Types with a setter or update callback that reads world matrices of original objects
+   * (found by scanning the `rna_*.cc` callbacks and what they call). */
+  StructRNA *const types[] = {
+      RNA_HookModifier,
+      RNA_GreasePencilLayer,
+      RNA_Lattice,
+      RNA_RigidBodyWorld,
+      RNA_ParticleHairKey,
+      RNA_PoseBone,
+  };
+  for (StructRNA *type : types) {
+    if (RNA_struct_is_a(ptr->type, type)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static int pyrna_struct_setattro(BPy_StructRNA *self, PyObject *pyname, PyObject *value)
 {
   const char *name = PyUnicode_AsUTF8(pyname);
@@ -5097,6 +5200,10 @@ static int pyrna_struct_setattro(BPy_StructRNA *self, PyObject *pyname, PyObject
     return -1;
   }
   if (name[0] != '_' && (prop = RNA_struct_find_property(&self->ptr.value(), name))) {
+    if (UNLIKELY(bpy_op_update_deferred) && pyrna_prop_write_needs_update(&self->ptr.value(), name))
+    {
+      bpy_op_update_deferred_flush();
+    }
     if (!RNA_property_editable_flag(&self->ptr.value(), prop)) {
       PyErr_Format(PyExc_AttributeError,
                    "bpy_struct: attribute \"%.200s\" from \"%.200s\" is read-only",
@@ -5202,6 +5309,9 @@ static PyObject *pyrna_prop_collection_getattro(BPy_PropertyRNA *self, PyObject 
     PointerRNA r_ptr;
     if (RNA_property_collection_type_get(&self->ptr.value(), self->prop, &r_ptr)) {
       if ((prop = RNA_struct_find_property(&r_ptr, name))) {
+        if (UNLIKELY(bpy_op_update_deferred) && pyrna_prop_read_needs_update(&r_ptr, prop)) {
+          bpy_op_update_deferred_flush();
+        }
         ret = pyrna_prop_to_py(&r_ptr, prop);
 
         return ret;
@@ -5286,6 +5396,7 @@ static int pyrna_prop_collection_setattro(BPy_PropertyRNA *self, PyObject *pynam
   }
   if (RNA_property_collection_type_get(&self->ptr.value(), self->prop, &r_ptr)) {
     if ((prop = RNA_struct_find_property(&r_ptr, name))) {
+      bpy_op_update_ensure();
       /* pyrna_py_to_prop sets its own exceptions. */
       return pyrna_py_to_prop(
           &r_ptr, prop, nullptr, value, "BPy_PropertyRNA - Attribute (setattr):", nullptr);
@@ -5595,6 +5706,7 @@ PyDoc_STRVAR(
     "\n" BPY_DOC_ID_PROP_TYPE_NOTE);
 static PyObject *pyrna_struct_get(BPy_StructRNA *self, PyObject *args)
 {
+  bpy_op_update_ensure();
   IDProperty *group, *idprop;
 
   const char *key;
@@ -5696,6 +5808,7 @@ PyDoc_STRVAR(
     "      pass blender data to their own C/Python modules.\n");
 static PyObject *pyrna_struct_as_pointer(BPy_StructRNA *self)
 {
+  bpy_op_update_ensure();
   return PyLong_FromVoidPtr(self->ptr->data);
 }
 
@@ -5998,6 +6111,7 @@ static bool foreach_compat_buffer(RawPropertyType raw_type, int attr_signed, con
 
 static PyObject *foreach_getset(BPy_PropertyRNA *self, PyObject *args, int set)
 {
+  bpy_op_update_ensure();
   PyObject *item = nullptr;
   int i = 0, ok = 0;
   bool buffer_is_compat;
@@ -6260,6 +6374,7 @@ static PyObject *pyprop_array_foreach_getset(BPy_PropertyArrayRNA *self,
                                              PyObject *args,
                                              const bool do_set)
 {
+  bpy_op_update_ensure();
   PyObject *item = nullptr;
   Py_ssize_t i, seq_size, size;
   void *array = nullptr;
@@ -6449,6 +6564,7 @@ static PyObject *pyrna_prop_array_foreach_set(BPy_PropertyArrayRNA *self, PyObje
  * then return the list's iter function, not especially fast, but convenient for now. */
 static PyObject *pyrna_prop_array_iter(BPy_PropertyArrayRNA *self)
 {
+  bpy_op_update_ensure();
   /* Try get values from a collection. */
   PyObject *ret;
   PyObject *iter = nullptr;
@@ -7005,6 +7121,10 @@ static PyObject *pyrna_func_vectorcall(PyObject *callable,
         "%.200s.<unknown>(): RNA function internal function is null, this is a bug. aborting",
         RNA_struct_identifier(self_ptr->type));
     return nullptr;
+  }
+
+  if (UNLIKELY(bpy_op_update_deferred) && pyrna_func_call_needs_update(self_ptr, self_func)) {
+    bpy_op_update_deferred_flush();
   }
 
 /* For testing. */
