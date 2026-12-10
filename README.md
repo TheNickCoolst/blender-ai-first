@@ -82,7 +82,7 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Änderungen je Welle; wie man an diesem Ordner mitarbeitet |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |
 | `CLAUDE.md`, `.claude/settings.json` | Anweisungen und Rechte für Claude Code |
-| `tests/` | alle Tests, headless |
+| `tests/` | Kern-Tests, headless |
 | `blender/` | Blender 5.2.5 als Quellcode, mit den Änderungen für die KI (GPU ohne Fenster auf macOS, schnellere Operator-Schleifen, `blender --command ai`) |
 | `source-build/` | wahlweise: `build.sh` baut aus `blender/` ein eigenes Blender nach `build_ai/`, `upstream.py` vergleicht `blender/` mit dem Original ([source-build/README.md](source-build/README.md)) |
 | `gui/` | wahlweise: GUI auf Basis von T3 Code, rechts die Szene live in 3D (`gui/README.md`) |
@@ -107,23 +107,7 @@ Inoffizieller Build, nicht von T3 Tools Inc.; Lizenz und Marken: `gui/README.md`
 python3 tests/run_all.py /pfad/zu/blender     # oder ein Python mit dem bpy-Modul
 ```
 
-Getestet mit dem bpy-Modul von Blender 5.3, 5.2, 4.5, 4.4 und 4.2. `tests/test_visual.py` vergleicht
-gerenderte Szenen mit den Bildern in `tests/refs` (`--update` nach einer gewollten Änderung).
-`tests/test_bench.py` lässt einen geskripteten Agenten fünf Szenen-Aufträge erledigen und misst
-Erfolg, Tokens und Zeit.
-
-`tests/agent_bench.py` gibt dieselben Aufträge echten Agenten (Claude Code, `claude -p`) in einem
-leeren Ordner mit nur den ausgelieferten Dateien und prüft danach selbst, was sie abgeliefert
-haben (Film da, Ball fällt, Arm bewegt sich, ...). Gemessen:
-
-| Modell | Aufträge | geschafft | Tokens je Auftrag (Median) | davon neu | Kosten gesamt |
-|---|---|---|---|---|---|
-| Haiku | 5 × 2 | 10 von 10 | 423 000 | 19 000 | 0,09 USD |
-| Sonnet | 8 × 1 | 8 von 8 | 264 000 | 15 000 | 1,00 USD |
-
-```sh
-python3 tests/agent_bench.py --model haiku --runs 2 --json out/bench.json
-```
+Getestet mit dem bpy-Modul von Blender 5.3, 5.2, 4.5, 4.4 und 4.2.
 
 ## Grenzen
 

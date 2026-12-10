@@ -30,7 +30,7 @@ tokens. A new feature is judged by that.
 | `kit.py` | the helper functions loaded into Blender (`add`, `camera`, `bevel`, `shot`, ...) | Modelling, Materials, Light and camera, Animation, ... |
 | `extensions/` | your own commands and helpers, no edit of the files above ([docs/extensions.md](docs/extensions.md)) | anyone |
 | `qc.py` | `check`: the quality checks for scene, pictures and video | Verification and most waves that add a `W` or `E` |
-| `tests/` | one test file per area, `run_all.py` runs them all | every wave |
+| `tests/` | core test files, `run_all.py` runs them all | every wave |
 | `.github/workflows/` | CI: `tests.yml` (Linux, Windows, macOS), `nightly.yml` (daily builds, Windows on ARM) | Compatibility |
 | `README.md`, `README.en.md`, `ROADMAP.md`, `CHANGELOG.md` | documentation | any |
 
@@ -58,8 +58,7 @@ python3 tests/run_all.py "$(which python3)"
 
 On Linux without a display Blender needs the system libraries the CI installs (`libegl1` and
 the others listed in `.github/workflows/tests.yml`). Tested with the bpy module of Blender 5.3,
-5.2, 4.5, 4.4 and 4.2. `tests/test_visual.py` compares renders with `tests/refs`
-(`--update` after an intended change). CI skips changes that touch only `.md` files.
+5.2, 4.5, 4.4 and 4.2. CI skips changes that touch only `.md` files.
 
 ## Operating Blender while you develop
 
