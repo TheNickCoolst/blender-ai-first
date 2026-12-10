@@ -1,0 +1,13 @@
+---
+description: Rules for operating headless Blender via blender-ai-first (CLI or MCP) and developing this repo
+alwaysApply: true
+---
+
+# blender-ai-first Agent Rules
+
+- **Drive Blender via `python3 client.py ...` or the `blender_*` MCP tools** (`python3 mcp_server.py`).
+- **Do not read `kit.py` (>1 MB) to learn helpers** — run `python3 client.py help` once per session and `help TOPIC` / `api find TEXT` as needed.
+- **Put all outputs in `out/`** (`out/step.py`, `out/look.jpg`, `out/frames/`, `out/film.mp4`, `out/scene.blend`).
+- **Workflow**: `ping` / `start` -> `run` in small steps (`--atomic` / `checkpoint`) -> `look` (inspect image) -> `check` (fix all `E`) -> `render` -> `video` -> `sheet` -> `save`.
+- **When editing repo code**: keep `client.py`, `clientlib.py`, and `mcp_server.py` Python 3.8+ with zero external dependencies, pass `ruff check .`, and add new `tests/test_*.py` files to `tests/run_all.py`.
+- Full reference: see `AGENTS.md` and `docs/mcp.md`.

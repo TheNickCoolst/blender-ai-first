@@ -19,6 +19,7 @@ bpy = ["bpy>=5.2"]
 
 [project.scripts]
 blender-ai-first = "blender_ai_first.clientlib:main"
+blender-ai-first-mcp = "blender_ai_first.mcp_server:main"
 
 [tool.setuptools]
 # The files of this folder are the package: server.py, kit.py and qc.py are loaded into Blender
@@ -27,4 +28,4 @@ package-dir = {"blender_ai_first" = "."}
 packages = ["blender_ai_first"]
 
 [tool.setuptools.package-data]
-blender_ai_first = ["CLAUDE.md", ".claude/settings.json", "extensions/*"]
+blender_ai_first = ["CLAUDE.md", "AGENTS.md", ".claude/settings.json", "extensions/*"]
