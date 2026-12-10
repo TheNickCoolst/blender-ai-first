@@ -133,6 +133,18 @@ def test_commands():
     code, text = cli("imgstats", "note.txt")
     check("imgstats of a file that is no picture says so",
           code == 1 and "not a picture" in text and "IndexError" not in text, short(text))
+    get("import numpy as np\npx = np.zeros((20, 40, 4), dtype=np.float32)\npx[:, :, 3] = 1\n"
+        "px[:10, :20, :3] = (1.0, 0.0, 0.0)\npx[10:, 20:, :3] = (0.0, 0.0, 1.0)\n"
+        "_aif['aif_save_image'](px, os.path.abspath('out/quads.png'))\nresult = 1")
+    code, text = cli("imgstats", "out/quads.png", "--at", "5", "5", "--at", "30", "15",
+                     "--at", "5", "15")
+    check("imgstats --at X Y: the color there and its brightness, y from the top, a line each",
+          code == 0 and text.splitlines() == [
+              "at 5 5: #ff0000, brightness 0.21", "at 30 15: #0000ff, brightness 0.07",
+              "at 5 15: #000000, brightness 0"], short(text))
+    code, text = cli("imgstats", "out/quads.png", "--at", "40", "0")
+    check("imgstats --at outside the picture: says its size",
+          code == 1 and "outside the picture, 0-39 0-19" in text, short(text))
     code, text = cli("diff", "note.txt", "note.txt")
     check("diff of files that are no pictures does not call them the same",
           code == 1 and "not a picture" in text and "same" not in text, short(text))
