@@ -1,0 +1,4 @@
+name = "world_builder"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Procedural buildings, catenary cables, and glowing neon signs"

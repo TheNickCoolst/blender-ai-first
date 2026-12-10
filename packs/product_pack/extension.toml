@@ -1,0 +1,4 @@
+name = "product_pack"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Studio cyclorama, parametric packaging boxes, bottles, and turntable rigs"

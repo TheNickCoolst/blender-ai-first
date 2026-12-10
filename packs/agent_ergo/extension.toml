@@ -1,0 +1,4 @@
+name = "agent_ergo"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Token-efficient scene tree, object inspector, fuzzy search, and persistent blend notes"
