@@ -1,0 +1,4 @@
+name = "lookdev_pro"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Wave 49 Look-Dev & Lighting: weathering, triplanar, caustics, IES, gobos, sky presets, SSS, brushed metal, color harmony"
