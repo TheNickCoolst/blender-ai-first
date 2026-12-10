@@ -86,8 +86,8 @@ engine = {engine!r}
 if engine == 'BLENDER_EEVEE' and bpy.app.version < (5, 0, 0):
     engine = 'BLENDER_EEVEE_NEXT'
 scene.render.engine = engine
-scene.eevee.taa_render_samples = 4
-scene.cycles.samples = 4
+scene.eevee.taa_render_samples = 2
+scene.cycles.samples = 2
 scene.cycles.device = 'CPU'
 path = os.path.join({directory!r}, {engine!r} + ".png")
 scene.render.filepath = path

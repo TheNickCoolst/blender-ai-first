@@ -22,7 +22,7 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.os }} bpy ${{ matrix.bpy }}
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name != 'pull_request' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
@@ -119,8 +119,9 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           AIF_TEST_TIMEOUT: ${{ matrix.test_seconds }}
+      # Only run the ~1-2 min benchmark report on main pushes or manual dispatch, not every PR.
       - name: Command times
-        if: (success() || failure()) && matrix.shard == 1 && matrix.python == '3.13'
+        if: (success() || failure()) && matrix.python == '3.13' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         continue-on-error: true
         timeout-minutes: 10
         run: python -u tests/perf_report.py "${{ steps.python.outputs.python-path }}"
