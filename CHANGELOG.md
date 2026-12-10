@@ -5,6 +5,16 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- What the film left open after its first fixes (`tests/test_film_more.py`):
+  - `posture()`: an `animal()` sits (on its haunches, the fore legs straight) or lies down over some frames and stays so; `"stand"` brings it up again before a `gait()`, which says so when it is asked to walk a sitting animal. Dog, cat, horse, cow, sheep, pig.
+  - `crowd(motion="walk")`: they walk to and fro across the area and turn round at its border. Straight ahead for the length of the scene they left an 8 m area after seconds, through the houses beside it.
+  - `check`: `W subject-lost` when the subject a `shot()` framed is out of its picture at two or more of five frames of the shot: it walks on and the camera stands.
+  - `camera()` in a scene that cuts between the cameras of shots warns that it is in no picture; it became the scene's camera and nothing showed it.
+  - `road()`: its top lies 3 cm over its points (as over a ground given with `on=`), so a ground at their height is not in one plane with the asphalt (z-fight). A change for scenes that put things on a road by height.
+  - `figure()`: its armature keeps the volume of the skin (dual quaternions), as `animal()` does. Every figure that walked had `W volume-loss` at the shins.
+  - `render --estimate`: a frame at two small sizes tells the time that grows with the pixels from the time that does not; the quarter alone times 16 said 4.4 s a frame for an EEVEE scene that takes 0.4 s. Estimates of the old kind are not learned from.
+  - `concat`: with an ffmpeg program a film of five minutes (720p, music, fades) is cut in 6 s; Blender's sequencer took over four minutes, longer than a step may run. Without the program, or for another ending than .mp4, Blender cuts it as before.
+  - Hints for `scene`, `context`, `C` and `D`, names a script of Blender's console has and a step here has not: `hint: scene = bpy.context.scene`.
 - Found by making a five-minute film of five scenes with the tool (`tests/test_film.py`):
   - `check` no longer takes the plane of `clouds()` for the ground (every camera was `camera-under`, every object `buried` "under Clouds") nor `fog()` and `smoke()` for closed objects (every lamp in fog was `light-inside`).
   - `gait()`: the animal sets off from standing and stands again at the end. Its legs stayed where the last stride left them, bent in the air, for the rest of the film.

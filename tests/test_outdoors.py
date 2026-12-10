@@ -97,12 +97,13 @@ result = [facts["closed"], facts["low"], facts["high"], r["aif_road_length"],
           ray((10, 4, 5), (0, 0, -1)), facts["uv"]]''')
     ok = isinstance(found, list) and len(found) == 8
     check("road: a closed slab 20 m long, 6 m of road and 2 m of sidewalk each side",
-          ok and found[0] and close(found[1], [0, -5, -0.3]) and close(found[2], [20, 5, 0.15])
+          ok and found[0] and close(found[1], [0, -5, -0.27]) and close(found[2], [20, 5, 0.18])
           and found[3] == 20.0, str(found)[:400])
-    check("the road at 0 of asphalt with lines, the sidewalk 0.15 m higher",
+    # 3 cm over its points: a ground at their height is not in one plane with the asphalt.
+    check("the road 3 cm over its points, of asphalt with lines, the sidewalk 0.15 m higher",
           ok and found[4] == ["Asphalt lines", "Sidewalk"] and found[5] and
-          close(found[5][2:3], [0.0]) and found[5][4] == "Asphalt lines" and found[6] and
-          close(found[6][2:3], [0.15]) and found[6][4] == "Sidewalk",
+          close(found[5][2:3], [0.03]) and found[5][4] == "Asphalt lines" and found[6] and
+          close(found[6][2:3], [0.18]) and found[6][4] == "Sidewalk",
           str(found and found[4:7]))
     check("UVs", ok and found[7] == ["UVMap"], str(found and found[7:]))
     found = get(RAY + '''

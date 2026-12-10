@@ -1621,16 +1621,36 @@ def _qc32_spans(frames, step):
     return ", ".join(parts[:4]) + (" ..." if len(parts) > 4 else "")
 
 
+def _qc32_lost(scene, cam, first, last):
+    """(subject, frames) when the subject shot() framed is out of the picture of its shot at
+    two or more of five frames over it: it walks on and the camera stands. None when it is in
+    the picture, or out at one end only (it may walk in or out)."""
+    shot = cam.get("aif_shot")
+    try:
+        names = [str(name) for name in shot["subject"]] if shot else []
+    except (KeyError, TypeError):
+        return None
+    subjects = [bpy.data.objects[name] for name in names if name in bpy.data.objects]
+    if not subjects:
+        return None
+    out = []
+    for frame in sorted({first + round((last - first) * part / 4) for part in range(5)}):
+        scene.frame_set(frame)
+        if not any(_in_view(scene, cam, ob) for ob in subjects):
+            out.append(frame)
+    return (subjects[0].name, out) if len(out) >= 2 else None
+
+
 def _qc32_camera(scene, objects, inside, checked):
     """What the shots and their cameras do wrong: W short-shot, cut-jump, tilted,
-    camera-through, camera-under, title-safe."""
+    camera-through, camera-under, subject-lost, title-safe."""
     found = []
     shots = _qc32_shots(scene)
     if not shots:
         return found
     fps = scene.render.fps / scene.render.fps_base
     now = scene.frame_current
-    jumps, rolls, through, step, under = [], {}, {}, 2, {}
+    jumps, rolls, through, step, under, lost = [], {}, {}, 2, {}, []
     try:
         # Only between two cuts: a film may start or end on a short shot of a title.
         short = ["{:s} {:d}-{:d}".format(cam.name, first, last)
@@ -1663,6 +1683,10 @@ def _qc32_camera(scene, objects, inside, checked):
                 jump = _qc32_jump(scene, shots[index - 1], shots[index])
                 if jump:
                     jumps.append(jump)
+            gone = _qc32_lost(scene, cam, first, last)
+            if gone:
+                lost.append("{:s} in {:s} at {:s}".format(
+                    gone[0], cam.name, ", ".join(str(frame) for frame in gone[1])))
         unsafe = _qc32_title_safe(scene, objects, checked)
     finally:
         scene.frame_set(now)
@@ -1689,6 +1713,10 @@ def _qc32_camera(scene, objects, inside, checked):
                               name, ground, min(frames), max(frames))
                           for (name, ground), frames in sorted(under.items())) +
                       "; raise the camera above the ground"])
+    if lost:
+        found.append(["W", "subject-lost", "the subject of a shot is out of its picture, it "
+                      "moves on and the camera stands: " + _names(lost) + "; move=\"follow\" "
+                      "turns the camera with it, chase() goes with it, or frame it wider"])
     through = {name: frames for name, frames in through.items() if name not in inside}
     if through:
         found.append(["W", "camera-through", "the moving camera goes through an object (inside "
