@@ -347,14 +347,14 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   camera(loc, target, lens=35, ortho=None, name="Camera")   scene camera that looks at
       target (point or object); ortho: orthographic with that scale
   frame(objects=None, cam=None, margin=0.1, frames=None)   move the camera along its view
-      until the objects (names too) just fit; None: all but big planes; frames="all": fit
-      them at every frame, for what moves
+      until the objects or names just fit, no camera: makes one; None: all but big
+      planes; frames="all": fit what moves at every frame
   aim(ob, target)   turn a camera, light or object toward a point or object
   focus(cam=None, target=None, fstop=2.8, blur=0.01)   depth of field, sharp at target
       (object or meters, None: the subjects); smaller fstop, more blur; None: off; "auto":
       what stands behind blurs by blur, a share of the picture's width
   lens_for(target=None, fill=0.6, cam=None)   set the focal length at which target (None:
-      the subjects) fills that share of the picture, the camera not moved; returns it
+      the subjects) fills that share of the picture, camera kept; returns it
   turntable(objects=None, turns=1, cam=None, height=0.3, lens=50)   the camera circles the
       objects over the frame range, a clean loop at even speed
   follow(ob, path, frames=None, turn=True)   ob moves along the curve path over frames
@@ -1971,9 +1971,8 @@ def frame(objects=None, cam=None, margin=0.1, frames=None):
         raise ValueError("margin is a share of the picture, 0 to 0.5")
     scene = bpy.context.scene
     cam = cam or scene.camera
-    if cam is None or cam.type != 'CAMERA':
-        raise RuntimeError("no camera: make one with camera(...)" if cam is None else
-                           "{:s} is no camera".format(cam.name))
+    if cam is not None and cam.type != 'CAMERA':
+        raise RuntimeError("{:s} is no camera".format(cam.name))
     depsgraph = bpy.context.evaluated_depsgraph_get()
     if objects is None:
         objects = _subjects(scene, depsgraph)
@@ -1981,6 +1980,20 @@ def frame(objects=None, cam=None, margin=0.1, frames=None):
     if isinstance(objects, (str, bpy.types.Object)):
         objects = [objects]
     objects = [bpy.data.objects[o] if isinstance(o, str) else o for o in objects]
+    if cam is None:
+        # No camera yet: one from the front, a little to the side and above, aimed at the
+        # middle of the objects; how far it stands is what follows.
+        points = _frame_points(scene, objects, frames)
+        if not points:
+            raise ValueError("frame() has no objects to fit")
+        low = Vector([min(p[i] for p in points) for i in range(3)])
+        high = Vector([max(p[i] for p in points) for i in range(3)])
+        middle, size = (low + high) / 2, max((high - low).length, 0.1)
+        # A camera that is not the scene's stays: camera() replaces one of its name.
+        name = next(n for n in ["Camera"] + ["Camera {:d}".format(i) for i in range(2, 999)]
+                    if n not in bpy.data.objects and n + " Target" not in bpy.data.objects)
+        cam = camera(middle + Vector((0.45, -1.0, 0.4)) * 2 * size, tuple(middle), name=name)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
     # The orientation that the constraints give, in view coordinates: the camera looks along -Z.
     view = cam.evaluated_get(depsgraph).matrix_world.normalized()
     to_view = view.inverted()

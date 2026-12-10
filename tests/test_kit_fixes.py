@@ -207,10 +207,25 @@ def test_world():
 def test_frame_camera():
     """B9: frame() without a camera, and the forms of objects it takes."""
     new_scene()
-    code, text = cli("run", "-c", "bpy.context.scene.camera = None\nframe()")
-    check("frame() without a scene camera: a message that says what to do",
-          code == 1 and text.splitlines()[-1] == "RuntimeError: no camera: make one with "
-          "camera(...)", short(text))
+    state = get('old = bpy.context.scene.camera\nbpy.context.scene.camera = None\n'
+                'cam = frame()\nfrom bpy_extras.object_utils import world_to_camera_view\n'
+                'scene = bpy.context.scene\nscene.view_layers[0].update()\n'
+                'ball = bpy.data.objects["Ball"]\n'
+                'corners = [world_to_camera_view(scene, cam, ball.matrix_world @ Vector(c)) '
+                'for c in ball.bound_box]\n'
+                'result = [cam.name, scene.camera == cam, old.name in bpy.data.objects, '
+                'all(0.05 < c.x < 0.95 and 0.05 < c.y < 0.95 and c.z > 0 for c in corners), '
+                'cam.location.y < ball.location.y, cam.location.z > ball.location.z]')
+    check("frame() without a scene camera makes one in front and above, the old one stays, "
+          "the subject fits", isinstance(state, list) and state[1:] == [True] * 5 and
+          state[0] != "Camera", str(state))
+    run_code = ('for o in [o for o in bpy.data.objects if o.type == "MESH"]:\n'
+                '    bpy.data.objects.remove(o)\nframe()')
+    code, text = cli("run", "-c", "bpy.context.scene.camera = None\n" + run_code)
+    check("frame() without camera and without objects: says so, makes none",
+          code == 1 and "no objects to fit" in text and
+          get("result = bpy.context.scene.camera is None"), short(text))
+    new_scene()
     state = get('cam = camera((0, -30, 3), (0, 0, 1))\nball = bpy.data.objects["Ball"]\n'
                 'before = cam.location.copy()\nframe(ball)\none = cam.location.copy()\n'
                 'cam.location = before\nframe(["Ball"])\n'
