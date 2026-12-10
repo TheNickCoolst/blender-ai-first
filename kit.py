@@ -444,14 +444,15 @@ thins at a bent joint.
       shape key) opens with the loudness of speech in a sound file, shut in pauses
   retarget(source, target, names=None, frames=None, move=True)   the motion of one armature
       (load("x.bvh"), Mixamo FBX) onto another, bones matched by name (LeftUpLeg ~ thigh.L)
-Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of them.
+Both in a T-pose at rest; walk_cycle() and ik() work on them.
   animal(kind=None, color=None, name=None, loc=(0,0,0), rot_z=0, size=None)   dog cat horse
       cow sheep pig fish bird duck chicken, usual sizes, facing +x, on loc; size: its
       length; rigged (spine neck head tail, front_ back_ thigh shin .L .R; fish spine.1-3
-      head; birds leg.L .R); returns the armature, the body "NAME body" its child
+      head; birds leg.L .R); returns the armature; "NAME body" its child
   gait(ob, distance=None, to=None, frames=None, step=None)   an animal() walks distance m
-      along its +x (or to a point, facing it) over frames: legs in a trot, tail swaying;
-      a fish swims, birds step; step: meters a stride
+      along its +x (or to a point) over frames; step: meters a stride
+  posture(ob, kind="sit", frame=None, frames=12)   an animal() sits or lies down over
+      frames from frame on; "stand": up again, before gait()
 ## people: figures that walk somewhere, stand, gesture; crowds
   walk_to(arm, points, start=None, stride=0.5, frames=24, lift=0.15)   the figure walks from
       where it stands through points [(x, y), ...], turning at corners, feet not sliding,
@@ -465,7 +466,7 @@ Both standing alike at rest (a T-pose); walk_cycle() and ik() work on all of the
       head; None: bare; without it one skin color all over
   crowd(count=12, area=(8.0, 8.0), at=(0,0,0), motion="idle", seed=0, name="Crowd",
       variants=3, spacing=0.9, facing=None, on=None)   people of figure() spread over the
-      area, motion idle walk stand, each its own rhythm; on: a ground they stand and walk on
+      area, motion idle walk (to and fro in the area) stand; on: a ground they are on
 Any armature walk_cycle() walks: figure(), auto_rig(), retarget()ed ones.
 ## physics: rigid bodies, cloth, soft bodies, breaking, baking
   rigid(ob, kind="ACTIVE", mass=1.0, shape="CONVEX_HULL", friction=0.5, bounce=0.1)   ob
@@ -1318,6 +1319,21 @@ def clear(frames=1, fps=24):
 
 
 def camera(loc, target, lens=35, ortho=None, name="Camera"):
+    cam = _camera_make(loc, target, lens, ortho, name)
+    # A scene of shots is seen through the cameras its markers name, frame by frame: this one
+    # would be the scene's camera and yet in no picture, and nothing said so.
+    cuts = sorted((m.frame, m.camera.name) for m in bpy.context.scene.timeline_markers
+                  if m.camera is not None and m.camera != cam)
+    if cuts:
+        import warnings
+        warnings.warn("camera: {:s} is in no picture, the scene cuts between cameras at "
+                      "markers ({:s}): cut(frame, cam) puts it in, or move the camera of "
+                      "the shot".format(cam.name, _names_short([n for _f, n in cuts])),
+                      stacklevel=2)
+    return cam
+
+
+def _camera_make(loc, target, lens=35, ortho=None, name="Camera"):
     # Before the old target goes, which may be the object given.
     point = _aim_point(target)
     _object_mode()
@@ -8418,6 +8434,11 @@ def figure(name="Figure", height=1.8, build=1.0, color="#d9a27a", loc=(0, 0, 0),
                                   else suffix),)
             bones.append(row)
     arm = rig(ob, bones, name=name + " Rig")
+    # A knee that bends in a walk thinned the shin to 57 % (check: volume-loss on every
+    # figure that walks): dual quaternions keep the limb round, as on animal().
+    for mod in ob.modifiers:
+        if mod.type == 'ARMATURE':
+            mod.use_deform_preserve_volume = True
     # Bound in the T-pose (rest); it stands with its arms down, turned about the front axis.
     for side, sign in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones["upper_arm." + side]
@@ -9782,10 +9803,10 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
     """count people of figure() on the ground in an area (x, y) around at, none closer than
     spacing, of variants bodies (heights 1.55 to 1.95 m, builds, skin tones; copies share
     their meshes, so a hundred are cheap), each turned at random (facing: degrees, all one
-    way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (straight
-    ahead over the scene's frames, each its own pace and step), stand. on: a ground
-    (terrain()) they stand and walk on, else at's height. Without faces. Again with the name:
-    replaced. Returns their armatures."""
+    way, 0 facing -Y), with motion: idle (breathing, each its own rhythm), walk (to and fro
+    across the area over the scene's frames, turning round at its border, each its own pace
+    and step), stand. on: a ground (terrain()) they stand and walk on, else at's height.
+    Without faces. Again with the name: replaced. Returns their armatures."""
     import random as _random
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
         raise ValueError("crowd: count is 1 to 500, not {!r}".format(count))
@@ -9816,6 +9837,21 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
         raise ValueError("crowd: {:d} people {:.2g} m apart do not fit in {:g} x {:g} m, only "
                          "{:d}: a bigger area or less spacing".format(
                              count, spacing, width, depth, len(spots)))
+    # One who walks stays in the area: how far it gets from spot along a direction (x, y)
+    # before the border, a step short of it.
+    margin = min(0.3, width / 4, depth / 4)
+
+    def room(spot, direction):
+        best = float("inf")
+        for axis, half in ((0, width / 2 - margin), (1, depth / 2 - margin)):
+            if abs(direction[axis]) > 1e-9:
+                edge = at[axis] + (half if direction[axis] > 0 else -half)
+                best = min(best, (edge - spot[axis]) / direction[axis])
+        return max(0.0, best)
+
+    def across(spot, heading):
+        ahead = (math.sin(heading), -math.cos(heading))
+        return room(spot, ahead) + room(spot, (-ahead[0], -ahead[1]))
     bases = []
     for k in range(min(variants, count)):
         body, arm = figure("{:s} {:d}".format(name, k + 1), height=rng.uniform(1.55, 1.95),
@@ -9848,6 +9884,14 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
                     _CROWD_COLORS[(i * 5 + seed) % len(_CROWD_COLORS)], roughness=0.6)
         body["aif_crowd"] = arm["aif_crowd"] = name
         heading = math.radians(facing if facing is not None else rng.uniform(-180.0, 180.0))
+        if motion == "walk" and facing is None:
+            # Not straight at the border next to it: of four ways the one with most room,
+            # toward the border that is farther.
+            ways = [heading] + [math.radians(rng.uniform(-180.0, 180.0)) for _ in range(3)]
+            heading = max(ways, key=lambda turned: across(spots[i], turned))
+            ahead = (math.sin(heading), -math.cos(heading))
+            if room(spots[i], ahead) < room(spots[i], (-ahead[0], -ahead[1])):
+                heading += math.pi
         anchor = _people_anchor(arm)
         arm.location, arm.rotation_euler = _people_place(arm, anchor, spots[i], heading)
         rigs.append(arm)
@@ -9872,27 +9916,54 @@ def crowd(count=12, area=(8.0, 8.0), at=(0, 0, 0), motion="idle", seed=0, name="
             idle(arm, frames=rng.randint(80, 120), amount=rng.uniform(0.7, 1.3),
                  seed=seed * 1000 + i)
         elif motion == "walk":
+            anchor = _people_anchor(arm)
+            _stands, heading = _people_stands(arm, anchor)
+            spot = Vector(spots[i])
+            ahead = Vector((math.sin(heading), -math.cos(heading)))
+            fore, back = room(spot, ahead), room(spot, -ahead)
+            if fore + back < 1.0:
+                # No room for a step in an area this small: it stands and breathes.
+                idle(arm, frames=rng.randint(80, 120), amount=rng.uniform(0.7, 1.3),
+                     seed=seed * 1000 + i)
+                continue
             cycle = rng.randint(22, 28)
             speed = walk_cycle(arm, frames=cycle, stride=rng.uniform(0.42, 0.58),
                                start=first - rng.randint(0, cycle - 1))
-            ahead = arm.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0))
-            ahead.z = 0.0
-            ahead.normalize()
-            begin = arm.location.copy()
             _unkey(arm, "location", -1e9, 1e9)
-            way = ahead * speed * (last - first) / fps
-            if ground is None:
-                rows = [(first, begin), (last, begin + way)]
-            else:
-                # Up and down the hills: a key each half meter at most.
-                steps = max(1, int(math.ceil(way.length / 0.5)))
-                anchor_off = Vector(spots[i]) - begin.xy
-                rows = []
-                for s in range(steps + 1):
-                    p = begin + way * (s / steps)
-                    p.z = stand_on(arm, *(p.xy + anchor_off), reach=0.3)
-                    rows.append((first + (last - first) * s / steps, p))
+            pace = speed / fps
+            turn = max(2, round(0.5 * fps))
+            rows, turns = [], []
+
+            def put(frame, along, angle):
+                point = spot + ahead * along
+                where, turned = _people_place(arm, anchor, point, angle)
+                if ground is not None:
+                    where.z = stand_on(arm, point.x, point.y, reach=0.3)
+                rows.append((frame, where))
+                turns.append((frame, turned))
+            # To the border of the area, round on the spot, back to the other border, and so
+            # on: straight ahead for the length of the scene they left the area after seconds,
+            # through walls and out of the picture. On a ground a key each half meter at most.
+            frame, along, sign, angle = float(first), 0.0, 1.0, heading
+            put(frame, along, angle)
+            while frame < last - 1e-6:
+                reach = min(fore - along if sign > 0 else along + back, (last - frame) * pace)
+                steps = max(1, int(math.ceil(reach / 0.5))) if ground is not None else 1
+                for step in range(1, steps + 1):
+                    put(frame + reach / pace * step / steps,
+                        along + sign * reach * step / steps, angle)
+                frame += reach / pace
+                along += sign * reach
+                if frame >= last - 1e-6:
+                    break
+                frame = min(frame + turn, float(last))
+                angle += math.pi
+                sign = -sign
+                put(frame, along, angle)
             _people_keys(arm, "location", rows)
+            if len(turns) > 1 and abs(turns[-1][1].z - turns[0][1].z) > 1e-6:
+                _unkey(arm, "rotation_euler", -1e9, 1e9)
+                _people_keys(arm, "rotation_euler", turns)
             for curve in _fcurves(arm):
                 if curve.data_path == "location":
                     curve.extrapolation = 'LINEAR'
@@ -10189,12 +10260,15 @@ def road(points, width=6.0, sidewalk=2.0, curb=0.15, smooth=True, lines=True, on
         ahead = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)])
         ahead = Vector((ahead.x, ahead.y, 0.0)).normalized()
         left = Vector((-ahead.y, ahead.x, 0.0))
+        # 3 cm over its points or its ground: a ground at the height of the points lay in
+        # one plane with the asphalt, and the two flickered through each other.
         z = point.z
         if ground is not None:
             heights = [_env_ground(ground, *(point + left * s).xy, depsgraph)
                        for s in (-outer, -outer / 2, 0.0, outer / 2, outer)]
             heights = [h for h in heights if h is not None]
-            z = (max(heights) if heights else z) + 0.03
+            z = max(heights) if heights else z
+        z += 0.03
         base = Vector((point.x, point.y, z))
         # Mitered: as wide across a bend as on the straight.
         before = path[i] - path[i - 1] if i else path[1] - path[0]
@@ -12328,6 +12402,10 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
     if not isinstance(stride, (int, float)) or stride <= 0:
         raise ValueError("gait: step is meters over 0")
     scene.frame_set(start)
+    root = arm.pose.bones.get("spine")
+    if root is not None and root.location.length > 1e-4:
+        raise ValueError("gait: {:s} sits or lies at frame {:d}: posture(ob, \"stand\", frame) "
+                         "some frames before it walks".format(arm.name, start))
     here = arm.location.copy()
     if to is not None:
         goal = Vector((to[0], to[1], here.z))
@@ -12389,6 +12467,164 @@ def gait(ob, distance=None, to=None, frames=None, step=None):
         turn(bones["tail"], up, 15 * go * math.sin(phase))
     scene.frame_set(frame_before)
     return arm
+
+
+_POSTURES = ("sit", "lie", "stand")
+# The bones a posture turns.
+_POSTURE_BONES = ("spine", "neck", "head", "tail") + tuple(
+    "{:s}_{:s}.{:s}".format(end, part, side) for end in ("front", "back")
+    for part in ("thigh", "shin") for side in ("L", "R"))
+
+
+def _posture_trunk(arm):
+    """The vertices that touch the ground when the animal sits or lies, in the armature's
+    rest space, N x 3: the trunk (those the spine holds most) and the haunches (the top of
+    the hind legs, which swing down behind the hip as the trunk is raised)."""
+    import numpy as np
+    body = next((child for child in arm.children if child.type == 'MESH' and
+                 "spine" in child.vertex_groups), None)
+    if body is None:
+        return np.zeros((0, 3))
+    names = {group.index: group.name for group in body.vertex_groups}
+    hip = arm.data.bones["spine"].head_local
+    to_arm = arm.matrix_world.inverted() @ body.matrix_world
+    rows = []
+    for vertex in body.data.vertices:
+        most = max(vertex.groups, key=lambda g: g.weight, default=None)
+        name = names.get(most.group, "") if most is not None else ""
+        if name == "spine" or name.startswith("back_thigh"):
+            point = to_arm @ vertex.co
+            if name == "spine" or point.z >= 0.55 * hip.z:
+                rows.append(tuple(point))
+    return np.array(rows).reshape(-1, 3)
+
+
+def posture(ob, kind="sit", frame=None, frames=12):
+    """The animal ob (animal(): dog cat horse cow sheep pig) sits or lies down: from how it is
+    at frame (the current one) to the posture over frames (0: at once), and it stays so.
+    sit: on its haunches, the trunk raised on straight fore legs, the head level; lie: on its
+    belly, the legs forward along the ground, the head low; stand: up again, some frames
+    before a gait(). Keys the bones at frame and at the end. Returns the frame the posture
+    is reached at."""
+    import numpy as np
+    arm = _animal_arm(ob)
+    if kind not in _POSTURES:
+        raise ValueError("posture: kind is one of {:s}, not {!r}".format(
+            " ".join(_POSTURES), kind))
+    if any(name not in arm.pose.bones for name in _POSTURE_BONES):
+        raise ValueError("posture: a {:s} neither sits nor lies; dog cat horse cow sheep pig "
+                         "do".format(arm["aif_animal"]))
+    scene = bpy.context.scene
+    now = scene.frame_current
+    frame = now if frame is None else frame
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (frame, frames)) or \
+            frames < 0:
+        raise ValueError("posture: frame and frames are whole numbers, frames 0 or more")
+    bones = arm.pose.bones
+    side = Vector((0.0, 1.0, 0.0))
+    # All in the rest space of the armature, the animal along +x: the hip the trunk turns
+    # about, the shoulder the fore legs hang from, the lowest of the trunk when it is tilted.
+    hip = bones["spine"].bone.head_local
+    shoulder = (bones["front_thigh.L"].bone.head_local +
+                bones["front_thigh.R"].bone.head_local) / 2
+    reach = math.hypot(shoulder.x - hip.x, shoulder.z - hip.z)
+    rise = math.atan2(shoulder.z - hip.z, shoulder.x - hip.x)
+    trunk = _posture_trunk(arm)
+
+    def bottom(tilt):
+        # How high the lowest point of the trunk is with its nose up by tilt about the hip.
+        if not len(trunk):
+            return 0.5 * hip.z
+        return float((hip.z + (trunk[:, 0] - hip.x) * math.sin(tilt) +
+                      (trunk[:, 2] - hip.z) * math.cos(tilt)).min())
+
+    def limb(name):
+        # (length, degrees its rest direction leans forward of straight down, the z of its
+        # joint over the hip) of a leg bone.
+        bone = bones[name].bone
+        way = bone.tail_local - bone.head_local
+        return way.length, math.degrees(math.atan2(way.x, -way.z)), bone.head_local - hip
+
+    turns = {name: 0.0 for name in _POSTURE_BONES}
+    drop = 0.0
+    if kind != "stand":
+        tilt = 0.0
+        if kind == "sit":
+            # On its haunches: the hip at two fifths of its height (the folded hind legs
+            # under it), the trunk raised until the shoulders are a fore leg over the ground,
+            # 55 degrees at most (then the fore legs lean), no part of it under the ground.
+            seat = 0.4 * hip.z
+            for _again in range(4):
+                tilt = max(0.0, min(math.radians(55.0), math.asin(max(-1.0, min(
+                    1.0, (shoulder.z - seat) / reach))) - rise))
+                seat = max(0.4 * hip.z, hip.z - bottom(tilt))
+            drop = hip.z - seat
+        else:
+            drop = max(0.0, bottom(0.0))
+        degrees = math.degrees(tilt)
+        turns["spine"] = -degrees
+        if kind == "sit":
+            turns["neck"], turns["head"] = 0.55 * degrees, 0.35 * degrees
+            high = hip.z - drop + reach * math.sin(tilt + rise)
+            lean = math.degrees(math.acos(max(-1.0, min(1.0, high / max(1e-6, shoulder.z)))))
+            for part in ("L", "R"):
+                turns["front_thigh." + part] = degrees - lean
+        else:
+            # The head low, as far as its nose stays over the ground (a cow's hangs low as
+            # it stands): the neck down, the head half of that back up.
+            neck, head = bones["neck"].bone, bones["head"].bone
+            for nod in (22.0, 14.0, 6.0, 0.0, -10.0, -20.0, -30.0):
+                nose = neck.head_local.z - drop
+                for way, angle in ((head.head_local - neck.head_local, nod),
+                                   (head.tail_local - head.head_local, 0.45 * nod)):
+                    nose += -way.x * math.sin(math.radians(angle)) + \
+                        way.z * math.cos(math.radians(angle))
+                if nose >= 0.2 * head.length:
+                    break
+            turns["neck"], turns["head"] = nod, -0.55 * nod
+        # A folded leg: the thigh forward along the ground, as far down as its joint is
+        # over it, the foot flat before it.
+        for end in ("back", "front") if kind == "lie" else ("back",):
+            for part in ("L", "R"):
+                long, leans, joint = limb("{:s}_thigh.{:s}".format(end, part))
+                short, toes, _joint = limb("{:s}_shin.{:s}".format(end, part))
+                up = hip.z - drop + joint.x * math.sin(tilt) + joint.z * math.cos(tilt)
+                down = math.degrees(math.asin(max(0.0, min(1.0, (up - 0.35 * short) / long))))
+                turns["{:s}_thigh.{:s}".format(end, part)] = degrees - (90.0 - down - leans)
+                turns["{:s}_shin.{:s}".format(end, part)] = toes - down - leans
+        # The tail swings down with the trunk and would hang into the ground (a horse's, a
+        # cow's): raised until its tip lies on it, 50 degrees at most (more drags the skin
+        # of the rump along).
+        tail = bones["tail"].bone
+        way = tail.tail_local - tail.head_local
+        joint = tail.head_local - hip
+        up = hip.z - drop + joint.x * math.sin(tilt) + joint.z * math.cos(tilt)
+        hangs = math.degrees(math.atan2(-way.z, -way.x)) + degrees
+        most = math.degrees(math.asin(max(-1.0, min(1.0, (up - 0.08 * hip.z) / way.length))))
+        turns["tail"] = max(0.0, min(50.0, hangs - most))
+    try:
+        scene.frame_set(frame)
+        root = bones["spine"]
+        for name in _POSTURE_BONES:
+            pb = bones[name]
+            if pb.rotation_mode != 'QUATERNION':
+                turned = pb.matrix_basis.to_quaternion()
+                pb.rotation_mode = 'QUATERNION'
+                pb.rotation_quaternion = turned
+            if frames:
+                pb.keyframe_insert("rotation_quaternion", frame=frame)
+        if frames:
+            root.keyframe_insert("location", frame=frame)
+        for name in _POSTURE_BONES:
+            pb = bones[name]
+            local = (pb.bone.matrix_local.to_3x3().inverted() @ side).normalized()
+            pb.rotation_quaternion = Quaternion(local, math.radians(turns[name]))
+            pb.keyframe_insert("rotation_quaternion", frame=frame + frames)
+        root.location = root.bone.matrix_local.to_3x3().inverted() @ Vector((0.0, 0.0, -drop))
+        root.keyframe_insert("location", frame=frame + frames)
+    finally:
+        scene.frame_set(now)
+    return frame + frames
 
 # -----------------------------------------------------------------------------
 # Surfaces by name: concrete, tiles, leather, asphalt, water and more, each a pbr() with the
@@ -14143,7 +14379,7 @@ def shot(name, start, end, subject=None, framing="medium", side="front", move="s
     if hit and normal.z > 0.5 and other not in objects and \
             (where.z - place.z) < max(1.0, 2.0 * radius):
         place.z = where.z + 0.15
-    cam = camera(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
+    cam = _camera_make(tuple(place), tuple(middle), lens=lens, name="Shot " + name)
     if head is None:
         lens_for(objects, fill=fill, cam=cam)
     cam["aif_shot"] = {"start": start, "end": end, "framing": str(framing), "side": side,
@@ -19307,8 +19543,10 @@ def aif_still(path, frame=None, transparent=False):
 
 
 def aif_estimate(start=None, end=None, every=1, draft=False):
-    """How long render would take: one frame in the middle, at a quarter of the size, timed,
-    times 16 for the full size, times the frames. Returns [seconds a frame, frames]."""
+    """How long render would take: one frame in the middle at two small sizes, timed; the
+    part of the time that grows with the pixels is taken to the full size, the part that
+    does not (the scene, shaders, the file) is counted once; times the frames. Returns
+    [seconds a frame, frames, renders learned from]."""
     import tempfile
     import time
     scene = bpy.context.scene
@@ -19317,24 +19555,41 @@ def aif_estimate(start=None, end=None, every=1, draft=False):
     end = scene.frame_end if end is None else end
     frames = len(range(start, end + 1, every))
     with _changed(_draft_changes(scene) if draft else []):
-        # The settings of the frames, not of the small one.
+        # The settings of the frames, not of the small ones.
         key = _render_key(scene)
-        with tempfile.TemporaryDirectory() as directory, _png(render.image_settings), _changed([
-                (render, "filepath", os.path.join(directory, "estimate.png")),
-                (render, "resolution_percentage", max(1, render.resolution_percentage // 4))]):
+        full = render.resolution_percentage
+
+        def timed(percent, directory):
+            with _changed([(render, "filepath", os.path.join(directory, "estimate.png")),
+                           (render, "resolution_percentage", percent)]):
+                began = time.perf_counter()
+                _render_still()
+                return time.perf_counter() - began
+        with tempfile.TemporaryDirectory() as directory, _png(render.image_settings):
             now = scene.frame_current
             scene.frame_set((start + end) // 2)
             try:
-                began = time.perf_counter()
-                _render_still()
-                took = time.perf_counter() - began
+                eighth, quarter, half = (max(1, full // part) for part in (8, 4, 2))
+                # The first render of a scene compiles its shaders: not timed.
+                timed(eighth, directory)
+                took = timed(quarter, directory)
+                # The second size: half when that is quick (a small time measured twice says
+                # little), else an eighth.
+                other = half if took < 2.0 else eighth
+                again = timed(other, directory) if other != quarter else took
             finally:
                 scene.frame_set(now)
-    # Render time grows with the pixels, a quarter of the size is a 16th of them; a part of the
-    # time does not grow (shaders, scene): an upper estimate, which the renders after earlier
-    # estimates correct (_render_learned).
-    raw = took * 16
-    _render_log("estimate", key, raw)
+    # A quarter of the size is a 16th of the pixels. The quarter alone times 16 took the part
+    # that does not grow 16 times too: 6.2 s a frame said for an EEVEE scene that rendered in
+    # 0.8 s. Two sizes tell the two parts apart; the renders after earlier estimates correct
+    # what is left (_render_learned).
+    share, share_other = (quarter / full) ** 2, (other / full) ** 2
+    if other == quarter:
+        raw = took / share
+    else:
+        grows = max(0.0, (again - took) / (share_other - share))
+        raw = max(took, again, took - grows * share + grows)
+    _render_log("estimate-2", key, raw)
     factor, learned = _render_learned(key[0])
     return [round(raw * factor, 2), frames, learned]
 
@@ -19517,6 +19772,105 @@ def _strip_frames(strip):
     return strip.duration if hasattr(strip, "duration") else strip.frame_final_duration
 
 
+def _concat_ffmpeg(clips, video, audio, ramp, quality):
+    """aif_concat with an ffmpeg program: the same film (each part fitted into the size of the
+    first, its own sound kept, out of black and back over ramp frames, audio under all of
+    it) many times faster than Blender's sequencer, which took over four minutes for a film
+    of five (720p), longer than a step may run. clips: [(path, size, frames, fps)]. Returns
+    the frames of the film; 0 when there is no program, the file is no .mp4, or it fails:
+    then Blender cuts it."""
+    import subprocess
+    import tempfile
+    import time
+    program = _ffmpeg_program()
+    if program is None or not video.lower().endswith(".mp4"):
+        return 0
+    (width, height), rate = clips[0][1], clips[0][3]
+    command = [program, "-v", "error", "-y"]
+    voices = []
+    for path, _size, _frames, _fps in clips:
+        command += ["-i", path]
+        try:
+            said = subprocess.run([program, "-hide_banner", "-i", path], capture_output=True,
+                                  text=True, errors="replace", timeout=30).stderr
+        except (OSError, subprocess.SubprocessError):
+            return 0
+        voices.append(bool(re.search(r"Stream #\d+:\d+.*: Audio:", said)))
+    if audio is not None:
+        command += ["-i", audio]
+    heard = audio is not None or any(voices)
+    alike = "aformat=sample_rates=48000:channel_layouts=stereo"
+    parts, joined, total = [], "", 0
+    for index, (_path, _size, frames, _fps) in enumerate(clips):
+        seconds = frames / rate
+        count = min(ramp, frames // 2)
+        picture = ("[{i}:v]fps={r:.6f},trim=end_frame={n},setpts=PTS-STARTPTS,"
+                   "scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                   "pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1").format(
+                       i=index, r=rate, n=frames, w=width, h=height)
+        if count:
+            picture += ",fade=t=in:s=0:n={c},fade=t=out:s={s}:n={c}".format(
+                c=count, s=frames - 1 - count)
+        parts.append(picture + "[v{:d}]".format(index))
+        joined += "[v{:d}]".format(index)
+        if heard:
+            if voices[index]:
+                voice = "[{:d}:a]{:s},atrim=0:{:.6f},apad=whole_dur={:.6f}".format(
+                    index, alike, seconds, seconds)
+                if count:
+                    voice += ",afade=t=in:st=0:d={d:.6f},afade=t=out:st={s:.6f}:d={d:.6f}".format(
+                        d=count / rate, s=seconds - count / rate)
+            else:
+                voice = "anullsrc=r=48000:cl=stereo,atrim=0:{:.6f}".format(seconds)
+            parts.append(voice + "[a{:d}]".format(index))
+            joined += "[a{:d}]".format(index)
+        total += frames
+    parts.append(joined + "concat=n={:d}:v=1:a={:d}[film]{:s}".format(
+        len(clips), int(heard), "[voice]" if heard else ""))
+    sound = "[voice]"
+    if audio is not None:
+        seconds = total / rate
+        count = min(ramp, total // 2)
+        under = "[{:d}:a]{:s},atrim=0:{:.6f}".format(len(clips), alike, seconds)
+        if count:
+            under += ",afade=t=out:st={:.6f}:d={:.6f}".format(seconds - count / rate,
+                                                              count / rate)
+        parts.append(under + "[under]")
+        parts.append("[voice][under]amix=inputs=2:duration=first:normalize=0[sound]")
+        sound = "[sound]"
+    crf = _X264_CRF[quality]
+    command += ["-filter_complex", ";".join(parts), "-map", "[film]"]
+    if heard:
+        command += ["-map", sound, "-c:a", "aac", "-b:a", "192k"]
+    command += ["-c:v", "libx264", "-preset", "veryfast"]
+    command += (["-qp", "0", "-pix_fmt", "yuv444p"] if crf == 0 else
+                ["-crf", str(crf), "-pix_fmt", "yuv420p"])
+    command += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-color_range", "tv", "-f", "mp4", video]
+    os.makedirs(os.path.dirname(os.path.abspath(video)), exist_ok=True)
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=errors)
+        except OSError:
+            return 0
+        stopped = False
+        while process.poll() is None:
+            if _cancelled():
+                stopped = True
+                process.kill()
+                break
+            time.sleep(0.1)
+        code = process.wait()
+    if stopped or code != 0:
+        with contextlib.suppress(OSError):
+            os.remove(video)
+        if stopped:
+            raise RuntimeError("stopped: the film was not finished")
+        return 0
+    return total
+
+
 def aif_concat(videos, video, audio=None, fade=0.0, quality="high"):
     """Videos one after the other in one file: a film of scenes that were each built, rendered
     and cut on their own (video DIR FILE keeps the titles of each). The size and frame rate
@@ -19564,6 +19918,10 @@ def aif_concat(videos, video, audio=None, fade=0.0, quality="high"):
                          "(video DIR FILE --fps {:g})".format(
                              os.path.basename(other[0]), other[3],
                              os.path.basename(clips[0][0]), rate, rate))
+    ramp = int(round(fade * rate))
+    made = _concat_ffmpeg(clips, video, audio, ramp, quality)
+    if made:
+        return [made, round(made / rate, 2), len(clips)]
     scene = bpy.data.scenes.new("Edit")
     try:
         scene.render.resolution_x, scene.render.resolution_y = width, height
@@ -19572,7 +19930,6 @@ def aif_concat(videos, video, audio=None, fade=0.0, quality="high"):
         scene.view_settings.view_transform = 'Standard'
         editor = scene.sequence_editor_create()
         strips = _strips(editor)
-        ramp = int(round(fade * rate))
         at, heard = 1, audio is not None
         for index, (path, _size, length, _fps) in enumerate(clips):
             try:
@@ -19635,7 +19992,7 @@ def _cancelled():
 # [frames, seconds, seconds of the first] of the frames _render_frames rendered last.
 _RENDER_TIMES = []
 # The renders and estimates of this machine, newest last (render --estimate learns from them):
-# {"kind": "render" or "estimate", "key": [engine, width, height, samples], "seconds": of a
+# {"kind": "render" or "estimate-2", "key": [engine, width, height, samples], "seconds": of a
 # frame, measured or estimated, "at": time}. The newest RENDER_LOG_KEEP stay.
 RENDER_LOG = "renders.jsonl"
 RENDER_LOG_KEEP = 200
@@ -19688,7 +20045,8 @@ def _render_learned(engine):
     estimates, ratios = {}, []
     for entry in entries:
         key = tuple(entry.get("key") or ())
-        if entry.get("kind") == "estimate":
+        # "estimate" was the quarter times 16, many times too long for EEVEE: not learned from.
+        if entry.get("kind") == "estimate-2":
             estimates[key] = entry
         elif entry.get("kind") == "render" and key in estimates and key[:1] == (engine,):
             # An estimate of the same settings in the 6 hours before.
