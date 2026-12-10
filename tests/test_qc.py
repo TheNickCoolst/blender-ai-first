@@ -54,7 +54,7 @@ def lit(name, color, roughness=0.5, metallic=0.0):
 add("plane", lit("Floor", "#8a8f98", 0.8), "Floor", scale=(40, 40, 1), size=1)
 add("plane", lit("Backdrop", "#6d7480", 0.9), "Backdrop", loc=(0, 6, 5), rot=(90, 0, 0),
     scale=(40, 20, 1), size=1)
-add("cylinder", lit("Clay", "#c8683c", 0.6), "Vase", loc=(0, 0, 1), vertices=48, radius=0.7, depth=2)
+add("cylinder", lit("Clay", "#c8683c", 0.6), "Vase", loc=(0, 0, 1), vertices=24, radius=0.7, depth=2)
 orb = add("sphere", lit("Brass", "#d9a441", 0.25, 1.0), "Orb", loc=(2, -0.5, 0.8), scale=(0.8, 0.8, 0.8))
 key(orb, 1, "location")
 key(orb, 8, location=(2, -0.5, 2.0))
@@ -62,7 +62,7 @@ light('AREA', "Soft Box", 1500, loc=(-3, -4, 6), rot=(40, 0, -35), size=5)
 light('POINT', "Rim", 300, loc=(4, 3, 4))
 world("#30343c", 1.0)
 cam = camera((0, -8, 2.5), (0.5, 0, 1.0), lens=50)
-render_setup(320, 180, samples=8, flat_colors=False)
+render_setup(320, 180, samples=2, flat_colors=False)
 '''
 
 # Makes changed copies of the clean toon frames. `change(number, pixels)` returns new pixels,

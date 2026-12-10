@@ -127,7 +127,7 @@ class Output:
                         part = b""
                 if ended:
                     break
-                time.sleep(0.05)
+                time.sleep(0.02)
             if part:
                 yield _text(part)
 
@@ -175,7 +175,8 @@ def start(blender, directory, timeout=120.0):
     for attempt in range(2):
         process = spawn(headless_command(blender), env=environment(directory))
         path = os.path.join(directory, "session-%d.json" % process.pid)
-        end = time.monotonic() + timeout
+        began = time.monotonic()
+        end = began + timeout
         while time.monotonic() < end:
             if os.path.exists(path):
                 with open(path, encoding="utf-8") as fh:
@@ -186,7 +187,7 @@ def start(blender, directory, timeout=120.0):
                 return process, session
             if process.poll() is not None:
                 break
-            time.sleep(0.1)
+            time.sleep(0.02 if time.monotonic() - began < 2.0 else 0.05)
         process.kill()
         text = process.stdout.read()
         if attempt or "DLL load failed" not in text:
