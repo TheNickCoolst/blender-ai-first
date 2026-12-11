@@ -87,16 +87,34 @@ def short(text):
 def test_syntax():
     # Run once so that the helpers are loaded and later requests are only the commands.
     run("x = 1")
+    # client.py finds a typo before Blender runs it only with a Python as new as Blender's
+    # (clientlib.syntax_error). Python 3.13, in Blender 5.1 and newer, prints the line of code
+    # and its caret, then the message; an older client sends the code to Blender, which prints
+    # it in that order, at the cost of one request.
+    version = value("'.'.join(str(number) for number in bpy.app.version[:2])")
+    checked = sys.version_info[:2] >= client.blender_python(version)
     code, text, sent = counted("run", "-c", "x = 1\ny = (")
+    if checked:
+        expected = ("line 2 of your code: SyntaxError: '(' was never closed\n"
+                    "    y = (\n        ^\n")
+    else:
+        expected = ("line 2 of your code\n    y = (\n        ^\n"
+                    "SyntaxError: '(' was never closed\n")
     check("a syntax error: one line with its line, then the line of code with a caret",
-          code == 1 and text == "line 2 of your code: SyntaxError: '(' was never closed\n"
-          "    y = (\n        ^\n", short(text))
-    check("and no request to Blender", sent == 0, "%d requests" % sent)
+          code == 1 and text == expected, short(text))
+    check("and no request to Blender" if checked else
+          "and one request to Blender, for the newer Python of Blender",
+          sent == (0 if checked else 1), "%d requests" % sent)
     with open("indent.py", "w", encoding="utf-8") as fh:
         fh.write("a = 1\nif a:\nb = 2\n")
     code, text, sent = counted("run", "indent.py")
-    check("in a file too, without a request",
-          code == 1 and text.startswith("line 3 of your code: IndentationError: ") and sent == 0,
+    if checked:
+        in_file = text.startswith("line 3 of your code: IndentationError: ") and sent == 0
+    else:
+        in_file = (text.startswith("line 3 of your code\n") and
+                   "IndentationError: expected an indented block" in text and sent == 1)
+    check("in a file too, without a request" if checked else
+          "in a file too, with one request for the newer Python of Blender", in_file,
           "%s, %d requests" % (short(text), sent))
     with open("fails.py", "w", encoding="utf-8") as fh:
         fh.write("a = 1\nif a:\n    b = undefined_name\n")
@@ -112,9 +130,15 @@ def test_syntax():
           "line 1 of your code" in text,
           short(text))
     code, text = cli("run", "-c", "y = (1,\n" + "2,\n" * 60 + "'" + "z" * 150)
-    check("a long line of code is left out, the caret would cost more than it says",
-          code == 1 and text.count("\n") == 1 and text.startswith("line 62 of your code: "),
-          short(text))
+    if checked:
+        check("a long line of code is left out, the caret would cost more than it says",
+              code == 1 and text.count("\n") == 1 and
+              text.startswith("line 62 of your code: "), short(text))
+    else:
+        check("a long line of code comes as Blender prints it, this Python is older",
+              code == 1 and len(text.splitlines()) == 4 and
+              text.startswith("line 62 of your code\n") and
+              "SyntaxError: unterminated string literal" in text, short(text))
 
     code, text, sent = counted("run", "nothing.py")
     check("run FILE that does not exist: one line, exit 1, no request",
