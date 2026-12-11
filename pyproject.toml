@@ -28,4 +28,5 @@ package-dir = {"blender_ai_first" = "."}
 packages = ["blender_ai_first"]
 
 [tool.setuptools.package-data]
-blender_ai_first = ["CLAUDE.md", "AGENTS.md", ".claude/settings.json", "extensions/*"]
+blender_ai_first = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", ".claude/settings.json",
+                    ".cursor/rules/*.mdc", ".github/copilot-instructions.md", "extensions/*"]

@@ -32,8 +32,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
-TESTS = ["test_static.py", "test_run_all.py", "test_mcp.py", "test_channel.py",
+TESTS = ["test_static.py", "test_run_all.py", "test_mcp.py", "test_audio.py", "test_channel.py",
          "test_server.py", "test_session.py", "test_recovery.py", "test_commands.py",
+         "test_init.py",
          "test_api.py", "test_doctor.py", "test_headless.py", "test_jobs.py",
          "test_kit.py", "test_qc.py", "test_undo.py", "test_sandbox.py", "test_e2e.py"]
 

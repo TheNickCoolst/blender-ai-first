@@ -290,6 +290,26 @@ def test_stats():
           str(counts))
 
 
+def test_load():
+    """load FILE opens the scene that save wrote, one line, and no file is one line."""
+    before = value("[ob.name for ob in bpy.context.scene.objects]")
+    code, text = cli("save", "load_test.blend")
+    check("save writes a .blend that load can open",
+          code == 0 and os.path.isfile("load_test.blend"), short(text))
+    run("clear(4)")
+    check("clear leaves no object for load to find",
+          value("[ob.name for ob in bpy.context.scene.objects]") == [])
+    code, text = cli("load", "load_test.blend")
+    check("load opens it with one line",
+          code == 0 and text.startswith("opened load_test.blend:"), short(text))
+    after = value("[ob.name for ob in bpy.context.scene.objects]")
+    check("load brings the saved objects back", after == before,
+          "%s != %s" % (after, before))
+    code, text = cli("load", "missing.blend")
+    check("load of a file that is not there: one line, exit 1",
+          code == 1 and text == "no file missing.blend\n", short(text))
+
+
 def main():
     blender = blender_path()
     with tempfile.TemporaryDirectory() as directory:
@@ -310,6 +330,7 @@ def main():
             times.append(test_preview())
             test_folders()
             test_stats()
+            test_load()
         finally:
             os.chdir(HERE)
             stop(process)

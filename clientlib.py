@@ -55,6 +55,11 @@ import sys
 import time
 import warnings
 
+try:
+    from . import soundlib
+except ImportError:  # client.py imports this module by its path, not as a package
+    import soundlib
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.path.join(HERE, "server.py")
 BLENDER_SIDE = ("kit.py", "qc.py")
@@ -1105,20 +1110,68 @@ sys.modules[__name__] = clientlib
 '''
 
 
-def init_folder(directory, force, out):
-    """`init`: a folder an agent works in, with client.py, CLAUDE.md and .claude/settings.json,
-    whether this is the folder of the code or an installed package. Returns the exit code."""
+GUIDES = {
+    "claude": ("CLAUDE.md", os.path.join(".claude", "settings.json")),
+    "gemini": ("GEMINI.md", "AGENTS.md"),
+    "cursor": (os.path.join(".cursor", "rules", "blender-ai-first.mdc"), "AGENTS.md"),
+    "copilot": (os.path.join(".github", "copilot-instructions.md"), "AGENTS.md"),
+    "codex": ("AGENTS.md",),
+}
+
+
+def mcp_entry(directory):
+    """The blender-ai-first server, as Claude Code and Cursor keep it in their JSON."""
+    return {"command": sys.executable,
+            "args": [os.path.join(HERE, "mcp_server.py")],
+            "env": {"BLENDER_AI_FIRST_WORKDIR": directory}}
+
+
+def write_mcp_config(path, directory, out):
+    """Add the server to a client's MCP config and keep the other servers there. True when
+    written; a file that cannot be read stays as it is, with one line."""
+    data = {}
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as ex:
+            out("{:s} left as it is, its JSON did not read: {:s}".format(path, str(ex)),
+                sys.stderr)
+            return False
+        if not isinstance(data, dict):
+            out("{:s} left as it is: not a JSON object".format(path), sys.stderr)
+            return False
+    servers = data.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        out("{:s} left as it is: mcpServers is not an object".format(path), sys.stderr)
+        return False
+    servers["blender-ai-first"] = mcp_entry(directory)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, indent=2) + "\n")
+    return True
+
+
+def init_folder(directory, force, out, agent="claude"):
+    """`init`: a folder an agent works in: client.py, the guide of its agent and, for Claude
+    Code and Cursor, the MCP config. Returns the exit code."""
     if __package__:
         importing = "from {:s} import clientlib".format(__package__)
         where = "the package " + __package__
     else:
         importing = "sys.path.insert(0, {!r})\nimport clientlib".format(HERE)
         where = "in " + HERE
-    files = {"client.py": INIT_LAUNCHER.format(where=where, importing=importing)}
-    for name in ("CLAUDE.md", os.path.join(".claude", "settings.json")):
-        with open(os.path.join(HERE, name), encoding="utf-8") as fh:
-            files[name] = fh.read()
     directory = os.path.abspath(directory)
+    files = {"client.py": INIT_LAUNCHER.format(where=where, importing=importing)}
+    for name in (GUIDES if agent == "all" else (agent,)):
+        for guide in GUIDES[name]:
+            with open(os.path.join(HERE, guide), encoding="utf-8") as fh:
+                files[guide] = fh.read()
+    configs = []
+    if agent in ("claude", "all"):
+        configs.append(".mcp.json")
+    if agent in ("cursor", "all"):
+        configs.append(os.path.join(".cursor", "mcp.json"))
     if os.path.samefile(directory, HERE) if os.path.isdir(directory) else False:
         out("{:s} is the folder of the code: it has them already".format(directory), sys.stderr)
         return 1
@@ -1134,8 +1187,12 @@ def init_folder(directory, force, out):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
+    written = list(files)
+    for name in configs:
+        if write_mcp_config(os.path.join(directory, name), directory, out):
+            written.append(name)
     out("{:s}: {:s}. Then, in it: python3 client.py start".format(
-        directory, ", ".join(files)))
+        directory, ", ".join(written)))
     return 0
 
 
@@ -3044,10 +3101,13 @@ def build_parser():
                                "session folder, a GPU that cannot draw")
     commands.add_parser("help", help="the core reference; or topics, helpers and commands "
                         "named").add_argument("names", nargs="*", metavar="TOPIC|NAME")
-    init = commands.add_parser("init", help="a folder for an agent: client.py, CLAUDE.md, "
-                               "settings")
+    init = commands.add_parser("init", help="a folder for an agent: client.py, its guide and "
+                               "the MCP config")
     init.add_argument("directory", nargs="?", default=".")
     init.add_argument("--force", action="store_true", help="replace those files if there")
+    init.add_argument("--agent", default="claude",
+                      choices=("claude", "gemini", "cursor", "copilot", "codex", "all"),
+                      help="whose guide and MCP config (%(default)s)")
     build = commands.add_parser("build", help="a scene from a YAML or JSON file")
     build.add_argument("file")
     build.add_argument("--add", action="store_true", help="into the scene, not a new one")
@@ -3256,6 +3316,35 @@ def build_parser():
     concat.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
                         default="high")
 
+    audio = commands.add_parser("audio", help="what a WAV holds: peak, silence, clipping")
+    audio.add_argument("file")
+    audio.add_argument("--expect", type=positive_number, metavar="S",
+                       help="the seconds it should have")
+
+    waveform = commands.add_parser("waveform", help="the wave of a WAV as a picture")
+    waveform.add_argument("file")
+    waveform.add_argument("out", help="the .png to write")
+    waveform.add_argument("--width", type=positive, default=960)
+    waveform.add_argument("--height", type=positive, default=240)
+
+    mixer = commands.add_parser("mix", help="WAV files together into one, normalized")
+    mixer.add_argument("out", help="the .wav to write")
+    mixer.add_argument("files", nargs="+", metavar="FILE")
+    mixer.add_argument("--volume", type=float, default=0.95, help="peak, 0 to 1")
+    mixer.add_argument("--fade", type=float, default=0.0, metavar="S",
+                       help="seconds in and out")
+    mixer.add_argument("--at", action="append", default=[], metavar="FILE=S",
+                       help="start FILE at S seconds; repeat")
+    mixer.add_argument("--gain", action="append", default=[], metavar="FILE=DB",
+                       help="FILE louder or quieter by DB; repeat")
+
+    sfx = commands.add_parser("sfx", help="a sound effect, made here")
+    sfx.add_argument("effect", choices=soundlib.EFFECTS)
+    sfx.add_argument("out", help="the .wav to write")
+    sfx.add_argument("--seconds", type=positive_number, default=1.0)
+    sfx.add_argument("--seed", type=int, default=0)
+    sfx.add_argument("--volume", type=float, default=0.9, help="peak, 0 to 1")
+
     thumb = commands.add_parser("thumbnail", help="the frame with the most to see, cut to size")
     thumb.add_argument("source", help="a folder of frames or a video")
     thumb.add_argument("file")
@@ -3293,6 +3382,9 @@ def build_parser():
     board.add_argument("--width", type=positive, default=240, help="of one shot")
     board.add_argument("--columns", type=positive, default=4)
 
+    opener = commands.add_parser("load", help="open a .blend file: its scene, undo starts "
+                                "again")
+    opener.add_argument("file")
     commands.add_parser("save", help="save the .blend file").add_argument("file")
 
     check = commands.add_parser("check", help="quality gate, prints only problems")
@@ -3462,6 +3554,80 @@ def no_folder(path, out):
 
 def frame_count(directory):
     return sum(1 for name in os.listdir(directory) if name.endswith(".png"))
+
+
+def _load_code(path):
+    """The code that opens path in Blender, and one line on what came in."""
+    return ("bpy.ops.wm.open_mainfile(filepath=" + repr(path) + ")\n"
+            "result = 'opened {:s}: {:d} objects, frames {:d}-{:d}'.format("
+            "bpy.path.basename(bpy.data.filepath), len(bpy.data.objects), "
+            "bpy.context.scene.frame_start, bpy.context.scene.frame_end)")
+
+
+def mix_tracks(files, at_values, gain_values):
+    """(file, seconds, dB) for each file; --at FILE=S and --gain FILE=DB set them."""
+    def values(items, what):
+        found = {}
+        for item in items:
+            if "=" not in item:
+                raise soundlib.SoundError("{} takes FILE=VALUE, not {:s}".format(what, item))
+            name, value = item.rsplit("=", 1)
+            try:
+                found[name] = float(value)
+            except ValueError:
+                raise soundlib.SoundError("{} {:s}: no number".format(what, item))
+        return found
+
+    ats = values(at_values, "--at")
+    gains = values(gain_values, "--gain")
+    return [(path, ats.get(path, 0.0), gains.get(path, 0.0)) for path in files]
+
+
+def sound_command(args, out):
+    """audio, waveform, mix and sfx: files only, no Blender. Returns the exit code."""
+    try:
+        if args.command == "sfx":
+            path = inside_folder(args.out)
+            seconds = soundlib.effect_to_file(args.effect, path, args.seconds, args.seed,
+                                              args.volume)
+            out("wrote {:s}: {:.2f} s {:s}".format(args.out, seconds, args.effect))
+            return 0
+        if args.command == "mix":
+            path = inside_folder(args.out)
+            tracks = mix_tracks(args.files, args.at, args.gain)
+            seconds = soundlib.mix(tracks, path, args.volume, args.fade)
+            out("wrote {:s}: {:.2f} s from {:d} file{:s}".format(
+                args.out, seconds, len(args.files), "" if len(args.files) == 1 else "s"))
+            return 0
+        if args.command == "waveform":
+            path = inside_folder(args.out)
+            width, height = soundlib.waveform_png(args.file, path, args.width, args.height)
+            out("wrote {:s}: {:d}x{:d}".format(args.out, width, height))
+            return 0
+        return audio_report(args, out)
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+        return 2
+    except (soundlib.SoundError, OSError) as ex:
+        out("{}: {}".format(args.command, ex), sys.stderr)
+        return 1
+
+
+def audio_report(args, out):
+    """The facts about one WAV, problems as E and W lines. Returns 1 for an E."""
+    facts = soundlib.analyze(args.file)
+    out("{:s}  {:.2f} s  {:d} Hz  {:s}  peak {:.1f} dBFS  RMS {:.1f} dBFS".format(
+        args.file, facts["seconds"], facts["rate"],
+        "stereo" if facts["channels"] == 2 else "mono",
+        facts["peak_db"], facts["rms_db"]))
+    code = 0
+    if args.expect is not None and abs(facts["seconds"] - args.expect) > 0.25:
+        out("W length {:.2f} s, expected {:.2f} s".format(facts["seconds"], args.expect))
+    for level, text in facts["problems"]:
+        out("{} {}".format(level, text))
+        if level == "E":
+            code = 1
+    return code
 
 
 def command(args, blender, out, stdin):
@@ -3937,6 +4103,12 @@ def command(args, blender, out, stdin):
             "result = _aif['aif_sheet']({!r}, {!r}, {:d}, {:d}, {:d})".format(
                 os.path.abspath(args.directory), target(args.file), args.count, columns,
                 args.width), kit=True))
+    elif name == "load":
+        path = os.path.abspath(os.path.expanduser(args.file))
+        if not os.path.isfile(path):
+            out("no file {:s}".format(args.file), sys.stderr)
+            return 1, 0
+        out(blender.run(_load_code(path), timeout=100))
     elif name == "save":
         blender.run("bpy.ops.wm.save_as_mainfile(filepath={!r})".format(target(args.file)))
     elif name == "criteria":
@@ -5321,11 +5493,15 @@ def main(argv=None, stdin=None):
 
 
 def main_command(args, argv, out, stdin):
-    if args.command not in ("help", "recipe", "doctor", "init"):
+    if args.command not in ("help", "recipe", "doctor", "init", "audio", "waveform",
+                            "mix", "sfx"):
         restart_wait()
     note = watch_note()
     if note:
         out(note, sys.stderr)
+    # These work without Blender: files and the client itself.
+    if args.command in ("audio", "waveform", "mix", "sfx"):
+        return sound_command(args, out)
     # These bring a Blender up and end it, they work without one.
     if args.command == "start":
         return start_blender(args, out)
@@ -5337,7 +5513,7 @@ def main_command(args, argv, out, stdin):
         # Without a Blender too: it is for when none starts or one crashes.
         return doctor(args, out)
     if args.command == "init":
-        return init_folder(args.directory, args.force, out)
+        return init_folder(args.directory, args.force, out, args.agent)
     if args.command == "help":
         # From kit.py, so it works without a Blender. One that runs counts it in `stats`.
         args.help_exit = show_help(args.names, out)

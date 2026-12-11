@@ -40,7 +40,8 @@ def main():
           not public & modules, ", ".join(sorted(public & modules)))
     tests = sorted("tests/" + name for name in os.listdir(os.path.join(ROOT, "tests"))
                    if name.endswith(".py"))
-    for name in ["client.py", "clientlib.py", "server.py", "kit.py", "qc.py"] + tests:
+    for name in ["client.py", "clientlib.py", "server.py", "kit.py", "qc.py",
+                 "soundlib.py"] + tests:
         with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
             source = fh.read()
         try:

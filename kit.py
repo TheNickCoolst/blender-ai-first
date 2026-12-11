@@ -50,6 +50,7 @@ assign is yours (back: key = _aif["key"]).
       python3 client.py once; stops at the first that fails; A || B: B only if A failed;
       try CMD: go on if CMD fails
   save FILE   save the scene as a .blend file
+  load FILE   open a .blend file: its scene, frames and settings; undo starts again
   api NAME [--grep TEXT] [--full] | api op ID | api find TEXT   the bpy API of this Blender,
       not as remembered: TYPE[.PROP] (Scene.eevee), a node type's inputs, an op's parameters;
       find: where a name is (properties, sockets, ops); enum items that really work
@@ -528,6 +529,13 @@ Rain, snow, clouds: help outdoors.
   music(path, parts="calm", seconds=None, seed=0, volume=0.8)   a .wav for --audio, made
       here; parts "mood", "mood+ambience" or (that, seconds), one or a list: calm sad
       hopeful happy tense night; rain wind crickets birds
+  audio FILE [--expect S]   what a WAV holds: seconds, rate, channels, peak and RMS in dBFS,
+      silence, clipping; E for a defect. No Blender.
+  waveform FILE OUT.png [--width 960] [--height 240]   the wave as a grayscale picture
+  mix OUT.wav FILE ... [--at FILE=S] [--gain FILE=DB] [--volume 0.95] [--fade S]
+      WAVs together, normalized; --at starts a file at S seconds, --gain moves it in dB
+  sfx NAME OUT.wav [--seconds S] [--seed N] [--volume 0.9]   a made sound: whoosh impact pop
+      click rain wind hum riser steps
   still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
       .webp .tif; --transparent: no background (png exr webp tif); passes(): multilayer EXR
   sheet DIR FILE [--count 8] [--columns 4] [--width 320] [--shots]   rendered frames (DIR: or a
@@ -646,8 +654,9 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   recipe [NAME] [--to FILE]   tested code to start a common scene from: turntable drop wave
       night product title cloth fence chain lamps path; brief: a scene file with shots and
       criteria to fill in; prints it and the commands after it; --to: writes it
-  init [DIR] [--force]   a folder for an agent (.): client.py, CLAUDE.md, .claude/settings.json;
-      also as blender-ai-first init after pip install blender-ai-first[bpy]
+  init [DIR] [--agent NAME] [--force]   a folder for an agent (.): client.py, its guide and
+      the MCP config for Claude Code and Cursor; NAME: claude gemini cursor copilot codex all;
+      default claude; also as blender-ai-first init after pip install blender-ai-first[bpy]
 ## script: a script into a scene: shot list, criteria, storyboard
   shot(name, start, end, subject=None, framing="medium", side="front", move="static",
       focus=None, transition="cut", lens=50, color=None)   a camera "Shot <name>" cut to at
