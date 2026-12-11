@@ -193,7 +193,8 @@ def test_tool_arguments_parse():
     samples = {
         "blender_run": {"code": "result = 1"},
         "blender_do": {"commands": "scene"},
-        "blender_inspect": {"object_name": "Cube"},
+        "blender_scene": {"json": True},
+        "blender_inspect": {"object_name": "Cube", "json": True},
         "blender_video": {"frames_dir": "out/frames", "out_file": "out/a.mp4",
                           "audio": "out/music.wav"},
         "blender_sheet": {"source": "out/frames"},
@@ -228,7 +229,8 @@ def test_tool_arguments_parse():
                           "lut": "out/look.cube", "strength": 0.5},
         "blender_import": {"file": "out/a.fbx", "size": 2.0, "at": "1,0,0",
                            "model_name": "Car", "no_ground": True, "look": "out/car.png"},
-        "blender_stats": {"reset": True, "by_command": True, "budget": 1000},
+        "blender_stats": {"reset": True, "by_command": True, "budget": 1000,
+                           "json": True},
         "blender_criteria": {"lines": ["Ball visible in shot 2"], "clear": True},
         "blender_shotlist": {},
         "blender_storyboard": {"file": "out/board.jpg", "width": 200, "columns": 2},
@@ -289,8 +291,17 @@ def test_tool_arguments_parse():
     check("blender_look has no camera argument (look has no --camera)",
           "camera" not in look["inputSchema"]["properties"],
           str(sorted(look["inputSchema"]["properties"])))
+    json_tools = {"blender_scene", "blender_inspect", "blender_check",
+                  "blender_track", "blender_stats"}
+    without_json = sorted(name for name in json_tools
+                          if "json" not in next(tool for tool in mcp_server.TOOLS
+                                                 if tool["name"] == name)
+                          ["inputSchema"]["properties"])
+    check("the five reading tools take json", not without_json, str(without_json))
 
     cases = [
+        ("blender_scene", {"json": True}, ["--json"]),
+        ("blender_inspect", {"object_name": "Cube", "json": True}, ["--json"]),
         ("blender_still", {"file": "out/a.png", "frame": 3, "transparent": True},
          ["--frame", "3", "--transparent"]),
         ("blender_export", {"file": "out/a.glb", "objects": "Box*", "no_modifiers": True,
@@ -310,6 +321,7 @@ def test_tool_arguments_parse():
         ("blender_track", {"pattern": "Ball", "start": 1, "end": 4, "step": 2,
                            "csv": "out/t.csv"},
          ["--start", "1", "--end", "4", "--step", "2", "--csv", "out/t.csv"]),
+        ("blender_track", {"pattern": "Ball", "json": True}, ["--json"]),
         ("blender_simulate", {"detach": True, "apply": "", "force": True},
          ["--detach", "--apply", "--force"]),
         ("blender_concat", {"videos": ["a.mp4", "b.mp4"], "out_file": "film.mp4",
@@ -328,8 +340,9 @@ def test_tool_arguments_parse():
                             "model_name": "Car", "no_ground": True, "look": "car.png"},
          ["--size", "2", "--at", "1,0,0", "--name", "Car", "--no-ground", "--look",
           "car.png"]),
-        ("blender_stats", {"reset": True, "by_command": True, "budget": 1000},
-         ["--reset", "--by-command", "--budget", "1000"]),
+        ("blender_stats", {"reset": True, "by_command": True, "budget": 1000,
+                           "json": True},
+         ["--reset", "--by-command", "--budget", "1000", "--json"]),
         ("blender_criteria", {"lines": ["Ball"], "clear": True}, ["Ball", "--clear"]),
         ("blender_storyboard", {"file": "b.jpg", "width": 200, "columns": 2},
          ["--width", "200", "--columns", "2"]),
@@ -338,6 +351,10 @@ def test_tool_arguments_parse():
          ["--from", "2", "--timeout", "30"]),
         ("blender_init", {"directory": "work", "agent": "cursor", "force": True},
          ["--agent", "cursor", "--force"]),
+                           "audio": "out/a.mp4", "json": True},
+         ["--video", "out/a.mp4", "--audio", "out/a.mp4", "--json"]),
+        ("blender_check", {"video": "out/a.mp4", "audio": True},
+         ["--video", "out/a.mp4", "--audio"]),
         ("blender_audio", {"file": "m.wav", "expect": 12.0}, ["--expect", "12.0"]),
         ("blender_waveform", {"file": "m.wav", "out_file": "w.png", "width": 480,
                               "height": 120}, ["--width", "480", "--height", "120"]),

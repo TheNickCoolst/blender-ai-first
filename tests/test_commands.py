@@ -176,6 +176,30 @@ def test_scene():
           "Box mesh at (0, 0, 1) hidden\n" in text, short(text))
     run("bpy.data.objects['Box'].hide_render = False\nlight.animation_data_clear()\n"
         "light.data.animation_data_clear()\nlight.data.energy = 3")
+    code, text = cli("scene", "--json")
+    facts = json.loads(text) if code == 0 else {}
+    ball = next((ob for ob in facts.get("objects", []) if ob["name"] == "Ball"), {})
+    check("scene --json gives frames, fps and Ball as fields",
+          facts.get("frames") == [1, 8] and facts.get("fps") == 24 and
+          ball.get("location") == [2.5, 0, 1] and ball.get("animated") == [1, 8],
+          short(str(text)))
+    code, text = cli("inspect", "Ball", "--json")
+    facts = json.loads(text) if code == 0 else {}
+    check("inspect --json gives the object's facts as fields",
+          code == 0 and facts["objects"][0]["name"] == "Ball" and
+          facts["objects"][0]["type"] == "mesh" and
+          facts["objects"][0]["vertices"] > 0, short(str(text)))
+    code, text = cli("track", "Ball", "--start", "1", "--end", "3", "--json")
+    facts = json.loads(text) if code == 0 else {}
+    rows = facts.get("objects", [{}])[0].get("frames", [])
+    check("track --json gives a row per frame, the first without speed",
+          code == 0 and [row["frame"] for row in rows] == [1, 2, 3] and
+          rows[0]["speed"] is None and rows[1]["speed"] != 0, short(str(text)))
+    code, text = cli("check", "--json")
+    facts = json.loads(text) if text.startswith("{") else {}
+    check("check --json is one object whose ok matches the exit code",
+          facts.get("ok") == (code == 0) and isinstance(facts.get("problems"), list),
+          short(str(text)))
 
 
 def test_render(work):
@@ -284,6 +308,11 @@ def test_stats():
     check("stats --reset prints the count so far in one line",
           code == 0 and text.count("\n") == 1 and "requests to Blender" in text, short(str(text)))
     check("and sets it to zero", all(number == 0 for number in usage().values()), str(usage()))
+    code, text = cli("stats", "--json")
+    facts = json.loads(text) if code == 0 else {}
+    check("stats --json is one object with the counts",
+          facts.get("commands") == 0 and facts.get("tokens") == 0 and
+          facts.get("budget") is None, short(str(text)))
     cli("ping")
     counts = usage()
     check("a fresh count starts after it", counts["commands"] == 1 and counts["requests"] == 1,

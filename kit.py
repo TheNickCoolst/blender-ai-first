@@ -44,8 +44,9 @@ assign is yours (back: key = _aif["key"]).
       scene goes back to how it was before; stderr says what it changed: + added, - removed,
       ~ moved, Box.001 copies (did it run twice?); --quiet: not that; --dry: what it would
       change, then the scene goes back
-  stats [--reset] [--by-command] [--budget TOKENS]   your cost so far; --reset: count from
-      zero; --by-command: per command; --budget: told at 50, 80, 100% of it
+  stats [--reset] [--by-command] [--budget TOKENS] [--json]   your cost so far; --reset:
+      count from zero; --by-command: per command; --budget: told at 50, 80, 100% of it;
+      --json: the counts as JSON
   do "CMD; CMD ..."   several commands in one call: one process and connection, and you write
       python3 client.py once; stops at the first that fails; A || B: B only if A failed;
       try CMD: go on if CMD fails
@@ -401,8 +402,9 @@ Moves add up on the camera's motion (chase() keys its own); an aimed one stays a
       twice as long; or frames=(1, 48), to=(1, 96); markers and the range follow
   layer(ob, name=None, blend="REPLACE")   its keys now on a layer of their own, new keys go
       on top: key only what changes there (location_z=), the rest comes from below
-  track NAME [--start N] [--end N] [--step N] [--csv FILE]   where objects are frame by
-      frame: x y z, the lowest point, speed per second; motion checked by numbers
+  track NAME [--start N] [--end N] [--step N] [--csv FILE] [--json]   where objects are
+      frame by frame: x y z, the lowest point, speed per second; motion checked by numbers;
+      --json: the same rows as JSON (not with --csv)
 ## motion: ready-made motion of objects
   ease(ob, style="in-out", path=None)   how every key of ob (path: those) goes to the next:
       linear in out in-out smooth back bounce elastic constant
@@ -584,9 +586,11 @@ Rain, snow, clouds: help outdoors.
   grade SRC OUT --lut FILE.cube [--strength 1]   rendered frames (a folder) or a picture
       through a 3D LUT as graders and cameras make them; OUT a folder or a file
 ## check: see the scene and find problems
-  scene [--diff NAME] [--text FILE]   the scene in short; --diff: changes since checkpoint NAME
-      or a --text FILE; --text: a line per object and material, for git
-  inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
+  scene [--diff NAME] [--text FILE] [--json]   the scene in short; --diff: changes since
+      checkpoint NAME or a --text FILE; --text: a line per object and material, for git;
+      --json: frames, render settings and objects as JSON (not with --diff or --text)
+  inspect NAME [--why] [--json]   facts about objects (* and ? work); --why: why seen or
+      not; --json: the facts as JSON (not with --why)
   visible [--frame N]   each object's share of the picture (%), what hides behind others
   imgstats FILE [--at X Y]   brightness, contrast, % white, % black, saturation, noise;
       --at: color at pixel X Y, y from the top
@@ -17578,6 +17582,19 @@ def _vec(values):
     return "(" + ", ".join(_num(v) for v in values) + ")"
 
 
+def _json_num(value, digits=6):
+    """A number for --json: rounded, None when it is not a finite number. JSON has no NaN:
+    an agent's parser would refuse the whole answer."""
+    value = float(value)
+    return round(value, digits) if math.isfinite(value) else None
+
+
+def _json_frame(value):
+    """A frame for --json: a whole number when it is one, else a short number."""
+    value = float(value)
+    return int(value) if value.is_integer() else _json_num(value, 3)
+
+
 def _type_name(item):
     """"Ink (Solidify)" for a modifier or constraint, just the name when it says the type."""
     kind = item.bl_rna.properties["type"].enum_items[item.type].name
@@ -17593,6 +17610,17 @@ def _animated(owner, prefix=""):
         low, high = spans.get(curve.data_path, (start, end))
         spans[curve.data_path] = (min(low, start), max(high, end))
     return [prefix + path + " " + _num(low) + ("" if high == low else "-" + _num(high))
+            for path, (low, high) in spans.items()]
+
+
+def _animated_facts(owner, prefix=""):
+    """[{"path": "location", "frames": [1, 24]}]: what is animated, as fields for --json."""
+    spans = {}
+    for curve in _fcurves(owner) if hasattr(owner, "animation_data") else ():
+        start, end = curve.range()
+        low, high = spans.get(curve.data_path, (start, end))
+        spans[curve.data_path] = (min(low, start), max(high, end))
+    return [{"path": prefix + path, "frames": [_json_frame(low), _json_frame(high)]}
             for path, (low, high) in spans.items()]
 
 
@@ -17734,18 +17762,85 @@ def _facts(ob):
     return lines
 
 
-def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
+def _facts_json(ob):
+    """The values of _facts as fields for --json: what has its default value is left out."""
+    data = {"name": ob.name, "type": ob.type.lower(),
+            "location": [_json_num(v) for v in ob.matrix_world.translation]}
+    if len(ob.rotation_mode) == 3:
+        rotation = ob.rotation_euler
+    else:
+        rotation = ob.matrix_basis.to_quaternion().to_euler()
+    # A tracking constraint replaces the rotation, its own value would only mislead.
+    if any(abs(a) > 1e-5 for a in rotation) and _aim(ob) is None:
+        data["rotation_deg"] = [_json_num(math.degrees(a)) for a in rotation]
+    if any(abs(s - 1) > 1e-5 for s in ob.scale):
+        data["scale"] = [_json_num(v) for v in ob.scale]
+    if ob.type in _GEOMETRY_TYPES and any(ob.dimensions):
+        data["dimensions"] = [_json_num(v) for v in ob.dimensions]
+        data["bottom_z"] = _json_num(_lowest_z(ob))
+    if ob.parent:
+        data["parent"] = ob.parent.name
+    if ob.type == 'LIGHT':
+        data["light"] = {"type": ob.data.type.lower(),
+                         "energy": _json_num(ob.data.energy)}
+    elif ob.type == 'CAMERA':
+        camera = {"type": ob.data.type.lower(),
+                  "scene_camera": bpy.context.scene.camera == ob}
+        if ob.data.type == 'PERSP':
+            camera["lens_mm"] = _json_num(ob.data.lens)
+        else:
+            camera["ortho_scale"] = _json_num(ob.data.ortho_scale)
+        data["camera"] = camera
+    if ob.type == 'MESH':
+        data["vertices"] = len(ob.data.vertices)
+        data["faces"] = len(ob.data.polygons)
+    if ob.material_slots:
+        data["materials"] = [slot.material.name if slot.material else None
+                             for slot in ob.material_slots]
+    elif ob.type in _GEOMETRY_TYPES:
+        data["materials"] = []
+    if ob.modifiers:
+        data["modifiers"] = [{"name": mod.name, "type": mod.type.lower(),
+                              "render": bool(mod.show_render)} for mod in ob.modifiers]
+    if ob.constraints:
+        data["constraints"] = [{"name": con.name, "type": con.type.lower(),
+                                "target": getattr(getattr(con, "target", None), "name", None),
+                                "muted": bool(con.mute)} for con in ob.constraints]
+    shown = ob.name in bpy.context.view_layer.objects and not ob.hide_get()
+    hidden = [where for where, hide in (("render", ob.hide_render),
+                                        ("viewport", ob.hide_viewport or not shown)) if hide]
+    if hidden:
+        data["hidden"] = hidden
+    facing = _facing(ob)
+    if facing is not None:
+        front, seen = facing
+        data["front"] = {"direction": [_json_num(v) for v in front],
+                         "toward": _compass(front),
+                         "hit": None if seen is None else {
+                             "name": seen[0], "meters": _json_num(seen[1])}}
+    paths = _animated_facts(ob) + _animated_facts(ob.data, "data.")
+    if paths:
+        data["animated"] = paths
+    return data
+
+
+def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False, as_json=False):
     """Where objects are, frame by frame: world position, the lowest point of what renders
     (z), and the speed in units per second, for motion checked by numbers. csv: every frame
-    (step 1 unless given), all objects, as comma separated rows. Returns [found, text]."""
+    (step 1 unless given), all objects, as comma separated rows. as_json: the same facts as
+    fields instead of text. Returns [found, text or object]."""
     import fnmatch
     scene = bpy.context.scene
     obs = [ob for ob in scene.objects if fnmatch.fnmatchcase(ob.name, pattern)]
     if not obs:
         import difflib
         close = difflib.get_close_matches(pattern, [ob.name for ob in scene.objects], 3)
-        return [False, "no object {:s}{:s}".format(
-            pattern, ", close: " + ", ".join(close) if close else "")]
+        text = "no object {:s}{:s}".format(
+            pattern, ", close: " + ", ".join(close) if close else "")
+        if as_json:
+            return [False, {"pattern": pattern, "found": False, "error": text,
+                            "close": close}]
+        return [False, text]
     start = scene.frame_start if start is None else start
     end = scene.frame_end if end is None else end
     if step is None:
@@ -17758,31 +17853,44 @@ def aif_track(pattern, start=None, end=None, step=None, limit=24, csv=False):
     fps = scene.render.fps / scene.render.fps_base
     now = scene.frame_current
     lines = ["object,frame,x,y,z,bottom,speed"] if csv else []
+    rows = []
     try:
         for ob in obs if csv else obs[:4]:
             if not csv:
                 lines.append("{:s}: frame x y z bottom speed".format(ob.name))
-            last = None
+            last, shown = None, []
             for number in frames[:limit]:
                 scene.frame_set(number)
                 place = ob.matrix_world.translation.copy()
                 bottom = _lowest_z(ob)
-                speed = "" if last is None else _num(
-                    (place - last[1]).length / ((number - last[0]) / fps))
+                away = None if last is None else (place - last[1]).length / (
+                    (number - last[0]) / fps)
                 if csv:
                     lines.append("{:s},{:d},{:.6g},{:.6g},{:.6g},{:s},{:s}".format(
                         '"{:s}"'.format(ob.name.replace('"', '""')) if "," in ob.name or
                         '"' in ob.name else ob.name, number, place.x, place.y, place.z,
-                        "" if bottom is None else "{:.6g}".format(bottom), "" if last is None
-                        else "{:.6g}".format((place - last[1]).length /
-                                             ((number - last[0]) / fps))))
+                        "" if bottom is None else "{:.6g}".format(bottom),
+                        "" if away is None else "{:.6g}".format(away)))
                 else:
                     lines.append("  {:d} {:s} {:s} {:s} {:s} {:s}".format(
                         number, _num(place.x), _num(place.y), _num(place.z),
-                        "-" if bottom is None else _num(bottom), speed).rstrip())
+                        "-" if bottom is None else _num(bottom),
+                        "" if away is None else _num(away)).rstrip())
+                    if as_json:
+                        shown.append({"frame": number, "x": _json_num(place.x),
+                                      "y": _json_num(place.y), "z": _json_num(place.z),
+                                      "bottom": None if bottom is None else _json_num(bottom),
+                                      "speed": None if away is None else _json_num(away)})
                 last = (number, place)
+            if as_json and not csv:
+                rows.append({"name": ob.name, "frames": shown})
     finally:
         scene.frame_set(now)
+    if as_json and not csv:
+        return [True, {"pattern": pattern, "found": True, "fps": _json_num(fps),
+                       "start": start, "end": end, "step": step, "objects": rows,
+                       "more_objects": max(0, len(obs) - 4),
+                       "more_frames": 0 if limit is None else max(0, len(frames) - limit)}]
     if len(obs) > 4 and not csv:
         lines.append("... and {:d} more objects".format(len(obs) - 4))
     return [True, "\n".join(lines) + ("\n" if csv else "")]
@@ -19232,10 +19340,11 @@ def aif_measure(first, second, third=None):
     return "\n".join(lines)
 
 
-def aif_inspect(pattern, limit=8):
+def aif_inspect(pattern, limit=8, as_json=False):
     """Facts about the objects whose names match the pattern (* and ? work).
 
     Returns [found, text]. Without a match the text is one line with names that come close.
+    as_json: the same facts as fields instead of text.
     """
     import difflib
     import fnmatch
@@ -19247,11 +19356,22 @@ def aif_inspect(pattern, limit=8):
     matches = [name for name in names if fnmatch.fnmatchcase(name, pattern)]
     if not matches:
         close = difflib.get_close_matches(re.sub(r"[*?\[\]]", "", pattern), names, 3)
-        return [False, "no object {:s}{:s}".format(
-            pattern, ", close: " + ", ".join(close) if close else "")]
-    lines = []
+        text = "no object {:s}{:s}".format(
+            pattern, ", close: " + ", ".join(close) if close else "")
+        if as_json:
+            return [False, {"pattern": pattern, "found": False, "error": text,
+                            "close": close}]
+        return [False, text]
+    lines, objects = [], []
     for name in matches[:limit]:
-        lines += _facts(scene.objects[name])
+        ob = scene.objects[name]
+        if as_json:
+            objects.append(_facts_json(ob))
+        else:
+            lines += _facts(ob)
+    if as_json:
+        return [True, {"pattern": pattern, "found": True, "objects": objects,
+                       "more": max(0, len(matches) - limit)}]
     if len(matches) > limit:
         lines.append("... and {:d} more".format(len(matches) - limit))
     return [True, "\n".join(lines)]
@@ -21055,9 +21175,10 @@ def aif_scene_diff(path, name, limit=25, is_file=False):
     return "\n".join([head] + lines)
 
 
-def aif_summary(limit=25):
+def aif_summary(limit=25, as_json=False):
     """The scene in a few short lines: frames and render settings once, then a line per name,
-    with the frames of the first and the last key of what is animated. At the current frame."""
+    with the frames of the first and the last key of what is animated. At the current frame.
+    as_json: the same facts as fields instead of text."""
     scene = bpy.context.scene
     render = scene.render
     # Where animated objects are at this frame, not where the last key put them.
@@ -21073,6 +21194,7 @@ def aif_summary(limit=25):
     groups = {}
     for ob in scene.objects:
         groups.setdefault(ob.name.split(".")[0], []).append(ob)
+    objects = []
     for name, obs in list(groups.items())[:limit]:
         ob = obs[0]
         # In the world: the location of a child is relative to its parent.
@@ -21086,8 +21208,25 @@ def aif_summary(limit=25):
         if ob.hide_render:
             text += " hidden"
         lines.append(text)
+        if as_json:
+            entry = {"name": name, "type": ob.type.lower(), "count": len(obs),
+                     "location": [_json_num(v) for v in ob.matrix_world.translation]}
+            if keys:
+                entry["animated"] = [_json_frame(keys[0]), _json_frame(keys[1])]
+            if ob.hide_render:
+                entry["hidden"] = True
+            objects.append(entry)
     if len(groups) > limit:
         lines.append("... and {:d} more names".format(len(groups) - limit))
+    if as_json:
+        return {"frames": [int(scene.frame_start), int(scene.frame_end)],
+                "fps": _json_num(render.fps / render.fps_base),
+                "current": int(scene.frame_current),
+                "resolution": [int(render.resolution_x), int(render.resolution_y)],
+                "scale": int(render.resolution_percentage),
+                "engine": render.engine.replace("BLENDER_", "").lower(),
+                "camera": scene.camera.name if scene.camera else None,
+                "objects": objects, "more": max(0, len(groups) - limit)}
     return "\n".join(lines) if groups else lines[0] + "\nno objects"
 
 

@@ -203,6 +203,7 @@ TOOLS = [
         "name": "blender_scene",
         "description": "Get a compact text overview of objects, cameras, lights, materials, and frame range.",
         "inputSchema": _schema({
+            "json": {"type": "boolean", "description": "Machine-readable JSON output (--json)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }),
     },
@@ -211,6 +212,7 @@ TOOLS = [
         "description": "Inspect detailed transform, bounds, modifiers, and materials of a named object.",
         "inputSchema": _schema({
             "object_name": {"type": "string", "description": "Exact Blender object name to inspect."},
+            "json": {"type": "boolean", "description": "The facts as JSON (--json)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }, required=["object_name"]),
     },
@@ -483,6 +485,7 @@ TOOLS = [
             "end": {"type": "integer", "description": "Last frame (--end)."},
             "step": {"type": "integer", "description": "Every Nth frame (--step)."},
             "csv": {"type": "string", "description": "Every frame into this file (--csv)."},
+            "json": {"type": "boolean", "description": "The same rows as JSON (--json)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }, required=["pattern"]),
     },
@@ -595,6 +598,7 @@ TOOLS = [
             "by_command": {"type": "boolean",
                            "description": "Which commands cost what (--by-command)."},
             "budget": {"type": "integer", "description": "Warn at 50, 80 and 100 percent (--budget)."},
+            "json": {"type": "boolean", "description": "The counts as JSON (--json)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }),
     },
@@ -877,13 +881,14 @@ def _build_cli_args(tool_name, arguments):
         return ["do"] + _name_flag(args) + [str(commands)], None
 
     if tool_name == "blender_scene":
-        return ["scene"] + _name_flag(args), None
+        return ["scene"] + _name_flag(args) + (["--json"] if args.get("json") else []), None
 
     if tool_name == "blender_inspect":
         obj = args.get("object_name")
         if not obj:
             raise ValueError("blender_inspect requires 'object_name'")
-        return ["inspect"] + _name_flag(args) + [str(obj)], None
+        return (["inspect"] + _name_flag(args) + [str(obj)] +
+                (["--json"] if args.get("json") else [])), None
 
     if tool_name == "blender_look":
         path = str(args.get("path") or "out/look.jpg")
@@ -1140,6 +1145,8 @@ def _build_cli_args(tool_name, arguments):
                 cmd += [flag, str(args[key])]
         if args.get("csv"):
             cmd += ["--csv", str(args["csv"])]
+        if args.get("json"):
+            cmd.append("--json")
         return cmd, None
 
     if tool_name == "blender_simulate":
@@ -1233,6 +1240,8 @@ def _build_cli_args(tool_name, arguments):
             cmd.append("--by-command")
         if args.get("budget") is not None:
             cmd += ["--budget", str(args["budget"])]
+        if args.get("json"):
+            cmd.append("--json")
         return cmd, None
 
     if tool_name == "blender_criteria":

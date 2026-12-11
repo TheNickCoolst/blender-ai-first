@@ -1585,6 +1585,21 @@ class Usage:
                         round(100 * self.tokens(data) / budget), budget) if budget else "",
                     **data)
 
+    def facts(self, by_command=False):
+        """The counts as a dict for stats --json: the tokens, and the budget if one is set."""
+        data = self.read()
+        budget = int(self.raw().get("budget") or 0)
+        used = self.tokens(data)
+        facts = dict(data, tokens=used, image_tokens=round(data["pixels"] / 784),
+                     budget=budget or None,
+                     percent=round(100 * used / budget) if budget else None)
+        if by_command:
+            facts["by_command"] = {
+                name: {"commands": row[0], "written": row[1], "read": row[2],
+                       "pixels": row[3]}
+                for name, row in self.by_command().items()}
+        return facts
+
 
 class Output:
     """Prints and counts what the agent gets to read.
@@ -3143,6 +3158,7 @@ def build_parser():
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
     scene.add_argument("--text", metavar="FILE", help="the scene as text for git: a line each")
+    scene.add_argument("--json", action="store_true", help="the same facts as JSON for agents")
     commands.add_parser("gc", help="remove data nothing uses, memory comes back")
     history = commands.add_parser("history", help="the steps that worked, as replay runs them")
     history.add_argument("count", nargs="?", type=int, default=20, metavar="N",
@@ -3159,6 +3175,7 @@ def build_parser():
     stats.add_argument("--by-command", action="store_true", help="which commands cost what")
     stats.add_argument("--budget", type=int, metavar="TOKENS",
                        help="warn at 50, 80 and 100 percent of it; 0: no budget")
+    stats.add_argument("--json", action="store_true", help="the counts as JSON for agents")
 
     batch = commands.add_parser("do", help="several commands in one call")
     batch.add_argument("commands", help='"scene; check; look out/a.jpg --fast"')
@@ -3208,7 +3225,8 @@ def build_parser():
     inspect = commands.add_parser("inspect", help="facts about objects, defaults left out")
     inspect.add_argument("name", help="object name, * and ? work")
     inspect.add_argument("--why", action="store_true", help="why it is or is not seen in "
-                         "the camera's picture")
+                       "the camera's picture")
+    inspect.add_argument("--json", action="store_true", help="the facts as JSON for agents")
 
     track = commands.add_parser("track", help="where objects are, frame by frame")
     track.add_argument("name", help="object name, * and ? work")
@@ -3217,6 +3235,7 @@ def build_parser():
     track.add_argument("--step", type=positive)
     track.add_argument("--csv", metavar="FILE", help="every frame of every object, comma "
                        "separated, into FILE")
+    track.add_argument("--json", action="store_true", help="the same rows as JSON for agents")
 
     importer = commands.add_parser("import", help="a model file in, scaled and on the ground")
     importer.add_argument("file")
@@ -3918,13 +3937,18 @@ def command(args, blender, out, stdin):
     elif name == "scene" and args.diff and args.text:
         out("scene: --diff or --text, not both", sys.stderr)
         return 2, 0
+    elif name == "scene" and args.json and (args.diff or args.text):
+        out("scene --json: not with --diff or --text", sys.stderr)
+        return 2, 0
     elif name == "scene" and args.diff:
         return scene_diff(blender, out, args.diff), 0
     elif name == "scene" and args.text:
         out("{:s}: {:s}".format(args.text, blender.run("result = _aif['aif_scene_text']({!r})"
                                                          .format(target(args.text)), kit=True)))
     elif name == "scene":
-        out(blender.run("result = _aif['aif_summary']()", kit=True))
+        facts = blender.run("result = _aif['aif_summary']({:s})".format(
+            "as_json=True" if args.json else ""), kit=True)
+        out(json_line(facts) if args.json else facts)
     elif name == "vars":
         out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":
@@ -3945,23 +3969,36 @@ def command(args, blender, out, stdin):
         out.picture(args.file, blender.run(
             "result = _aif['aif_preview']({!r}, {:d}, {:d}, {:d})".format(
                 target(args.file), args.count, args.columns, args.width), kit=True))
+    elif name == "inspect" and args.json and args.why:
+        out("inspect --json: not with --why", sys.stderr)
+        return 2, 0
     elif name == "inspect" and args.why:
         out("\n".join(blender.run("result = _aif['aif_why']({!r})".format(args.name), kit=True)))
     elif name == "inspect":
-        found, text = blender.run("result = _aif['aif_inspect']({!r})".format(args.name),
-                                  kit=True)
-        out(text, None if found else sys.stderr)
+        found, facts = blender.run("result = _aif['aif_inspect']({!r}{:s})".format(
+            args.name, ", as_json=True" if args.json else ""), kit=True)
+        if args.json:
+            out(json_line(facts))
+            return (0 if found else 1), 0
+        out(facts, None if found else sys.stderr)
         return (0 if found else 1), 0
+    elif name == "track" and args.json and args.csv:
+        out("track --json: not with --csv", sys.stderr)
+        return 2, 0
     elif name == "track":
-        found, text = blender.run(
-            "result = _aif['aif_track']({!r}, {!r}, {!r}, {!r}, csv={!r})".format(
-                args.name, args.start, args.end, args.step, bool(args.csv)), kit=True)
+        found, facts = blender.run(
+            "result = _aif['aif_track']({!r}, {!r}, {!r}, {!r}, csv={!r}{:s})".format(
+                args.name, args.start, args.end, args.step, bool(args.csv),
+                ", as_json=True" if args.json else ""), kit=True)
+        if args.json:
+            out(json_line(facts))
+            return (0 if found else 1), 0
         if found and args.csv:
             with open(target(args.csv), "w") as f:
-                f.write(text)
-            out("{:d} rows to {:s}".format(text.count("\n") - 1, args.csv))
+                f.write(facts)
+            out("{:d} rows to {:s}".format(facts.count("\n") - 1, args.csv))
             return 0, 0
-        out(text, None if found else sys.stderr)
+        out(facts, None if found else sys.stderr)
         return (0 if found else 1), 0
     elif name == "import":
         try:
@@ -5657,7 +5694,10 @@ def main_command(args, argv, out, stdin):
                 print("stats --budget takes tokens, 0 or more", file=sys.stderr)
                 return 2
             usage.set_budget(args.budget)
-        print(usage.text_by_command() if args.by_command else usage.text())
+        if args.json:
+            print(json_line(usage.facts(by_command=args.by_command)))
+        else:
+            print(usage.text_by_command() if args.by_command else usage.text())
         if args.reset:
             usage.reset()
         return 0
