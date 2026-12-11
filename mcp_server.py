@@ -124,6 +124,14 @@ def _name_flag(arguments):
     return ["--name", str(name)] if name else []
 
 
+def _name_before_command(cli_args):
+    """--name is a global option of client.py: it goes before the command, or the client
+    refuses the call with 'unrecognized arguments'. _name_flag() adds it after the command."""
+    if len(cli_args) >= 3 and cli_args[1] == "--name":
+        return cli_args[1:3] + cli_args[:1] + cli_args[3:]
+    return cli_args
+
+
 def _schema(properties=None, required=None):
     obj = {"type": "object", "properties": properties or {}, "additionalProperties": False}
     if required:
@@ -213,7 +221,6 @@ TOOLS = [
             "path": {"type": "string", "description": "Output image path (default: out/look.jpg)."},
             "fast": {"type": "boolean", "description": "Fast layout preview (--fast)."},
             "frame": {"type": "integer", "description": "Frame number to render (--frame)."},
-            "camera": {"type": "string", "description": "Camera object name (--camera)."},
             "views": {"type": "boolean", "description": "Render multi-angle overview (--views)."},
             "include_image": {"type": "boolean", "description": "Attach rendered image inline (default: true)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
@@ -237,6 +244,69 @@ TOOLS = [
         }),
     },
     {
+        "name": "blender_visible",
+        "description": "Show how much of the picture each object covers and what hides it.",
+        "inputSchema": _schema({
+            "frame": {"type": "integer", "description": "Frame number (--frame)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_measure",
+        "description": "Measure the gap, overlap or angle between two or three objects.",
+        "inputSchema": _schema({
+            "first": {"type": "string", "description": "First object name."},
+            "second": {"type": "string", "description": "Second object name."},
+            "third": {"type": "string", "description": "Angle at the second one (optional)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["first", "second"]),
+    },
+    {
+        "name": "blender_imgstats",
+        "description": "Read brightness, contrast, saturation and noise of a picture as numbers.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Picture file to measure."},
+            "at": {"type": "array", "items": {"type": "integer"},
+                   "minItems": 2, "maxItems": 2,
+                   "description": "Pixel X Y for its color, y from the top (--at)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_diff",
+        "description": "Compare two pictures: how much changed, where, and a picture of it.",
+        "inputSchema": _schema({
+            "first": {"type": "string", "description": "First picture."},
+            "second": {"type": "string", "description": "Second picture."},
+            "out": {"type": "string", "description": "Picture of the change (--out)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["first", "second"]),
+    },
+    {
+        "name": "blender_pick",
+        "description": "Say which object is at a pixel of a look picture, with point and material.",
+        "inputSchema": _schema({
+            "x": {"type": "integer", "description": "Pixel X."},
+            "y": {"type": "integer", "description": "Pixel Y, from the top."},
+            "frame": {"type": "integer", "description": "Frame number (--frame)."},
+            "width": {"type": "integer", "description": "Width of the look picture (--width, 480)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["x", "y"]),
+    },
+    {
+        "name": "blender_preview",
+        "description": "Show frames of the animation in one small picture, fast, as look --fast.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Output picture (e.g. out/preview.jpg)."},
+            "count": {"type": "integer", "description": "How many frames (--count, 8)."},
+            "columns": {"type": "integer", "description": "Columns (--columns, 4)."},
+            "width": {"type": "integer", "description": "Width of one frame (--width, 240)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach the picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
         "name": "blender_render",
         "description": "Render animation frames to a directory (incremental by default; hands off long renders).",
         "inputSchema": _schema({
@@ -256,7 +326,8 @@ TOOLS = [
             "frames_dir": {"type": "string", "description": "Input frames directory (e.g. out/frames)."},
             "out_file": {"type": "string", "description": "Output video file path (e.g. out/film.mp4)."},
             "fps": {"type": "number", "description": "Optional frames per second (--fps)."},
-            "audio": {"type": "boolean", "description": "Include scene audio (--audio)."},
+            "audio": {"type": "string",
+                      "description": "Sound file under the video (--audio FILE)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }, required=["frames_dir", "out_file"]),
     },
@@ -272,6 +343,52 @@ TOOLS = [
         }, required=["source"]),
     },
     {
+        "name": "blender_still",
+        "description": "Render one frame at full size; PNG, JPG and WebP come back inline.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Picture (.png .jpg .webp .tif .exr)."},
+            "frame": {"type": "integer", "description": "Frame number (--frame)."},
+            "transparent": {"type": "boolean", "description": "No background (--transparent)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach the picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_export",
+        "description": "Write objects to a model file, read it back; --for a game engine or print.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Model file (.glb .gltf .fbx .obj ...)."},
+            "objects": {"type": "string", "description": "Names to export, * and ? work."},
+            "no_modifiers": {"type": "boolean", "description": "Do not apply modifiers."},
+            "source": {"type": "string", "description": "Convert that model file (--from)."},
+            "look": {"type": "string", "description": "Picture of what was read back (--look)."},
+            "web": {"type": "boolean", "description": "Write a .html viewer beside a .glb."},
+            "engine": {"type": "string", "enum": ["unity", "unreal", "godot", "print"],
+                       "description": "Settings for that target (--for)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_deliver",
+        "description": "Save a .blend with every image, font and sound packed in.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Destination .blend path."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_report",
+        "description": "Write a Markdown report for the user: scene, check, pictures and cost.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The .md file to write."},
+            "frames": {"type": "string", "description": "Rendered frames to check (--frames)."},
+            "video": {"type": "string", "description": "The video to check (--video)."},
+            "steps": {"type": "integer", "description": "Last N steps listed (--steps, 30)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
         "name": "blender_save",
         "description": "Save the current Blender scene to a .blend file.",
         "inputSchema": _schema({
@@ -281,7 +398,7 @@ TOOLS = [
     },
     {
         "name": "blender_load",
-        "description": "Load a .blend file into the headless Blender session.",
+        "description": "Open a .blend file: it replaces the scene and undo starts again.",
         "inputSchema": _schema({
             "path": {"type": "string", "description": "Path to the .blend file to open."},
             "name": {"type": "string", "description": "Optional named session identifier."},
@@ -355,6 +472,248 @@ TOOLS = [
         }),
     },
     {
+        "name": "blender_track",
+        "description": "Where objects are frame by frame: position, lowest point and speed.",
+        "inputSchema": _schema({
+            "pattern": {"type": "string", "description": "Object name, * and ? work."},
+            "start": {"type": "integer", "description": "First frame (--start)."},
+            "end": {"type": "integer", "description": "Last frame (--end)."},
+            "step": {"type": "integer", "description": "Every Nth frame (--step)."},
+            "csv": {"type": "string", "description": "Every frame into this file (--csv)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["pattern"]),
+    },
+    {
+        "name": "blender_simulate",
+        "description": "Bake the simulations, here or in the background, and load a bake later.",
+        "inputSchema": _schema({
+            "detach": {"type": "boolean", "description": "Bake in a second Blender (--detach)."},
+            "apply": {"type": "string", "description": "Load the bake with this ID (--apply)."},
+            "force": {"type": "boolean", "description": "Apply though the scene changed (--force)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_concat",
+        "description": "Put videos one after the other into one film.",
+        "inputSchema": _schema({
+            "videos": {"type": "array", "minItems": 2, "items": {"type": "string"},
+                       "description": "The videos, in their order."},
+            "out_file": {"type": "string", "description": "The film to write."},
+            "audio": {"type": "string", "description": "A sound file under it (--audio)."},
+            "fade": {"type": "number", "description": "Seconds each part fades (--fade)."},
+            "quality": {"type": "string", "enum": ["lossless", "high", "medium", "low"],
+                        "description": "Quality of the film (--quality, high)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["videos", "out_file"]),
+    },
+    {
+        "name": "blender_thumbnail",
+        "description": "The frame with the most to see, cut to size; returns it inline.",
+        "inputSchema": _schema({
+            "source": {"type": "string", "description": "A folder of frames or a video."},
+            "file": {"type": "string", "description": "Output picture."},
+            "frame": {"type": "integer", "description": "This frame, not the best (--frame)."},
+            "title": {"type": "string", "description": "Large letters at the bottom (--title)."},
+            "size": {"type": "string", "description": "WIDTHxHEIGHT (--size, 1280x720)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach the picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["source", "file"]),
+    },
+    {
+        "name": "blender_inbetween",
+        "description": "Make frames between rendered frames, by motion.",
+        "inputSchema": _schema({
+            "directory": {"type": "string", "description": "The rendered frames."},
+            "out": {"type": "string", "description": "The new frames directory."},
+            "factor": {"type": "integer", "description": "2 to 8 times the frames (--factor)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["directory", "out"]),
+    },
+    {
+        "name": "blender_grade",
+        "description": "Pictures through a 3D LUT (.cube); one PNG/JPG/WebP comes back inline.",
+        "inputSchema": _schema({
+            "source": {"type": "string", "description": "A folder of frames or a picture."},
+            "out": {"type": "string", "description": "A folder, or a file for one picture."},
+            "lut": {"type": "string", "description": "The .cube file (--lut)."},
+            "strength": {"type": "number", "description": "0 to 1 (--strength, 1)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach one picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["source", "out", "lut"]),
+    },
+    {
+        "name": "blender_import",
+        "description": "Import a model file, scaled and on the ground; option probe or look.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The model file."},
+            "size": {"type": "number", "description": "The largest side, in meters (--size)."},
+            "at": {"type": "string", "description": "Position X,Y,Z (--at, 0,0,0)."},
+            "model_name": {"type": "string", "description": "Name for what comes in (--name)."},
+            "no_ground": {"type": "boolean", "description": "Leave its height (--no-ground)."},
+            "probe": {"type": "boolean", "description": "Only say what the file holds (--probe)."},
+            "look": {"type": "string", "description": "A picture of the model alone (--look)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_stats",
+        "description": "What the session cost the agent so far.",
+        "inputSchema": _schema({
+            "reset": {"type": "boolean", "description": "Then count from zero (--reset)."},
+            "by_command": {"type": "boolean",
+                           "description": "Which commands cost what (--by-command)."},
+            "budget": {"type": "integer", "description": "Warn at 50, 80 and 100 percent (--budget)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_criteria",
+        "description": "Criteria the scene must meet, tested by check.",
+        "inputSchema": _schema({
+            "lines": {"type": "array", "items": {"type": "string"},
+                      "description": "E.g. \"Ball visible in shot 2\"."},
+            "clear": {"type": "boolean", "description": "Drop the criteria first (--clear)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_shotlist",
+        "description": "The shot list of the scene: frames, camera, what it shows.",
+        "inputSchema": _schema({
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_storyboard",
+        "description": "The middle of each shot in one picture; returns it inline.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "Output picture."},
+            "width": {"type": "integer", "description": "Width of one shot (--width, 240)."},
+            "columns": {"type": "integer", "description": "Columns (--columns, 4)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach the picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_reset",
+        "description": "Forget your variables, keep bpy and the helpers.",
+        "inputSchema": _schema({
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_vars",
+        "description": "Your variables in Blender and what they hold.",
+        "inputSchema": _schema({
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_gc",
+        "description": "Remove data nothing uses; memory comes back.",
+        "inputSchema": _schema({
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_history",
+        "description": "The steps that worked, as replay runs them.",
+        "inputSchema": _schema({
+            "count": {"type": "integer", "description": "The last N (default 20)."},
+            "save": {"type": "string", "description": "All of them into this file (--save)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_replay",
+        "description": "Run the steps of a file again, one by one.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "A history --save file."},
+            "start": {"type": "integer", "description": "From step N on (--from, 1)."},
+            "timeout": {"type": "number", "description": "For each step (--timeout)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_restart",
+        "description": "End Blender and start a fresh one with the newest checkpoint.",
+        "inputSchema": _schema({
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_init",
+        "description": "Make an agent folder: client.py, its guide and, for Claude/Cursor, its MCP config.",
+        "inputSchema": _schema({
+            "directory": {"type": "string", "description": "The new folder (default: here)."},
+            "agent": {"type": "string",
+                      "enum": ["claude", "gemini", "cursor", "copilot", "codex", "all"],
+                      "description": "Whose guide and MCP config (--agent, claude)."},
+            "force": {"type": "boolean", "description": "Replace the files there (--force)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
+        "name": "blender_audio",
+        "description": "What a WAV holds: seconds, rate, peak, RMS, silence and clipping.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The WAV file."},
+            "expect": {"type": "number", "description": "The seconds it should have (--expect)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
+        "name": "blender_waveform",
+        "description": "The wave of a WAV as a grayscale picture; returns it inline.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The WAV file."},
+            "out_file": {"type": "string", "description": "The .png to write."},
+            "width": {"type": "integer", "description": "Width in pixels (--width, 960)."},
+            "height": {"type": "integer", "description": "Height in pixels (--height, 240)."},
+            "include_image": {"type": "boolean",
+                              "description": "Attach the picture inline (default: true)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file", "out_file"]),
+    },
+    {
+        "name": "blender_mix",
+        "description": "WAV files together into one, normalized to a peak.",
+        "inputSchema": _schema({
+            "out_file": {"type": "string", "description": "The .wav to write."},
+            "tracks": {"type": "array", "minItems": 1, "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {
+                    "file": {"type": "string", "description": "The WAV file."},
+                    "at": {"type": "number", "description": "Start at this second (default 0)."},
+                    "gain_db": {"type": "number",
+                                "description": "Louder (+) or quieter (-) in dB."}},
+                "required": ["file"]},
+                "description": "The WAV files, with an optional start and gain."},
+            "volume": {"type": "number", "description": "Peak, 0 to 1 (--volume, 0.95)."},
+            "fade": {"type": "number", "description": "Seconds in and out (--fade)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["out_file", "tracks"]),
+    },
+    {
+        "name": "blender_sfx",
+        "description": "Make a sound effect and write it as a WAV.",
+        "inputSchema": _schema({
+            "effect": {"type": "string",
+                       "enum": ["whoosh", "impact", "pop", "click", "rain", "wind", "hum",
+                                "riser", "steps"],
+                       "description": "Which effect."},
+            "out_file": {"type": "string", "description": "The .wav to write."},
+            "seconds": {"type": "number", "description": "Length (--seconds, 1)."},
+            "seed": {"type": "integer", "description": "Same seed, same sound (--seed)."},
+            "volume": {"type": "number", "description": "Peak, 0 to 1 (--volume, 0.9)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["effect", "out_file"]),
+    },
+    {
         "name": "blender_cmd",
         "description": "Run any `client.py` subcommand with raw arguments (escape hatch for advanced flags).",
         "inputSchema": _schema({
@@ -372,6 +731,24 @@ TOOLS = [
 ]
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
+
+# What `tools/list` shows by default: the steps of a normal session. The other tools stay
+# callable by name; BLENDER_AI_FIRST_MCP_TOOLS=all lists every one of them.
+CORE_TOOLS = (
+    "blender_start", "blender_stop", "blender_ping", "blender_doctor", "blender_help",
+    "blender_api", "blender_recipe", "blender_run", "blender_do", "blender_scene",
+    "blender_inspect", "blender_look", "blender_check", "blender_checkpoint",
+    "blender_restore", "blender_undo", "blender_render", "blender_still", "blender_video",
+    "blender_sheet", "blender_save", "blender_load", "blender_report", "blender_jobs",
+    "blender_wait", "blender_cmd",
+)
+
+
+def listed_tools():
+    """The tools of `tools/list`: the core set, or all with BLENDER_AI_FIRST_MCP_TOOLS=all."""
+    if os.environ.get("BLENDER_AI_FIRST_MCP_TOOLS", "").strip().lower() == "all":
+        return TOOLS
+    return [tool for tool in TOOLS if tool["name"] in CORE_TOOLS]
 
 RESOURCES = [
     {
@@ -476,8 +853,6 @@ def _build_cli_args(tool_name, arguments):
             cmd.append("--fast")
         if args.get("frame") is not None:
             cmd += ["--frame", str(args["frame"])]
-        if args.get("camera"):
-            cmd += ["--camera", str(args["camera"])]
         if args.get("views"):
             cmd.append("--views")
         include = args.get("include_image", True)
@@ -496,6 +871,69 @@ def _build_cli_args(tool_name, arguments):
         if args.get("video"):
             cmd += ["--video", str(args["video"])]
         return cmd, None
+
+    if tool_name == "blender_visible":
+        cmd = ["visible"] + _name_flag(args)
+        if args.get("frame") is not None:
+            cmd += ["--frame", str(args["frame"])]
+        return cmd, None
+
+    if tool_name == "blender_measure":
+        first, second = args.get("first"), args.get("second")
+        if not first or not second:
+            raise ValueError("blender_measure requires 'first' and 'second'")
+        cmd = ["measure"] + _name_flag(args) + [str(first), str(second)]
+        if args.get("third"):
+            cmd.append(str(args["third"]))
+        return cmd, None
+
+    if tool_name == "blender_imgstats":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_imgstats requires 'file'")
+        cmd = ["imgstats"] + _name_flag(args) + [str(path)]
+        at = args.get("at")
+        if at is not None:
+            if not isinstance(at, (list, tuple)) or len(at) != 2:
+                raise ValueError("blender_imgstats 'at' is [x, y]")
+            try:
+                x, y = int(at[0]), int(at[1])
+            except (TypeError, ValueError):
+                raise ValueError("blender_imgstats 'at' is [x, y] of integers")
+            cmd += ["--at", str(x), str(y)]
+        return cmd, None
+
+    if tool_name == "blender_diff":
+        first, second = args.get("first"), args.get("second")
+        if not first or not second:
+            raise ValueError("blender_diff requires 'first' and 'second'")
+        cmd = ["diff"] + _name_flag(args) + [str(first), str(second)]
+        change = args.get("out")
+        if change:
+            cmd += ["--out", str(change)]
+        return cmd, (str(change) if change else None)
+
+    if tool_name == "blender_pick":
+        if args.get("x") is None or args.get("y") is None:
+            raise ValueError("blender_pick requires 'x' and 'y'")
+        cmd = ["pick"] + _name_flag(args) + [str(args["x"]), str(args["y"])]
+        if args.get("frame") is not None:
+            cmd += ["--frame", str(args["frame"])]
+        if args.get("width") is not None:
+            cmd += ["--width", str(args["width"])]
+        return cmd, None
+
+    if tool_name == "blender_preview":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_preview requires 'file'")
+        cmd = ["preview"] + _name_flag(args) + [str(path)]
+        for key, flag in (("count", "--count"), ("columns", "--columns"),
+                          ("width", "--width")):
+            if args.get(key) is not None:
+                cmd += [flag, str(args[key])]
+        include = args.get("include_image", True)
+        return cmd, (str(path) if include else None)
 
     if tool_name == "blender_render":
         out_dir = str(args.get("out_dir") or "out/frames")
@@ -521,7 +959,7 @@ def _build_cli_args(tool_name, arguments):
         if args.get("fps") is not None:
             cmd += ["--fps", str(args["fps"])]
         if args.get("audio"):
-            cmd.append("--audio")
+            cmd += ["--audio", str(args["audio"])]
         return cmd, None
 
     if tool_name == "blender_sheet":
@@ -534,6 +972,58 @@ def _build_cli_args(tool_name, arguments):
             cmd.append("--shots")
         include = args.get("include_image", True)
         return cmd, (out_file if include else None)
+
+    if tool_name == "blender_still":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_still requires 'file'")
+        cmd = ["still"] + _name_flag(args) + [str(path)]
+        if args.get("frame") is not None:
+            cmd += ["--frame", str(args["frame"])]
+        if args.get("transparent"):
+            cmd.append("--transparent")
+        inline = str(path).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+        include = args.get("include_image", True) and inline
+        return cmd, (str(path) if include else None)
+
+    if tool_name == "blender_export":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_export requires 'file'")
+        cmd = ["export"] + _name_flag(args) + [str(path)]
+        if args.get("objects"):
+            cmd += ["--objects", str(args["objects"])]
+        if args.get("no_modifiers"):
+            cmd.append("--no-modifiers")
+        if args.get("source"):
+            cmd += ["--from", str(args["source"])]
+        look = args.get("look")
+        if look:
+            cmd += ["--look", str(look)]
+        if args.get("web"):
+            cmd.append("--web")
+        if args.get("engine"):
+            cmd += ["--for", str(args["engine"])]
+        return cmd, (str(look) if look else None)
+
+    if tool_name == "blender_deliver":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_deliver requires 'file'")
+        return ["deliver"] + _name_flag(args) + [str(path)], None
+
+    if tool_name == "blender_report":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_report requires 'file'")
+        cmd = ["report"] + _name_flag(args) + [str(path)]
+        if args.get("frames"):
+            cmd += ["--frames", str(args["frames"])]
+        if args.get("video"):
+            cmd += ["--video", str(args["video"])]
+        if args.get("steps") is not None:
+            cmd += ["--steps", str(args["steps"])]
+        return cmd, None
 
     if tool_name == "blender_save":
         path = args.get("path")
@@ -595,6 +1085,223 @@ def _build_cli_args(tool_name, arguments):
             cmd += ["--timeout", str(args["timeout"])]
         return cmd, None
 
+    if tool_name == "blender_track":
+        pattern = args.get("pattern")
+        if not pattern:
+            raise ValueError("blender_track requires 'pattern'")
+        cmd = ["track"] + _name_flag(args) + [str(pattern)]
+        for key, flag in (("start", "--start"), ("end", "--end"), ("step", "--step")):
+            if args.get(key) is not None:
+                cmd += [flag, str(args[key])]
+        if args.get("csv"):
+            cmd += ["--csv", str(args["csv"])]
+        return cmd, None
+
+    if tool_name == "blender_simulate":
+        cmd = ["simulate"] + _name_flag(args)
+        if args.get("detach"):
+            cmd.append("--detach")
+        if args.get("apply") is not None:
+            cmd.append("--apply")
+            if str(args["apply"]):
+                cmd.append(str(args["apply"]))
+        if args.get("force"):
+            cmd.append("--force")
+        return cmd, None
+
+    if tool_name == "blender_concat":
+        videos = args.get("videos")
+        film = args.get("out_file")
+        if not isinstance(videos, list) or len(videos) < 2 or not film:
+            raise ValueError("blender_concat requires 'videos' (2 or more) and 'out_file'")
+        cmd = ["concat"] + _name_flag(args) + [str(v) for v in videos] + [str(film)]
+        if args.get("audio"):
+            cmd += ["--audio", str(args["audio"])]
+        if args.get("fade") is not None:
+            cmd += ["--fade", str(args["fade"])]
+        if args.get("quality"):
+            cmd += ["--quality", str(args["quality"])]
+        return cmd, None
+
+    if tool_name == "blender_thumbnail":
+        source, path = args.get("source"), args.get("file")
+        if not source or not path:
+            raise ValueError("blender_thumbnail requires 'source' and 'file'")
+        cmd = ["thumbnail"] + _name_flag(args) + [str(source), str(path)]
+        if args.get("frame") is not None:
+            cmd += ["--frame", str(args["frame"])]
+        if args.get("title"):
+            cmd += ["--title", str(args["title"])]
+        if args.get("size"):
+            cmd += ["--size", str(args["size"])]
+        include = args.get("include_image", True)
+        return cmd, (str(path) if include else None)
+
+    if tool_name == "blender_inbetween":
+        directory, out = args.get("directory"), args.get("out")
+        if not directory or not out:
+            raise ValueError("blender_inbetween requires 'directory' and 'out'")
+        cmd = ["inbetween"] + _name_flag(args) + [str(directory), str(out)]
+        if args.get("factor") is not None:
+            cmd += ["--factor", str(args["factor"])]
+        return cmd, None
+
+    if tool_name == "blender_grade":
+        source, out, lut = args.get("source"), args.get("out"), args.get("lut")
+        if not source or not out or not lut:
+            raise ValueError("blender_grade requires 'source', 'out' and 'lut'")
+        cmd = ["grade"] + _name_flag(args) + [str(source), str(out), "--lut", str(lut)]
+        if args.get("strength") is not None:
+            cmd += ["--strength", str(args["strength"])]
+        image = str(out)
+        if os.path.splitext(image)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+            image = None
+        if not args.get("include_image", True):
+            image = None
+        return cmd, image
+
+    if tool_name == "blender_import":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_import requires 'file'")
+        cmd = ["import"] + _name_flag(args) + [str(path)]
+        if args.get("size") is not None:
+            cmd += ["--size", str(args["size"])]
+        if args.get("at"):
+            cmd += ["--at", str(args["at"])]
+        if args.get("model_name"):
+            cmd += ["--name", str(args["model_name"])]
+        if args.get("no_ground"):
+            cmd.append("--no-ground")
+        if args.get("probe"):
+            cmd.append("--probe")
+        if args.get("look"):
+            cmd += ["--look", str(args["look"])]
+        image = str(args["look"]) if args.get("look") and not args.get("probe") else None
+        return cmd, image
+
+    if tool_name == "blender_stats":
+        cmd = ["stats"] + _name_flag(args)
+        if args.get("reset"):
+            cmd.append("--reset")
+        if args.get("by_command"):
+            cmd.append("--by-command")
+        if args.get("budget") is not None:
+            cmd += ["--budget", str(args["budget"])]
+        return cmd, None
+
+    if tool_name == "blender_criteria":
+        lines = args.get("lines") or []
+        if not isinstance(lines, list):
+            raise ValueError("blender_criteria 'lines' is a list of strings")
+        cmd = ["criteria"] + _name_flag(args) + [str(x) for x in lines]
+        if args.get("clear"):
+            cmd.append("--clear")
+        return cmd, None
+
+    if tool_name == "blender_shotlist":
+        return ["shotlist"] + _name_flag(args), None
+
+    if tool_name == "blender_storyboard":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_storyboard requires 'file'")
+        cmd = ["storyboard"] + _name_flag(args) + [str(path)]
+        if args.get("width") is not None:
+            cmd += ["--width", str(args["width"])]
+        if args.get("columns") is not None:
+            cmd += ["--columns", str(args["columns"])]
+        include = args.get("include_image", True)
+        return cmd, (str(path) if include else None)
+
+    if tool_name in ("blender_reset", "blender_vars", "blender_gc", "blender_restart"):
+        return [tool_name[8:]] + _name_flag(args), None
+
+    if tool_name == "blender_history":
+        cmd = ["history"] + _name_flag(args)
+        if args.get("count") is not None:
+            cmd.append(str(args["count"]))
+        if args.get("save"):
+            cmd += ["--save", str(args["save"])]
+        return cmd, None
+
+    if tool_name == "blender_replay":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_replay requires 'file'")
+        cmd = ["replay"] + _name_flag(args) + [str(path)]
+        if args.get("start") is not None:
+            cmd += ["--from", str(args["start"])]
+        if args.get("timeout") is not None:
+            cmd += ["--timeout", str(args["timeout"])]
+        return cmd, None
+
+    if tool_name == "blender_init":
+        cmd = ["init"] + _name_flag(args)
+        if args.get("directory"):
+            cmd.append(str(args["directory"]))
+        if args.get("agent"):
+            cmd += ["--agent", str(args["agent"])]
+        if args.get("force"):
+            cmd.append("--force")
+        return cmd, None
+
+    if tool_name == "blender_audio":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_audio requires 'file'")
+        cmd = ["audio"] + _name_flag(args) + [str(path)]
+        if args.get("expect") is not None:
+            cmd += ["--expect", str(args["expect"])]
+        return cmd, None
+
+    if tool_name == "blender_waveform":
+        path, out_file = args.get("file"), args.get("out_file")
+        if not path or not out_file:
+            raise ValueError("blender_waveform requires 'file' and 'out_file'")
+        cmd = ["waveform"] + _name_flag(args) + [str(path), str(out_file)]
+        if args.get("width") is not None:
+            cmd += ["--width", str(args["width"])]
+        if args.get("height") is not None:
+            cmd += ["--height", str(args["height"])]
+        include = args.get("include_image", True)
+        return cmd, (str(out_file) if include else None)
+
+    if tool_name == "blender_mix":
+        tracks, out_file = args.get("tracks"), args.get("out_file")
+        if not isinstance(tracks, list) or not tracks or not out_file:
+            raise ValueError("blender_mix requires 'out_file' and 'tracks' (one or more)")
+        cmd = ["mix"] + _name_flag(args) + [str(out_file)]
+        flags = []
+        for track in tracks:
+            if not isinstance(track, dict) or not track.get("file"):
+                raise ValueError("every blender_mix track needs 'file'")
+            name = str(track["file"])
+            cmd.append(name)
+            if track.get("at") is not None:
+                flags += ["--at", "{}={}".format(name, track["at"])]
+            if track.get("gain_db") is not None:
+                flags += ["--gain", "{}={}".format(name, track["gain_db"])]
+        cmd += flags
+        if args.get("volume") is not None:
+            cmd += ["--volume", str(args["volume"])]
+        if args.get("fade") is not None:
+            cmd += ["--fade", str(args["fade"])]
+        return cmd, None
+
+    if tool_name == "blender_sfx":
+        effect, out_file = args.get("effect"), args.get("out_file")
+        if not effect or not out_file:
+            raise ValueError("blender_sfx requires 'effect' and 'out_file'")
+        cmd = ["sfx"] + _name_flag(args) + [str(effect), str(out_file)]
+        if args.get("seconds") is not None:
+            cmd += ["--seconds", str(args["seconds"])]
+        if args.get("seed") is not None:
+            cmd += ["--seed", str(args["seed"])]
+        if args.get("volume") is not None:
+            cmd += ["--volume", str(args["volume"])]
+        return cmd, None
+
     if tool_name == "blender_cmd":
         raw = args.get("args")
         if not isinstance(raw, list) or not raw:
@@ -652,7 +1359,8 @@ def handle_message(message, runner=None, workdir=None):
                 "Headless Blender for AI agents. Call blender_ping (or blender_start), "
                 "read blender_help once per session, build in small steps, inspect with "
                 "blender_look (returns inline images), verify with blender_check, and put "
-                "all outputs in out/."
+                "all outputs in out/. The list shows the core tools; set "
+                "BLENDER_AI_FIRST_MCP_TOOLS=all for every command."
             ),
         })
 
@@ -660,7 +1368,7 @@ def handle_message(message, runner=None, workdir=None):
         return _result(req_id, {})
 
     if method == "tools/list":
-        return _result(req_id, {"tools": TOOLS})
+        return _result(req_id, {"tools": listed_tools()})
 
     if method == "tools/call":
         tool_name = params.get("name")
@@ -673,6 +1381,9 @@ def handle_message(message, runner=None, workdir=None):
             cli_args, image_path = _build_cli_args(tool_name, arguments)
         except ValueError as ex:
             return _error(req_id, -32602, str(ex))
+        if tool_name != "blender_cmd":
+            # blender_cmd passes the agent's own words; every other tool is built here.
+            cli_args = _name_before_command(cli_args)
 
         exec_fn = runner or run_client
         code, output = exec_fn(cli_args, workdir=workdir)
