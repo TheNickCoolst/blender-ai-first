@@ -26,6 +26,8 @@ no human at keyboard/mouse. You perceive the scene only through commands and ren
    - Step 2: `run -c "clear(N)"` (`N` = frame count)
    - For common scenes (turntable, physics, rig, product shot, title, cloth, path), check
      `recipe` (`blender_recipe`) or declarative specs with `build FILE`.
+   - For a ready material, light or style, use `preset` (`blender_preset`): oak, steel, glass,
+     studio light, cinematic; `preset --on NAME` puts a material on an object.
 2. **Build in small, recoverable steps**:
    - Put multi-line code in `out/step.py` and run `run out/step.py` (or `run --atomic` to
      auto-rollback on error).

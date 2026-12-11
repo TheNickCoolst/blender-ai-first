@@ -22,7 +22,9 @@ python3 client.py run -c "clear(48)"          # empty, 48 frames (clear(N, fps=2
 
 Start from a recipe when the scene is a common kind: `recipe` lists turntable, drop (falling
 bodies), wave (rigged arm), night, product, title, cloth, fence, chain, lamps, path, and
-`brief` (a scene file with shots and acceptance criteria).
+`brief` (a scene file with shots and acceptance criteria). For a ready material, light or
+style, `preset` lists oak, steel, glass, studio, cinematic, noir and golden; `preset oak
+--on Table` puts a material on an object, `preset cinematic --target Subject` aims a look.
 
 ## 2. Build in small steps
 

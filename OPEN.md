@@ -42,9 +42,11 @@ streng nacheinander.
   - 208: Cloud-Rendering auf Kaggle-T4 (siehe unten)
   - 209: Webhook für fertige Videos
   - 210: die Szene als git-freundliches Textformat
-- **Welle 44 (Vorschlag, nicht beschlossen):** was Agenten noch fehlt — Ton in einem MP4
-  (`check --audio`), `film FILE`, `check --shots`. Erledigt: die vier MCP-Fehler, alle 57
-  Befehle als MCP-Werkzeuge, `init --agent` und WAV-Ton (`audio`, `waveform`, `mix`, `sfx`).
+- **Welle 44 (Vorschlag, nicht beschlossen):** was Agenten noch fehlt — `check --shots`.
+  Erledigt: Ton in einem MP4 (`audio`, `check --audio`), die vier MCP-Fehler, alle 61 Befehle
+  als MCP-Werkzeuge, `init --agent`, WAV-Ton (`audio`, `waveform`, `mix`, `sfx`), `film FILE`,
+  `trim`/`cut`, `mix --loop`/`--duck`, die Presets (`preset`: Holz, Metall, Glas, Studiolicht,
+  cinematisch) und `--json` für `scene`, `inspect`, `check`, `track` und `stats`.
   Begründung, Prüfungen und die übrigen Lücken:
   [docs/agent-needs.md](docs/agent-needs.md).
 

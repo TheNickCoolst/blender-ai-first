@@ -76,6 +76,8 @@ python3 client.py start                # the headless Blender, ready in about a 
 python3 client.py run -c "bpy.ops.wm.read_homefile(use_factory_startup=True)"  # new scene, a step of its own
 python3 client.py recipe                         # tested starting code: turntable drop wave product title cloth path ...
 python3 client.py recipe turntable --to out/step.py
+python3 client.py preset                         # ready looks: oak, steel, glass, studio, cinematic ...
+python3 client.py preset oak --on Table          # a material on an object
 python3 client.py run out/step.py                # stderr: + added, - removed, ~ moved
 python3 client.py do "scene; check; look out/look.jpg --fast"   # several commands, one call
 python3 client.py critique                       # composition by rules of thumb, with the fix

@@ -11,8 +11,8 @@ Die nächsten Lücken liegen dort, wo ein Agent nicht sehen kann (Ton), wo er ke
 - `python3 client.py help`: ein kurzer Kern (1.109 Zeichen), mit Befehlsliste und Themen 1.799
   Zeichen, etwa 450 Tokens. Der volle Nachschlageteil (682 Zeilen, 53.910 Zeichen) kommt nur
   auf Abruf. Das ist gut so. `help` braucht keine Kürzung.
-- `client.py` hat 57 Befehle. `mcp_server.py` hat 58 Werkzeuge und einen Prompt.
-- `qc.py` hat keinen Code für Ton. `bpy.data.sounds` steht nur in der Prüfung auf fremde Dateien.
+- `client.py` hat 61 Befehle. `mcp_server.py` hat 62 Werkzeuge und einen Prompt.
+- `qc.py` prüft Ton nur auf Anfrage (`check --audio`); `bpy.data.sounds` steht sonst nur in der Prüfung auf fremde Dateien.
 - `video --audio` und `concat --audio` nehmen je genau eine Datei.
 - `clientlib.py` kennt kein `--terse` und kein `explain`. `IDEAS.md` und `OPEN.md` führen beide
   als fertig, aber nur lokal. `do` kennt `try` und `||`, aber nicht `if`/`unless`.
@@ -30,10 +30,10 @@ Aufwand: S ein Tag, M einige Tage, L eine ganze Welle.
 | # | Lücke | Für wen | Aufwand | Wirkung |
 |---|---|---|---|---|
 | 1 | Der Agent hört nichts (WAV erledigt) | jede Film- und Tonarbeit | M | hoch |
-| 2 | MCP: 57 von 57 Befehlen (erledigt) | Claude Desktop, Cursor, Windsurf | S | mittel |
+| 2 | MCP: 61 von 61 Befehlen (erledigt) | Claude Desktop, Cursor, Windsurf | S | mittel |
 | 3 | Welle 41 ist fertig, aber nicht in `main` | alle, vor allem kleine Modelle | S | hoch |
 | 4 | `init` für jeden Agenten (erledigt) | jeder neue Arbeitsordner | S | hoch |
-| 5 | Ein Film ist kein Projekt | lange Filme, mehrere Szenen | M | hoch |
+| 5 | Ein Film ist ein Projekt (erledigt) | lange Filme, mehrere Szenen | M | hoch |
 | 6 | Keine Kontinuitätsprüfung über Shots | Filme mit Figuren und Requisiten | S | mittel |
 | 7 | Ein Foto kann keine Textur projizieren | Produkt, Architektur, Etiketten | M | mittel |
 | 8 | Keine Sicherheitsgrenze für fremden Code | Betrieb als Dienst | M | Entscheidung |
@@ -42,24 +42,29 @@ Aufwand: S ein Tag, M einige Tage, L eine ganze Welle.
 
 ### 1. Der Agent hört nichts
 
-**Erledigt am 11. Dezember 2026 (WAV).** `audio FILE` liest Dauer, Rate, Kanäle, Peak, RMS,
-Stille und Clipping; `E` heißt ein Defekt. `waveform FILE OUT.png` zeigt die Welle als Bild.
-`mix` legt WAVs zusammen, `sfx` macht neun Effekte. Alles ohne Blender und ohne ffmpeg.
-MP3 und OGG liest nur `_sound_samples` in Blender; `check --audio` heißt hier `audio`.
+**Erledigt am 11. Dezember 2026 (WAV und MP4).** `audio FILE` liest Dauer, Rate, Kanäle, Peak,
+RMS, Stille und Clipping; `E` heißt ein Defekt. Bei einem MP4 liest `audio` die Spur aus dem
+Container: fehlt sie, ist das E; endet sie vor dem Bild, ist das E. Mit ffmpeg prüft es auch
+Clipping. `check --audio [FILE]` prüft in Blender dieselben Fälle, die Spur wird mit Audaspace
+dekodiert. `waveform FILE OUT.png` zeigt die Welle als Bild. `mix` legt WAVs zusammen, `sfx`
+macht neun Effekte. Alles außer `check --audio` läuft ohne Blender; MP4-Clipping in `audio`
+braucht ffmpeg, sonst meldet `audio` E `audio-unchecked`.
 
 **Rest.** `music()` macht eine WAV-Datei mit Stimmung und Hintergrund (Regen, Wind, Grillen,
 Vögel). `video --audio FILE` legt genau eine Datei unter das Bild, `concat --audio` ebenso.
-Sprache kommt nur als fertige Datei des Nutzers; eine Tonspur in einem MP4 liest `audio` nicht.
-Ein stiller Film besteht weiter `check`; `audio` prüft die WAV daneben.
+Sprache kommt nur als fertige Datei des Nutzers. `check --audio` meldet eine fehlende Spur;
+`audio` und `check` prüfen sie auch in einem MP4.
 
 **Prüfung.** [tests/test_audio.py](../tests/test_audio.py) prüft Lesen und Schreiben, Mischen,
-Effekte, das Wellenbild und die Analyse. Es braucht keinen Blender.
+Effekte, das Wellenbild, die Analyse und die MP4-Spurdaten ohne Blender.
+[tests/test_qc.py](../tests/test_qc.py) prüft `check --audio` mit Blender: sauber, fehlend, zu
+kurz und Clipping.
 
 **Warum zuerst.** Ton ist die einzige Sinneslücke. Bilder prüft das Werkzeug mit vielen
-Befehlen (`look`, `imgstats`, `diff`, `critique`, `check`); Ton jetzt mit `audio` und
-`waveform`, aber noch nicht in einem MP4.
+Befehlen (`look`, `imgstats`, `diff`, `critique`, `check`); Ton jetzt mit `audio`, `waveform`
+und `check --audio`, auch in einem MP4.
 
-### 2. MCP: 57 von 57 Befehlen
+### 2. MCP: 61 von 61 Befehlen
 
 **Behoben am 10. Dezember 2026.** Vier Fehler im Aufbau sind repariert. So sahen sie aus:
 
@@ -83,12 +88,12 @@ inline an, wie `blender_look`.
 `thumbnail`, `inbetween`, `grade`, `import`, `init`, `criteria`, `shotlist`, `storyboard`,
 `reset`, `vars`, `gc`, `history`, `replay`, `restart`.
 
-**Jetzt.** `mcp_server.py` hat 58 Werkzeuge. `blender_cmd` nimmt jeden Befehl roh; die anderen
-57 decken alle 57 Befehle des Clients. `storyboard`, `thumbnail`, `grade` (ein Bild) und
+**Jetzt.** `mcp_server.py` hat 62 Werkzeuge. `blender_cmd` nimmt jeden Befehl roh; die anderen
+61 decken alle 61 Befehle des Clients. `storyboard`, `thumbnail`, `grade` (ein Bild) und
 `waveform` hängen das Bild inline an; `include_image: false` lässt es weg.
 
-**Kosten.** `tools/list` zeigt standardmäßig 26 Kernwerkzeuge (12 KB, rund 3.000 Tokens). Mit
-`BLENDER_AI_FIRST_MCP_TOOLS=all` kommen alle 58 (29 KB, rund 7.500 Tokens). Jedes Werkzeug ist
+**Kosten.** `tools/list` zeigt standardmäßig 27 Kernwerkzeuge (12.7 KB, rund 3.200 Tokens). Mit
+`BLENDER_AI_FIRST_MCP_TOOLS=all` kommen alle 62 (30 KB, rund 7.700 Tokens). Jedes Werkzeug ist
 auch dann aufrufbar, wenn es nicht in der Liste steht.
 
 **Prüfung.** `tests/test_mcp.py` läuft ohne Blender. Es schickt jedes erzeugte Argument durch
@@ -118,15 +123,12 @@ Cursor, Copilot oder Codex bekam die falsche Anleitung und keine MCP-Verbindung.
 **Prüfung.** [tests/test_init.py](../tests/test_init.py) prüft die Dateien je Agent und die
 beiden MCP-Konfigurationen. Der Test braucht keinen Blender.
 
-### 5. Ein Film ist kein Projekt
+### 5. Ein Film ist ein Projekt (erledigt)
 
-**Heute.** Jede Szene wird allein gebaut, gerendert und geschnitten. `concat` hängt die Videos
-zusammen. Für den Fünf-Minuten-Film aus dem Changelog war das eine lange Kette von Schritten.
-Es gibt keine Datei, die den ganzen Film beschreibt, und keine Prüfung, dass alle Szenen
-dieselbe Bildrate und Größe haben.
-
-**Vorschlag.** Ein eigener Befehl `film FILE`, nicht `build`: `build` bleibt eine Szene. Die
-Datei hat einen Block `scenes:`:
+**Erledigt am 11. Dezember 2026.** `film FILE` liest Bildrate, Größe, Musik, Szenen und Abnahme
+aus einer YAML- oder JSON-Datei. `film FILE --plan` zeigt Szenen, Längen und Zieldatei, ohne zu
+rendern. `film FILE` baut jede Szene, setzt Bildrate, Größe und Bereich, rendert sie, macht je
+Szene ein Video und hängt sie mit der Musik zusammen. `length` und `no E` prüfen die Abnahme.
 
 ```yaml
 fps: 24
@@ -136,17 +138,14 @@ scenes:
   - file: out/kitchen.yaml
     seconds: 6
   - file: out/street.yaml
+    seconds: 6
 accept:
   - length 12 s
   - no E
 ```
 
-`film film.yaml --plan` sagt Szenen, Längen und geschätzte Renderzeit, ohne zu bauen.
-`film film.yaml` baut jede Szene als eigenen Schritt, rendert sie, hängt sie an und prüft das
-Ergebnis. `E film-fps` und `E film-size`, wenn eine Szene abweicht.
-
-**Prüfung.** Zwei winzige Szenen (16 × 16, 4 Bilder) ergeben ein Video mit 8 Bildern;
-`check --video` ist grün; eine Szene mit anderer Bildrate ergibt `E film-fps`.
+**Prüfung.** [tests/test_film.py](../tests/test_film.py) prüft Datei, Plan, Schritte und Fehler
+ohne Blender. Ein echter Lauf mit zwei Szenen fehlt; hier gibt es kein bpy.
 
 **Risiko.** Ein Schritt darf 100 s dauern. Darum baut und rendert jede Szene als eigener
 Schritt; der Befehl ist dann eher wie `render` als wie `run`.
@@ -217,10 +216,10 @@ Aufwand L. Nicht in Welle 44.
 | Schritt | Inhalt | Dateien | Prüfung |
 |---|---|---|---|
 | 1 | Welle 41 mergen: `--terse`, `explain`, Beispiele, `if`/`unless` | `clientlib.py`, `kit.py` | Suite auf 5 Versionen |
-| 2 | erledigt: MCP-Fehler repariert, alle 57 Befehle als Werkzeuge | `mcp_server.py` | `tests/test_mcp.py` |
+| 2 | erledigt: MCP-Fehler repariert, alle 61 Befehle als Werkzeuge | `mcp_server.py` | `tests/test_mcp.py` |
 | 3 | erledigt: `init --agent` | `clientlib.py`, `docs/mcp.md` | `tests/test_init.py` (neu) |
 | 4 | erledigt (WAV): `mix`, `sfx`, `waveform`, `audio` | `soundlib.py` (neu), `clientlib.py`, `kit.py` | `tests/test_audio.py` (neu) |
-| 5 | `film FILE` | `clientlib.py`, `kit.py` | `tests/test_film_project.py` (neu) |
+| 5 | erledigt: `film FILE` | `clientlib.py`, `kit.py` | `tests/test_film.py` (neu) |
 | 6 | `check --shots`, `W continuity` | `qc.py` | `tests/test_qc.py` |
 
 Reihenfolge: billig zuerst. 1 und 2 brauchen keinen neuen Denkansatz. 3 macht jeden neuen
@@ -233,8 +232,10 @@ Arbeitsordner richtig. 4 schließt die größte Sinneslücke. 5 und 6 machen Fil
 - **Keine Bild-zu-3D-Rekonstruktion.** Das braucht ein ML-Modell, keine Blender-Hilfe.
 - **Keine Online-Assets** vor der Entscheidung zu 161/162.
 - **Kein zweiter Renderer, keine Oberfläche, kein Dashboard.** `gui/` und `report` reichen.
-- **Kein `--json` überall.** Text ist für Agenten billiger. `scene --text` und `report` bleiben
-  die maschinennahen Formen.
+- **`--json` nur für die fünf Lesebefehle.** `scene`, `inspect`, `check`, `track` und `stats`
+  geben mit `--json` ein Objekt aus; Text bleibt der Standard, weil er billiger ist. Die
+  übrigen Befehle bleiben Text. `scene --text` und `report` bleiben die Formen für git und
+  Menschen.
 
 ## Was schon gut ist (nicht doppelt bauen)
 

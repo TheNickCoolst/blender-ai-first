@@ -52,7 +52,7 @@ In the container Cycles renders on the CPU.
 
 ```
 ok blender: 5.3.1, bpy module, Python 3.13.18 (tested)
-ok kit: kit.py and qc.py load, 40 commands
+ok kit: kit.py and qc.py load, 61 commands
 ok video: FFmpeg built in
 ok cycles: CPU with 4 cores, OpenImageDenoise; no GPU device
 W gpu: software only (llvmpipe ...): EEVEE is slow here, its first frame can take 30 s; Workbench, or Cycles at low samples, renders faster

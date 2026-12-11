@@ -5,8 +5,31 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
-- MCP: `tools/list` shows 26 core tools by default (12 KB of JSON instead of 29 KB);
-  `BLENDER_AI_FIRST_MCP_TOOLS=all` lists all 58. A tool that is not listed stays callable.
+- `--json` for the read commands: `scene`, `inspect`, `check`, `track` and `stats` write one
+  JSON object on stdout with fields instead of text; text stays the default. `inspect` and
+  `track` print the object also when nothing matched and exit 1. `scene --json` is not for
+  `--diff` or `--text`, `inspect --json` not for `--why`, `track --json` not for `--csv`.
+  MCP: `blender_scene`, `blender_inspect`, `blender_check`, `blender_track` and
+  `blender_stats` take `json`.
+- MP4 sound check: `audio FILE.mp4` reports a missing track and one that ends before the
+  picture from the container; with ffmpeg it reports clipping too, without a decoder an
+  unchecked track is E `audio-unchecked`. `check --audio [FILE]` decodes the track in Blender
+  and reports `E audio-missing`, `E audio-short` and `E audio-clipped`. `blender_check` takes
+  `audio` as a file or a switch; `blender_audio` reads MP4.
+- `trim FILE OUT` keeps a part of a video or WAV, `cut FILE OUT` removes one; `--start` and
+  `--end` in seconds, a video keeps its sound. `mix --loop FILE` repeats a track until the mix
+  ends (`--length S` sets the end), `mix --duck FILE=DB` lowers it while another track plays.
+  MCP: `blender_trim`, `blender_cut`, and `blender_mix` takes `loop`, `duck` and `length`.
+- Presets: `preset` lists ready looks and applies one in a step. Materials: oak, walnut, steel,
+  brass, gold, glass, frosted glass, marble; lights: studio, product, outdoor, night; styles:
+  cinematic, noir, golden. `--on OBJ` puts a material on an object, `--target NAME` aims a light
+  or style, `--plan` prints the code and changes nothing. Each look calls the tested helpers
+  (`surface`, `metal`, `glass`, `lights`, `world`, `shot_color`). MCP: `blender_preset`.
+- `film FILE`: several scenes as one film. Fps, size, music, scenes and acceptance (`length`,
+  `no E`) in one YAML or JSON file. `--plan` shows the scenes and the film without rendering;
+  `film` builds and renders each scene, then joins the parts with the music and checks it.
+- MCP: `tools/list` shows 27 core tools by default (12.7 KB of JSON instead of 29 KB);
+  `BLENDER_AI_FIRST_MCP_TOOLS=all` lists all 62. A tool that is not listed stays callable.
 - Sound without Blender: `audio FILE` reads a WAV (duration, rate, peak, RMS, silence,
   clipping; `E` for a defect), `waveform FILE OUT.png` draws the wave, `mix OUT FILE...`
   joins WAVs (`--at FILE=S`, `--gain FILE=DB`), and `sfx NAME OUT` makes whoosh, impact,
@@ -16,7 +39,7 @@ come from its summary. Item numbers refer to the list of ideas.
   and for Claude Code and Cursor its MCP config (`.mcp.json`, `.cursor/mcp.json`).
 - MCP: the other 18 commands are tools too: `track`, `simulate`, `concat`, `thumbnail`,
   `inbetween`, `grade`, `import`, `stats`, `criteria`, `shotlist`, `storyboard`, `reset`,
-  `vars`, `gc`, `history`, `replay`, `restart`, `init`. The server now covers all 57 commands.
+  `vars`, `gc`, `history`, `replay`, `restart`, `init`. The server now covers all 61 commands.
 - MCP: ten tools for what the client could do but the server did not offer: `blender_still`,
   `blender_export`, `blender_deliver`, `blender_report`, `blender_visible`, `blender_measure`,
   `blender_imgstats`, `blender_diff`, `blender_pick`, `blender_preview` (pictures inline).

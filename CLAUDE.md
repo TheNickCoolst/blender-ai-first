@@ -17,6 +17,8 @@ else uses it. You see the scene only through the commands below.
    own, then `clear(N)` in the next step (N = number of frames). A common kind of scene
    (turntable, falling bodies, rig, product shot, title, cloth, path): `recipe` lists tested
    code to start from. A scene described in YAML or JSON: `build FILE` (`help recipes`).
+   A ready material, light or style: `preset` lists oak, steel, glass, studio and cinematic;
+   `preset oak --on NAME` puts one on an object.
 2. Build in small steps. More than a few lines of code: write them to `out/step.py` and
    `run out/step.py`. A step that may fail half way: `run --atomic out/step.py` (the scene
    goes back if it fails). Before a risky series of steps: `checkpoint NAME`, back with
