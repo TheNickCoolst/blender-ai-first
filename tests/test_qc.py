@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from harness import blender_path, check, check_drawn, finish, plain, start, stop  # noqa: E402
 import client  # noqa: E402
+import soundlib  # noqa: E402
 
 NEW_FILE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
 
@@ -291,6 +292,25 @@ def test_gate(directory):
     expect("the video is smaller than the frames", gate("toon", "--video", "small.mp4"), 1, ["E video-size"])
     expect("the video shows another scene than the frames",
            gate("toon", "--video", "studio.mp4"), 1, ["E video-content"])
+
+    # ---- Sound tracks of MP4 files: clean, missing, too short. The clipping itself is a
+    # check of the samples, tested without Blender in tests/test_audio.py.
+    tone = os.path.join(work, "tone.wav")
+    soundlib.write(tone, 1, 8000, [[0.5] * 2400])
+    cli("video", "toon", "sound.mp4", "--audio", tone)
+    expect("an MP4 with a clean sound track: no finding",
+           gate("toon", "--video", "sound.mp4", "--audio"), 0, [])
+    cli("video", "toon", "silent.mp4")
+    expect("check --audio FILE names a missing sound track",
+           gate("--audio", "silent.mp4"), 1, ["E audio-missing"])
+    expect("check --video FILE --audio names a missing sound track",
+           gate("toon", "--video", "silent.mp4", "--audio"), 1, ["E audio-missing"])
+    loud = os.path.join(work, "loud.wav")
+    soundlib.write(loud, 1, 8000, [[1.0] * 800])
+    expect("check --audio finds clipped samples",
+           gate("--audio", "loud.wav"), 1, ["E audio-clipped"])
+    # No short track here: Blender's encoder pads the sound to the picture, so it never ends
+    # before it. tests/test_audio.py makes such a file without Blender (E audio-short).
 
     # ---- The count of what the agent wrote and read.
     code, text = cli("stats")

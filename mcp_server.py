@@ -236,10 +236,13 @@ TOOLS = [
     },
     {
         "name": "blender_check",
-        "description": "Run quality checks (E = errors, W = warnings) on the scene, rendered frames, or video.",
+        "description": "Run quality checks (E = errors, W = warnings) on the scene, rendered frames, video, or its sound track.",
         "inputSchema": _schema({
             "frames_dir": {"type": "string", "description": "Optional rendered frames directory to check."},
             "video": {"type": "string", "description": "Optional video file path to check (--video)."},
+            "audio": {"oneOf": [{"type": "string"}, {"type": "boolean"}],
+                      "description": "Optional video or WAV whose sound track is checked (--audio FILE); true checks --video's track (--audio). Missing, clipped and short are E."},
+            "json": {"type": "boolean", "description": "The problems as JSON (--json)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }),
     },
@@ -659,9 +662,9 @@ TOOLS = [
     },
     {
         "name": "blender_audio",
-        "description": "What a WAV holds: seconds, rate, peak, RMS, silence and clipping.",
+        "description": "What a WAV or MP4 sound track holds: seconds, rate, peak, RMS, silence, clipping and a missing or short track.",
         "inputSchema": _schema({
-            "file": {"type": "string", "description": "The WAV file."},
+            "file": {"type": "string", "description": "The WAV or MP4 file."},
             "expect": {"type": "number", "description": "The seconds it should have (--expect)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }, required=["file"]),
@@ -695,6 +698,16 @@ TOOLS = [
                 "description": "The WAV files, with an optional start and gain."},
             "volume": {"type": "number", "description": "Peak, 0 to 1 (--volume, 0.95)."},
             "fade": {"type": "number", "description": "Seconds in and out (--fade)."},
+            "loop": {"type": "array", "items": {"type": "string"},
+                     "description": "Files to repeat until the mix ends (--loop)."},
+            "duck": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {
+                    "file": {"type": "string", "description": "The WAV to lower."},
+                    "db": {"type": "number", "description": "How much to lower it, 0 to 60."}},
+                "required": ["file", "db"]},
+                "description": "Files to lower while another track plays (--duck)."},
+            "length": {"type": "number", "description": "Output seconds (--length)."},
             "name": {"type": "string", "description": "Optional named session identifier."},
         }, required=["out_file", "tracks"]),
     },
@@ -870,6 +883,12 @@ def _build_cli_args(tool_name, arguments):
             cmd.append(str(args["frames_dir"]))
         if args.get("video"):
             cmd += ["--video", str(args["video"])]
+        if args.get("audio") is True:
+            cmd.append("--audio")
+        elif args.get("audio"):
+            cmd += ["--audio", str(args["audio"])]
+        if args.get("json"):
+            cmd.append("--json")
         return cmd, None
 
     if tool_name == "blender_visible":
@@ -1287,6 +1306,14 @@ def _build_cli_args(tool_name, arguments):
             cmd += ["--volume", str(args["volume"])]
         if args.get("fade") is not None:
             cmd += ["--fade", str(args["fade"])]
+        for path in args.get("loop") or []:
+            cmd += ["--loop", str(path)]
+        for item in args.get("duck") or []:
+            if not isinstance(item, dict) or not item.get("file") or item.get("db") is None:
+                raise ValueError("every blender_mix duck needs 'file' and 'db'")
+            cmd += ["--duck", "{}={}".format(item["file"], item["db"])]
+        if args.get("length") is not None:
+            cmd += ["--length", str(args["length"])]
         return cmd, None
 
     if tool_name == "blender_sfx":

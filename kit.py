@@ -529,11 +529,14 @@ Rain, snow, clouds: help outdoors.
   music(path, parts="calm", seconds=None, seed=0, volume=0.8)   a .wav for --audio, made
       here; parts "mood", "mood+ambience" or (that, seconds), one or a list: calm sad
       hopeful happy tense night; rain wind crickets birds
-  audio FILE [--expect S]   what a WAV holds: seconds, rate, channels, peak and RMS in dBFS,
-      silence, clipping; E for a defect. No Blender.
+  audio FILE [--expect S]   what a WAV or MP4 sound track holds: seconds, rate, channels, peak
+      and RMS in dBFS, silence, clipping; MP4: missing, too short, with ffmpeg clipping; without
+      ffmpeg an unchecked track is E. No Blender.
   waveform FILE OUT.png [--width 960] [--height 240]   the wave as a grayscale picture
-  mix OUT.wav FILE ... [--at FILE=S] [--gain FILE=DB] [--volume 0.95] [--fade S]
-      WAVs together, normalized; --at starts a file at S seconds, --gain moves it in dB
+  mix OUT.wav FILE ... [--at FILE=S] [--gain FILE=DB] [--loop FILE] [--duck FILE=DB]
+      [--length S] [--volume 0.95] [--fade S]   WAVs together, normalized; --at starts a
+      file at S seconds, --gain moves it in dB; --loop repeats a file until the mix ends
+      (--length sets the end); --duck lowers a file by dB while another track plays
   sfx NAME OUT.wav [--seconds S] [--seed N] [--volume 0.9]   a made sound: whoosh impact pop
       click rain wind hum riser steps
   still FILE [--frame N] [--transparent]   one frame at full size to deliver: .png .jpg .exr
@@ -595,9 +598,10 @@ Rain, snow, clouds: help outdoors.
   pick X Y [--frame N] [--width 480]   what is at pixel X Y of a look picture that wide:
       object, point, distance, normal, material
   preview FILE [--count 8] [--columns 4] [--width 240]   frames in one picture, as look --fast
-  check [DIR] [--video FILE] [--frames N] [--loop]   quality gate: the scene, frames, video;
-      prints only problems: E must be fixed, W a hint; --frames: how many there are; --loop:
-      the last frame leads into the first
+  check [DIR] [--video FILE] [--frames N] [--loop] [--audio [FILE]] [--json]   quality gate:
+      the scene, frames, video, sound track; prints only problems: E must be fixed, W a hint;
+      --frames: how many there are; --loop: the last frame leads into the first; --audio:
+      --video's track, or FILE: missing, clipped and too short are E; --json: problems as JSON
 ## assets: import, export, deliver
   load(path, size=None, ground=True, at=(0,0,0), name=None)   a model file in: obj stl ply fbx
       glb gltf usd usdz abc, bvh (motion), or a .blend's objects; under an empty, the largest
@@ -8017,6 +8021,56 @@ def _sound_samples(path):
         data = np.frombuffer(raw, dtype=kind).astype(np.float32)
         data = (data - 128.0) / 128.0 if width == 1 else data / float(1 << (8 * width - 1))
     return data.reshape(-1, channels).mean(axis=1), rate
+
+
+def _aif_mp4_samples(path):
+    """(channels, rate, frames) of the sound track of a video, decoded by Blender's
+    Audaspace; None when there is no sound track or no Audaspace."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    if not getattr(bpy.app.build_options, "audaspace", True):
+        return None
+    sound = None
+    try:
+        sound = bpy.data.sounds.load(path, check_existing=False)
+        factory = getattr(sound, "factory", None)
+        if factory is not None:
+            data = factory.data()
+        else:
+            # Blender 5.0 and newer: no Sound.factory; Audaspace reads the file itself, as an
+            # array of (frames, channels).
+            import aud
+            data = aud.Sound(path).data()
+        rate = int(getattr(sound, "samplerate", 0) or 0)
+    except Exception:
+        return None
+    finally:
+        if sound is not None:
+            try:
+                bpy.data.sounds.remove(sound)
+            except Exception:
+                pass
+    if data is None or not len(data):
+        return None
+    data = np.asarray(data)
+    if data.ndim == 1:
+        data = data.reshape(-1, 1)
+    channels = int(data.shape[1])
+    frames = [data[:, c].astype(float).tolist() for c in range(channels)]
+    return channels, rate or 48000, frames
+
+
+def aif_audio_facts(path, video=None):
+    """Facts about a WAV or the sound track of an MP4/MOV; in Blender the track is decoded
+    by Audaspace, so clipping is checked too. A track that ends before the picture is short."""
+    import sys
+    folder = os.path.dirname(os.path.abspath(__file__))
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import soundlib
+    return soundlib.analyze_media(path, decoder=_aif_mp4_samples, video=video)
 
 
 def beats(file, fps=None):

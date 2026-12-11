@@ -3258,7 +3258,29 @@ def _qc38_loop(directory, expect=None):
     return []
 
 
-def qc_run(directory=None, video=None, expect=None, loop=False):
+def qc_audio(audio, video=None):
+    """E audio-missing, audio-short or audio-clipped: the sound track of a video, or a WAV."""
+    try:
+        facts = aif_audio_facts(audio, video)  # noqa: F821, from kit.py
+    except Exception as ex:
+        return [["E", "audio-unreadable", str(ex)]]
+    found = []
+    for level, text in facts["problems"]:
+        code, separator, detail = text.partition(": ")
+        if not separator:
+            if text.startswith("clipped"):
+                code, detail = "audio-clipped", text
+            elif text.startswith("very quiet"):
+                code, detail = "audio-quiet", text
+            elif text.startswith("silent"):
+                code, detail = "audio-silent", text
+            else:
+                code, detail = "audio", text
+        found.append([level, code, detail])
+    return found
+
+
+def qc_run(directory=None, video=None, expect=None, loop=False, audio=None):
     found = qc_scene()
     if directory:
         found += qc_frames(directory, expect)
@@ -3266,5 +3288,11 @@ def qc_run(directory=None, video=None, expect=None, loop=False):
             found += _qc38_loop(directory, expect)
         if video:
             found += qc_video(video, directory, expect)
+    if audio:
+        target = video if audio is True else audio
+        if target:
+            found += qc_audio(target, video)
+        else:
+            found.append(["E", "audio-missing", "check --audio needs a file"])
     # The scene's criteria last: "no E" and "no W" go by what was found before them.
     return found + _qc35_accept(bpy.context.scene, found)

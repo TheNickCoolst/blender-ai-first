@@ -222,7 +222,7 @@ KIT_CACHE_KEEP = 8
 # compiled from `sources` [(name, text)] and kept there; None when not in the cache and no
 # sources were given.
 KIT_LOADER = r'''
-def _aif_kit_load(version, directory, sources=None, keep=8):
+def _aif_kit_load(version, directory, sources=None, keep=8, root=None):
     import importlib.util
     import marshal
     import os
@@ -255,6 +255,9 @@ def _aif_kit_load(version, directory, sources=None, keep=8):
         except OSError:
             pass
     kit = {"__name__": "aif_kit"}
+    if root:
+        # kit.py runs from source text: __file__ lets it find soundlib.py next to itself.
+        kit["__file__"] = os.path.join(root, "kit.py")
     for code in codes:
         exec(code, kit)
     return kit
@@ -296,7 +299,7 @@ def blender_side(sources=True):
     texts = kit_sources()
     version = kit_version(texts)
     code = KIT_LOADER + (
-        "_aif_found = _aif_kit_load({!r}, {!r}, {!r}, {:d})\n"
+        "_aif_found = _aif_kit_load({!r}, {!r}, {!r}, {:d}, {!r})\n"
         "if _aif_found is not None:\n"
         "    _aif = _aif_found\n"
         "    globals().update((name, value) for name, value in _aif.items()\n"
@@ -305,7 +308,7 @@ def blender_side(sources=True):
         "result = _aif_found is not None\n"
         "del _aif_found, _aif_kit_load\n").format(
             version, os.path.join(session_dir(), KIT_CACHE), texts if sources else None,
-            KIT_CACHE_KEEP, version)
+            KIT_CACHE_KEEP, HERE, version)
     return code, version
 
 
@@ -1612,6 +1615,22 @@ class Output:
 
 def state_line(state):
     return json.dumps(state, separators=(",", ":"))
+
+
+def json_line(value):
+    """One line of JSON for an agent: compact and ASCII (a Windows console takes it too), no
+    NaN that its parser would refuse."""
+    return json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+
+
+def check_json(found):
+    """check --json: the findings, errors first, and ok only without E (like the exit code)."""
+    findings = sorted(found, key=lambda finding: finding[0])
+    errors = sum(1 for level, _code, _text in findings if level == "E")
+    return {"ok": not errors, "errors": errors,
+            "warnings": sum(1 for level, _code, _text in findings if level == "W"),
+            "problems": [{"level": level, "code": code, "text": text}
+                         for level, code, text in findings]}
 
 
 # -----------------------------------------------------------------------------
@@ -3337,6 +3356,12 @@ def build_parser():
                        help="start FILE at S seconds; repeat")
     mixer.add_argument("--gain", action="append", default=[], metavar="FILE=DB",
                        help="FILE louder or quieter by DB; repeat")
+    mixer.add_argument("--loop", action="append", default=[], metavar="FILE",
+                       help="repeat FILE until the mix ends; repeat")
+    mixer.add_argument("--duck", action="append", default=[], metavar="FILE=DB",
+                       help="lower FILE by DB while another track plays; repeat")
+    mixer.add_argument("--length", type=float, metavar="S",
+                       help="output seconds; --loop fills to it")
 
     sfx = commands.add_parser("sfx", help="a sound effect, made here")
     sfx.add_argument("effect", choices=soundlib.EFFECTS)
@@ -3393,6 +3418,10 @@ def build_parser():
     check.add_argument("--frames", type=int, help="number of frames there should be")
     check.add_argument("--loop", action="store_true", help="the film plays round: the last "
                        "frame leads into the first")
+    check.add_argument("--audio", nargs="?", const=True, metavar="FILE",
+                       help="check the sound track of FILE, or of --video when FILE is left out; "
+                       "missing, clipped and too short are E")
+    check.add_argument("--json", action="store_true", help="the problems as JSON for agents")
 
     report = commands.add_parser("report", help="what this session made, as Markdown for a "
                                  "person: scene, steps, check, pictures, cost")
@@ -3583,6 +3612,20 @@ def mix_tracks(files, at_values, gain_values):
     return [(path, ats.get(path, 0.0), gains.get(path, 0.0)) for path in files]
 
 
+def duck_values(items):
+    """{file: dB} from --duck FILE=DB."""
+    found = {}
+    for item in items:
+        if "=" not in item:
+            raise soundlib.SoundError("--duck takes FILE=DB, not {:s}".format(item))
+        name, value = item.rsplit("=", 1)
+        try:
+            found[name] = float(value)
+        except ValueError:
+            raise soundlib.SoundError("--duck {:s}: no number".format(item))
+    return found
+
+
 def sound_command(args, out):
     """audio, waveform, mix and sfx: files only, no Blender. Returns the exit code."""
     try:
@@ -3595,7 +3638,8 @@ def sound_command(args, out):
         if args.command == "mix":
             path = inside_folder(args.out)
             tracks = mix_tracks(args.files, args.at, args.gain)
-            seconds = soundlib.mix(tracks, path, args.volume, args.fade)
+            seconds = soundlib.mix(tracks, path, args.volume, args.fade, args.loop,
+                                   duck_values(args.duck), args.length)
             out("wrote {:s}: {:.2f} s from {:d} file{:s}".format(
                 args.out, seconds, len(args.files), "" if len(args.files) == 1 else "s"))
             return 0
@@ -3614,12 +3658,24 @@ def sound_command(args, out):
 
 
 def audio_report(args, out):
-    """The facts about one WAV, problems as E and W lines. Returns 1 for an E."""
-    facts = soundlib.analyze(args.file)
-    out("{:s}  {:.2f} s  {:d} Hz  {:s}  peak {:.1f} dBFS  RMS {:.1f} dBFS".format(
-        args.file, facts["seconds"], facts["rate"],
-        "stereo" if facts["channels"] == 2 else "mono",
-        facts["peak_db"], facts["rms_db"]))
+    """The facts about one WAV or MP4 sound track, problems as E and W lines. Returns 1 for
+    an E."""
+    facts = soundlib.analyze_media(args.file)
+    if facts.get("media"):
+        if not facts.get("audio_tracks"):
+            out("{:s}  {:.2f} s audio  no sound track".format(args.file, facts["seconds"]))
+        elif facts["rate"]:
+            out("{:s}  {:.2f} s audio  {:d} Hz  {:s}  peak {:.1f} dBFS  RMS {:.1f} "
+                "dBFS".format(args.file, facts["seconds"], facts["rate"],
+                              "stereo" if facts["channels"] == 2 else "mono",
+                              facts["peak_db"], facts["rms_db"]))
+        else:
+            out("{:s}  {:.2f} s audio  not decoded".format(args.file, facts["seconds"]))
+    else:
+        out("{:s}  {:.2f} s  {:d} Hz  {:s}  peak {:.1f} dBFS  RMS {:.1f} dBFS".format(
+            args.file, facts["seconds"], facts["rate"],
+            "stereo" if facts["channels"] == 2 else "mono",
+            facts["peak_db"], facts["rms_db"]))
     code = 0
     if args.expect is not None and abs(facts["seconds"] - args.expect) > 0.25:
         out("W length {:.2f} s, expected {:.2f} s".format(facts["seconds"], args.expect))
@@ -4146,13 +4202,24 @@ def command(args, blender, out, stdin):
         if args.loop and not args.directory:
             out("check --loop looks at rendered frames: check DIR --loop", sys.stderr)
             return 1, 0
-        found = blender.run("result = _aif['qc_run']({!r}, {!r}, {!r}, {!r})".format(
+        if args.audio is True and not args.video:
+            out("check --audio needs --video FILE or --audio FILE", sys.stderr)
+            return 1, 0
+        if isinstance(args.audio, str) and not os.path.isfile(args.audio):
+            out("no sound file {:s}".format(args.audio), sys.stderr)
+            return 1, 0
+        audio = os.path.abspath(args.audio) if isinstance(args.audio, str) else args.audio
+        found = blender.run("result = _aif['qc_run']({!r}, {!r}, {!r}, {!r}, {!r})".format(
             args.directory and os.path.abspath(args.directory),
-            args.video and os.path.abspath(args.video), args.frames, args.loop), kit=True)
+            args.video and os.path.abspath(args.video), args.frames, args.loop, audio), kit=True)
+        status = 1 if any(level == "E" for level, _code, _text in found) else 0
+        if args.json:
+            out(json_line(check_json(found)))
+            return status, 0
         # Nothing to say when all is well. Errors first.
         for level, code, text in sorted(found, key=lambda finding: finding[0]):
             out("{:s} {:s}: {:s}".format(level, code, text))
-        return (1 if any(level == "E" for level, _code, _text in found) else 0), 0
+        return status, 0
     return 0, 0
 
 
@@ -4221,13 +4288,13 @@ done = skipped
 try:
     write(state="running", done=done)
     bpy.ops.wm.open_mainfile(filepath=JOB["blend"])
-    kit = _aif_kit_load(JOB["kit"], JOB["cache"])
+    kit = _aif_kit_load(JOB["kit"], JOB["cache"], root=JOB["here"])
     if kit is None:
         sources = []
         for name in ("kit.py", "qc.py"):
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
                 sources.append((name, fh.read()))
-        kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
+        kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources, root=JOB["here"])
     scene = bpy.context.scene
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
         # The GPU is a preference of Blender, not saved in the file: chosen again here.
@@ -4552,13 +4619,13 @@ shown = [0.0]
 try:
     write(state="running", done=0)
     bpy.ops.wm.open_mainfile(filepath=JOB["blend"])
-    kit = _aif_kit_load(JOB["kit"], JOB["cache"])
+    kit = _aif_kit_load(JOB["kit"], JOB["cache"], root=JOB["here"])
     if kit is None:
         sources = []
         for name in ("kit.py", "qc.py"):
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
                 sources.append((name, fh.read()))
-        kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
+        kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources, root=JOB["here"])
 
     def progress(scene, *rest):
         now = time.time()

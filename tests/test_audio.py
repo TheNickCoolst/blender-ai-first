@@ -26,6 +26,29 @@ def tone(path, seconds=0.25, rate=8000, frequency=440.0, volume=0.5, channels=1)
     soundlib.write(path, channels, rate, frames)
 
 
+def _box(kind, payload):
+    return struct.pack(">I", 8 + len(payload)) + kind + payload
+
+
+def _track(handler, seconds, timescale=1000):
+    mdhd = b"\0\0\0\0" + struct.pack(">IIII", 0, 0, timescale, int(seconds * timescale)) + \
+        b"\0\0\0\0"
+    hdlr = b"\0\0\0\0" + b"\0\0\0\0" + handler + b"\0" * 13
+    return _box(b"trak", _box(b"mdia", _box(b"mdhd", mdhd) + _box(b"hdlr", hdlr)))
+
+
+def mp4(path, audio=None, video=None, movie=None):
+    """A small MP4 with the track boxes the reader needs; no pictures or sound samples."""
+    movie = max(audio or 0.0, video or 0.0) if movie is None else movie
+    mvhd = b"\0\0\0\0" + struct.pack(">IIII", 0, 0, 1000, int(movie * 1000))
+    tracks = (_track(b"vide", video) if video is not None else b"") + \
+        (_track(b"soun", audio) if audio is not None else b"")
+    with open(path, "wb") as fh:
+        fh.write(_box(b"ftyp", b"isom\0\0\0\0") +
+                 _box(b"moov", _box(b"mvhd", mvhd + b"\0" * 80) + tracks) +
+                 _box(b"mdat", b"\0" * 16))
+
+
 def run(*argv, anywhere=False):
     buffer = io.StringIO()
     if anywhere:
@@ -217,6 +240,78 @@ def test_analysis():
               str(facts["problems"]))
 
 
+def test_mp4_audio():
+    with tempfile.TemporaryDirectory() as folder:
+        clean = os.path.join(folder, "clean.mp4")
+        mp4(clean, audio=2.0, video=2.0)
+        info = soundlib.mp4_info(clean)
+        check("an MP4 with picture and sound reports both lengths",
+              abs(info["audio"] - 2.0) < 0.01 and abs(info["video"] - 2.0) < 0.01 and
+              info["audio_tracks"] == 1 and info["video_tracks"] == 1, str(info))
+
+        silent = os.path.join(folder, "silent.mp4")
+        mp4(silent, video=2.0)
+        facts = soundlib.analyze_media(silent)
+        check("an MP4 without a sound track is E audio-missing",
+              facts["problems"] == [("E", "audio-missing: no sound track")], str(facts))
+        code, text = run("audio", silent)
+        check("client.py audio fails an MP4 without a sound track",
+              code == 1 and "E audio-missing" in text and "no sound track" in text,
+              text.strip())
+
+        short = os.path.join(folder, "short.mp4")
+        mp4(short, audio=1.0, video=2.0)
+        facts = soundlib.analyze_media(
+            short, decoder=lambda path: (1, 8000, [[0.5] * 8000]))
+        check("a sound track that ends before the picture is E audio-short",
+              any(level == "E" and "audio-short" in text for level, text in facts["problems"]) and
+              abs(facts["seconds"] - 1.0) < 0.01, str(facts["problems"]))
+
+        zero = os.path.join(folder, "zero.mp4")
+        mp4(zero, audio=0.0, video=2.0)
+        facts = soundlib.analyze_media(zero, decoder=lambda path: (1, 8000,
+                                                                  [[0.5] * 8000]))
+        check("a zero track duration uses the decoded length and is short",
+              abs(facts["seconds"] - 1.0) < 0.01 and
+              any(level == "E" and "audio-short" in text for level, text in
+                  facts["problems"]), str(facts))
+
+        original = soundlib._ffmpeg_samples
+        soundlib._ffmpeg_samples = lambda path: None
+        try:
+            facts = soundlib.analyze_media(clean)
+        finally:
+            soundlib._ffmpeg_samples = original
+        check("an MP4 that cannot be decoded is E audio-unchecked, not a pass",
+              any(level == "E" and "audio-unchecked" in text for level, text in
+                  facts["problems"]), str(facts["problems"]))
+
+        clipped = os.path.join(folder, "clipped.mp4")
+        mp4(clipped, audio=2.0, video=2.0)
+        facts = soundlib.analyze_media(
+            clipped, decoder=lambda path: (1, 8000, [[1.0] * 8000]))
+        check("a clipped MP4 sound track is E clipped",
+              any(level == "E" and "clipped" in text for level, text in facts["problems"]),
+              str(facts["problems"]))
+
+        original = soundlib._ffmpeg_samples
+        soundlib._ffmpeg_samples = lambda path: (1, 8000, [[1.0] * 8000])
+        try:
+            code, text = run("audio", clipped)
+        finally:
+            soundlib._ffmpeg_samples = original
+        check("client.py audio fails a clipped MP4",
+              code == 1 and "E clipped" in text, text.strip())
+
+        soundlib._ffmpeg_samples = lambda path: (1, 8000, [[0.5] * 8000])
+        try:
+            code, text = run("audio", short)
+        finally:
+            soundlib._ffmpeg_samples = original
+        check("client.py audio fails a too short MP4 track",
+              code == 1 and "E audio-short" in text, text.strip())
+
+
 def test_commands():
     with tempfile.TemporaryDirectory() as folder:
         pop = os.path.join(folder, "pop.wav")
@@ -260,6 +355,7 @@ def main():
     test_effects()
     test_waveform()
     test_analysis()
+    test_mp4_audio()
     test_commands()
     return finish()
 
