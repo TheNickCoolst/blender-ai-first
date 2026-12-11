@@ -204,6 +204,7 @@ def test_tool_arguments_parse():
         "blender_restore": {"checkpoint_name": "before"},
         "blender_api": {"args": ["Scene.frame_start"]},
         "blender_build": {"file": "scene.yaml"},
+        "blender_preset": {"preset_name": "oak", "on": "Cup", "plan": True},
         "blender_jobs": {"cancel": "1"},
         "blender_wait": {"timeout": 5},
         "blender_still": {"file": "out/a.png"},
@@ -291,6 +292,12 @@ def test_tool_arguments_parse():
     check("blender_look has no camera argument (look has no --camera)",
           "camera" not in look["inputSchema"]["properties"],
           str(sorted(look["inputSchema"]["properties"])))
+    preset = [tool for tool in mcp_server.TOOLS if tool["name"] == "blender_preset"][0]
+    described = preset["description"] + " " + preset["inputSchema"]["properties"][
+        "preset_name"]["description"]
+    missing_presets = [name for name in clientlib.PRESETS if name not in described]
+    check("the MCP preset description names every preset", not missing_presets,
+          str(missing_presets))
     json_tools = {"blender_scene", "blender_inspect", "blender_check",
                   "blender_track", "blender_stats"}
     without_json = sorted(name for name in json_tools
@@ -351,6 +358,9 @@ def test_tool_arguments_parse():
          ["--from", "2", "--timeout", "30"]),
         ("blender_init", {"directory": "work", "agent": "cursor", "force": True},
          ["--agent", "cursor", "--force"]),
+        ("blender_preset", {"preset_name": "cinematic", "target": "Chair", "plan": True},
+         ["--target", "Chair", "--plan"]),
+        ("blender_check", {"frames_dir": "out/frames", "video": "out/a.mp4",
                            "audio": "out/a.mp4", "json": True},
          ["--video", "out/a.mp4", "--audio", "out/a.mp4", "--json"]),
         ("blender_check", {"video": "out/a.mp4", "audio": True},
@@ -485,6 +495,7 @@ def test_core_tools():
     required = {"blender_start", "blender_run", "blender_scene", "blender_inspect",
                 "blender_look", "blender_check", "blender_checkpoint", "blender_restore",
                 "blender_undo", "blender_render", "blender_video", "blender_sheet",
+                "blender_preset",
                 "blender_save", "blender_load", "blender_report", "blender_cmd"}
     check("the core set has every step of the agent guide", required <= set(names), str(names))
     old = os.environ.get("BLENDER_AI_FIRST_MCP_TOOLS")

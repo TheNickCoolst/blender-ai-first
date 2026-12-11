@@ -783,6 +783,166 @@ def recipe_text(name):
             "{:s}\n{:s}").format(name, what, then, code)
 
 
+class PresetError(ValueError):
+    """A preset name or option that does not fit."""
+
+
+# Ready looks, not a new renderer: each one calls the tested helpers with settings an agent
+# would otherwise guess. Materials make one material; lights aim a rig; styles also set the
+# world and the color grade. {target} becomes the object the lights are aimed at.
+PRESETS = {
+    "oak": ("material", "warm oak with fine growth rings",
+            '_preset_made = surface("wood", "Oak", scale=2.2)'),
+    "walnut": ("material", "dark walnut with open grain",
+               '_preset_made = pbr("Walnut", "#4a2f1e", roughness=0.55)\n'
+               'wood(_preset_made, scale=2.0, colors=("#7a4f32", "#3a2417"))'),
+    "steel": ("material", "brushed steel with soft highlights",
+              '_preset_made = surface("brushed_steel", "Steel")'),
+    "brass": ("material", "warm brass, lightly polished",
+              '_preset_made = metal("Brass", "brass", roughness=0.22)'),
+    "gold": ("material", "polished gold",
+             '_preset_made = metal("Gold", "gold", roughness=0.18)'),
+    "glass": ("material", "clear glass with a cool edge",
+              '_preset_made = glass("Glass", "#eaf6ff", roughness=0.0, ior=1.45)'),
+    "frosted_glass": ("material", "soft frosted glass",
+                      '_preset_made = glass("Frosted Glass", "#f2f7fa", roughness=0.18, '
+                      'ior=1.45)'),
+    "marble": ("material", "white marble with fine veins",
+               '_preset_made = surface("marble", "Marble", scale=1.2)'),
+    "studio": ("light", "soft key, fill and rim",
+               '_preset_made = lights("studio", {target})'),
+    "product": ("light", "soft light from above",
+                '_preset_made = lights("product", {target})'),
+    "outdoor": ("light", "sun and sky fill",
+                '_preset_made = lights("outdoor", {target})'),
+    "night": ("light", "moon and a warm lamp",
+              '_preset_made = lights("night", {target})'),
+    "cinematic": ("style", "warm side key, cool rim, dark world and a warm film grade",
+                  '_preset_made = lights("cinematic", {target}, ratio=5)\n'
+                  'world("#0a0d12", 0.18)\n'
+                  'shot_color(look="warm", exposure=-0.35, saturation=0.9, warmth=0.12)'),
+    "noir": ("style", "hard low-key light, black world and a black-and-white grade",
+             '_preset_made = lights("studio", {target}, ratio=8)\n'
+             'world("#050608", 0.12)\n'
+             'shot_color(look="noir", exposure=-0.2)'),
+    "golden": ("style", "late sun and a warm golden grade",
+               '_preset_made = lights("outdoor", {target})\n'
+               'shot_color(look="golden", exposure=0.1)'),
+}
+# The words an agent tries first: wood and metal are the default materials of their kind.
+PRESET_ALIASES = {"wood": "oak", "metal": "steel"}
+_PRESET_KINDS = (("material", "Materials"), ("light", "Lights"), ("style", "Styles"))
+
+
+def preset_name(name):
+    """The key of a preset, also for an alias like wood or metal."""
+    key = str(name).strip().lower()
+    return PRESET_ALIASES.get(key, key)
+
+
+def preset_aliases(key):
+    return [alias for alias, target in PRESET_ALIASES.items() if target == key]
+
+
+def preset_list():
+    """The presets by kind, as `preset` without a name prints them."""
+    labels, width = {}, 0
+    for key in PRESETS:
+        label = key
+        aliases = preset_aliases(key)
+        if aliases:
+            label += " (" + ", ".join(aliases) + ")"
+        labels[key] = label
+        width = max(width, len(label))
+    lines = ["Presets, ready looks: preset NAME [--on OBJ] [--target NAME] [--plan]"]
+    for kind, title in _PRESET_KINDS:
+        lines.append(title + ":")
+        for key, (this, what, _code) in PRESETS.items():
+            if this == kind:
+                lines.append("  {:<{:d}s}  {:s}".format(labels[key], width, what))
+    lines.append("--on: a material on an object; --target: aim lights or a style; "
+                 "--plan: the code, nothing changed")
+    return "\n".join(lines)
+
+
+def preset_code_for(name, on=None, target=None):
+    """The Python code of a preset, checked, nothing run. --on is for materials only,
+    --target for lights and styles. Raises PresetError for a name or option that does not fit."""
+    key = preset_name(name)
+    if key not in PRESETS:
+        raise PresetError("No preset {:s}, there are: {:s} (and wood, metal)".format(
+            str(name), " ".join(PRESETS)))
+    kind, _what, body = PRESETS[key]
+    if on and kind != "material":
+        materials = ", ".join(name for name, row in PRESETS.items() if row[0] == "material")
+        raise PresetError("preset {:s} is a {:s}, not a material: --on is for {:s}".format(
+            key, kind, materials))
+    if target and kind == "material":
+        raise PresetError("preset {:s} is a material: --target is for lights and styles".format(
+            key))
+    code = body.replace("{target}", repr(target) if target else "None")
+    if target:
+        code = ("if bpy.data.objects.get({!r}) is None:\n"
+                "    raise ValueError({!r})\n").format(
+                    target, "preset {:s}: no object {:s}".format(key, target)) + code
+    if kind == "material":
+        if on:
+            code += "\n_preset_ob = bpy.data.objects.get({!r})".format(on)
+            code += "\nif _preset_ob is None:"
+            code += "\n    raise ValueError({!r})".format(
+                "preset {:s}: no object {:s}".format(key, on))
+            code += "\nif _preset_ob.type != 'MESH':"
+            code += ("\n    raise ValueError({!r} + _preset_ob.name + {!r} + _preset_ob.type.lower() "
+                     "+ {!r})").format("preset {:s}: ".format(key), " is a ", ", not a mesh")
+            code += "\nif len(_preset_ob.data.materials):"
+            code += "\n    _preset_ob.data.materials[0] = _preset_made"
+            code += "\nelse:"
+            code += "\n    _preset_ob.data.materials.append(_preset_made)"
+        suffix = " + " + repr(" on " + on) if on else ""
+        code += '\nprint("preset {:s}: material " + _preset_made.name{:s})'.format(key, suffix)
+    elif kind == "light":
+        code += ('\nprint("preset {:s}: lights " + ", ".join('
+                 'ob.name for ob in _preset_made))').format(key)
+    else:
+        code += ('\nprint("preset {:s}: lights " + ", ".join('
+                 'ob.name for ob in _preset_made) + ", look set")').format(key)
+    return code
+
+
+def preset_plan_command(args, out):
+    """`preset` without Blender: the list, or the code of one with --plan."""
+    if not args.name:
+        out(preset_list())
+        return 0
+    try:
+        out(preset_code_for(args.name, args.on, args.target))
+    except PresetError as ex:
+        out(str(ex), sys.stderr)
+        return 1
+    return 0
+
+
+def preset_command(args, blender, out, run=None):
+    """`preset NAME`: run its code as a step, with undo, changes and autosave like `run`.
+
+    run(sub) runs the parsed step; tests pass a fake one, so no Blender is needed.
+    """
+    if not args.name:
+        out(preset_list())
+        return 0, 0
+    try:
+        code = preset_code_for(args.name, args.on, args.target)
+    except PresetError as ex:
+        out(str(ex), sys.stderr)
+        return 1, 0
+    if args.plan:
+        out(code)
+        return 0, 0
+    sub = build_parser().parse_args(["run", "-c", code])
+    run = run or (lambda step: command(step, blender, out, None))
+    return run(sub)
+
+
 def show_recipe(name, to, out):
     """`recipe`: the list, or the code of one, also written to `to`. Returns the exit code."""
     if not name:
@@ -3154,6 +3314,11 @@ def build_parser():
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
+    preset = commands.add_parser("preset", help="a ready material, light or style")
+    preset.add_argument("name", nargs="?", help="no name: the list")
+    preset.add_argument("--plan", action="store_true", help="print the code, change nothing")
+    preset.add_argument("--on", metavar="OBJ", help="material: put it on this object")
+    preset.add_argument("--target", metavar="NAME", help="light or style: aim it at this object")
     scene = commands.add_parser("scene", help="short summary of the scene")
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
@@ -3860,6 +4025,8 @@ def command(args, blender, out, stdin):
             out(blender.response["changes"], sys.stderr)
         autosave(blender)
         return 0, len(text)
+    elif name == "preset":
+        return preset_command(args, blender, out)
     elif name == "undo":
         undone, line = blender.run("result = _aif['_undo']({:d})".format(args.steps), kit=True)
         history_undo(blender.key(), undone)
@@ -5671,6 +5838,9 @@ def main_command(args, argv, out, stdin):
         return doctor(args, out)
     if args.command == "init":
         return init_folder(args.directory, args.force, out, args.agent)
+    if args.command == "preset" and (not args.name or args.plan):
+        # The list and the code of a preset read no scene: no Blender needed.
+        return preset_plan_command(args, out)
     if args.command == "help":
         # From kit.py, so it works without a Blender. One that runs counts it in `stats`.
         args.help_exit = show_help(args.names, out)

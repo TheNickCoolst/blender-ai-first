@@ -332,7 +332,8 @@ Example: n = Noise(Scale=4); r = ColorRamp(n.Fac, stops=[(0.4, "#222"), (0.6, "#
   world(color, strength=1)   background color, it lights the scene too
   lights(style="studio", target=None, strength=1.0, ratio=None)   lights aimed at target
       (None: the subjects), as bright on a coin as on a house; style studio product outdoor
-      night (these two: a sky if the world is still grey); ratio: key to fill
+      night (these two: a sky if the world is still grey), cinematic (warm key, cool rim);
+      ratio: key to fill
   light_link(light, objects, mode="only", shadows=False)   the light lights only these
       objects (mode "exclude": all but them); shadows: theirs only; objects None: all again
   hdri(name="studio", strength=1.0, rot=0, sun=None)   world lit by an HDRI Blender ships:
@@ -665,6 +666,10 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
   recipe [NAME] [--to FILE]   tested code to start a common scene from: turntable drop wave
       night product title cloth fence chain lamps path; brief: a scene file with shots and
       criteria to fill in; prints it and the commands after it; --to: writes it
+  preset [NAME] [--on OBJ] [--target NAME] [--plan]   a ready look; no NAME: the list;
+      materials oak (wood) walnut steel (metal) brass gold glass frosted_glass marble; lights
+      studio product outdoor night; styles cinematic noir golden; --on: a material on an
+      object; --target: aim lights or a style; --plan: the code, nothing changed
   init [DIR] [--agent NAME] [--force]   a folder for an agent (.): client.py, its guide and
       the MCP config for Claude Code and Cursor; NAME: claude gemini cursor copilot codex all;
       default claude; also as blender-ai-first init after pip install blender-ai-first[bpy]
@@ -6539,6 +6544,10 @@ _RIG = {
                                                          "#bcd4ff")),
     "night": (("Moon", 'AREA', 60, 35, 0.35, "#9fb6ff"), ("Lamp", 'POINT', -40, 15, 0.6,
                                                           "#ffb46b")),
+    # A warm side key and a cool rim, with a low fill: a face still reads in the dark.
+    "cinematic": (("Key", 'AREA', 55, 25, 1.0, "#ffd0a0"),
+                  ("Fill", 'AREA', -65, 10, 0.18, "#a8c4ff"),
+                  ("Rim", 'AREA', 150, 55, 0.8, "#cddcff")),
 }
 # Irradiance of the key on the subject, in W/m2: as bright as sun(3) in the Standard view.
 _RIG_KEY = 3.0
@@ -6611,10 +6620,11 @@ def _world_grey(scene):
 def lights(style="studio", target=None, strength=1.0, ratio=None):
     """Lights for the subject: placed around it by its size, aimed at it, as bright on it
     whatever its size. style studio (key, fill, rim), product (soft, from above), outdoor (a
-    sun and the blue of the sky) or night. ratio: the key that many times as bright as the
-    fill (2 soft, 4 dramatic, 8 low key); None: the style's own. Lights of the names of the
-    style are replaced. outdoor and night set their sky too while the world is Blender's grey
-    (a light blue, a dark blue night). Returns them."""
+    sun and the blue of the sky), night, or cinematic (warm side key, cool rim, low fill).
+    ratio: the key that many times as bright as the fill (2 soft, 4 dramatic, 8 low key);
+    None: the style's own. Lights of the names of the style are replaced. outdoor and night
+    set their sky too while the world is Blender's grey (a light blue, a dark blue night).
+    Returns them."""
     if style not in _RIG:
         raise ValueError("no style {!r}, use: {:s}".format(style, " ".join(_RIG)))
     if ratio is not None:

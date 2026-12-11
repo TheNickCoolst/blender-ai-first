@@ -19,6 +19,15 @@ sys.path.insert(0, HERE)
 from harness import blender_path, check, check_drawn, finish, start, stop  # noqa: E402
 from test_qc import NEW_FILE, SCENE_STUDIO, SCENE_TOON, cli  # noqa: E402
 
+# A small subject and floor for the preset tests.
+SCENE_PRESET = '''
+clear(1)
+add("sphere", pbr("Body", "#b8b8b8", 0.5), "Ball", loc=(0, 0, 1))
+add("plane", pbr("Floor", "#dddddd", 0.8), "Floor", scale=(20, 20, 1), size=1)
+camera((4, -6, 3), (0, 0, 1))
+render_setup(160, 90, samples=8)
+'''
+
 # Objects scattered around a point, a ground and a sky that frame() has to leave out.
 SCENE_SCATTER = '''
 clear(1)
@@ -241,6 +250,42 @@ def test_frame():
           "%d lines, %d characters" % (len(lines), len(text)))
 
 
+def test_presets():
+    """The preset command on a real scene: materials, lights, grades and clear errors."""
+    run(NEW_FILE)
+    run(SCENE_PRESET)
+    expected = (("oak", "Oak"), ("walnut", "Walnut"), ("steel", "Steel"),
+                ("brass", "Brass"), ("gold", "Gold"), ("glass", "Glass"),
+                ("frosted_glass", "Frosted Glass"), ("marble", "Marble"))
+    for preset, material in expected:
+        code, text = cli("preset", preset, "--on", "Ball")
+        names = value("result = [m.name for m in bpy.data.objects['Ball'].data.materials]")
+        check("preset {:s}: {:s} on the object".format(preset, material),
+              code == 0 and names == [material], "{} {}".format(text.strip(), names))
+
+    run(NEW_FILE)
+    run(SCENE_PRESET)
+    code, text = cli("preset", "studio", "--target", "Ball")
+    lights = value("result = sorted(o.name for o in bpy.data.objects if o.type == 'LIGHT')")
+    check("preset studio: key, fill and rim aimed at the ball",
+          code == 0 and lights == ["Fill", "Key", "Rim"], "{} {}".format(text.strip(), lights))
+    code, text = cli("preset", "oak", "--on", "Key")
+    check("preset --on a light: a clear error, not an AttributeError",
+          code == 1 and "not a mesh" in text, text.strip())
+    code, text = cli("preset", "studio", "--target", "Nope")
+    check("preset --target of a missing object: a clear error",
+          code == 1 and "no object Nope" in text, text.strip())
+
+    run(NEW_FILE)
+    run(SCENE_PRESET)
+    code, text = cli("preset", "cinematic", "--target", "Ball")
+    lights = value("result = sorted(o.name for o in bpy.data.objects if o.type == 'LIGHT')")
+    grade = value("result = len(bpy.context.scene.get('aif_shot_color', []))")
+    check("preset cinematic: its own light and a color grade",
+          code == 0 and lights == ["Fill", "Key", "Rim"] and grade == 1,
+          "{} {} grade {}".format(text.strip(), lights, grade))
+
+
 def test_output(lines):
     found = [line for line in lines if re.search(r"deprecat|warn", line, re.I)]
     check("the output of Blender is read: a planted warning shows up",
@@ -281,6 +326,7 @@ def main():
                 check("the %s scene passes the gate" % name, code == 0 and text == "",
                       text.strip().replace("\n", " | "))
             test_frame()
+            test_presets()
         finally:
             os.chdir(HERE)
             stop(process)

@@ -452,6 +452,17 @@ TOOLS = [
         }),
     },
     {
+        "name": "blender_preset",
+        "description": "List ready looks, or apply a material, light or style preset.",
+        "inputSchema": _schema({
+            "preset_name": {"type": "string", "description": "oak (wood), walnut, steel (metal), brass, gold, glass, frosted_glass, marble, studio, product, outdoor, night, cinematic, noir, golden; omit for the list."},
+            "on": {"type": "string", "description": "Material presets: put it on this object."},
+            "target": {"type": "string", "description": "Light and style presets: aim them at this object."},
+            "plan": {"type": "boolean", "description": "Print the code, change nothing."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }),
+    },
+    {
         "name": "blender_build",
         "description": "Build a scene declaratively from a YAML or JSON specification file.",
         "inputSchema": _schema({
@@ -779,7 +790,8 @@ TOOL_NAMES = {tool["name"] for tool in TOOLS}
 # callable by name; BLENDER_AI_FIRST_MCP_TOOLS=all lists every one of them.
 CORE_TOOLS = (
     "blender_start", "blender_stop", "blender_ping", "blender_doctor", "blender_help",
-    "blender_api", "blender_recipe", "blender_run", "blender_do", "blender_scene",
+    "blender_api", "blender_recipe", "blender_preset", "blender_run", "blender_do",
+    "blender_scene",
     "blender_inspect", "blender_look", "blender_check", "blender_checkpoint",
     "blender_restore", "blender_undo", "blender_render", "blender_still", "blender_video",
     "blender_sheet", "blender_save", "blender_load", "blender_report", "blender_jobs",
@@ -1112,6 +1124,18 @@ def _build_cli_args(tool_name, arguments):
         cmd = ["recipe"]
         if args.get("recipe_name"):
             cmd.append(str(args["recipe_name"]))
+        return cmd, None
+
+    if tool_name == "blender_preset":
+        cmd = ["preset"] + _name_flag(args)
+        if args.get("preset_name"):
+            cmd.append(str(args["preset_name"]))
+        if args.get("on"):
+            cmd += ["--on", str(args["on"])]
+        if args.get("target"):
+            cmd += ["--target", str(args["target"])]
+        if args.get("plan"):
+            cmd.append("--plan")
         return cmd, None
 
     if tool_name == "blender_build":
@@ -1515,7 +1539,7 @@ def handle_message(message, runner=None, workdir=None):
                             "{goal}\n\n"
                             "Follow this workflow:\n"
                             "1. Call blender_ping; if not running, call blender_start.\n"
-                            "2. Call blender_help once (and blender_recipe if a starter fits).\n"
+                            "2. Call blender_help once (and blender_recipe or blender_preset if a starter or look fits).\n"
                             "3. Reset cleanly, then build in small atomic steps.\n"
                             "4. Call blender_look (fast=true first, then full) to visually inspect.\n"
                             "5. Call blender_check and fix all E errors before final render.\n"
