@@ -17,9 +17,25 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from harness import blender_path, check, check_drawn, finish, start, stop  # noqa: E402
-from test_helpers import get, new_scene  # noqa: E402
-from test_qc import cli  # noqa: E402
+from test_qc import NEW_FILE, cli  # noqa: E402
 import client  # noqa: E402
+
+
+def get(code):
+    """The result of the code, or "ERROR: ..." with what went wrong."""
+    exit_code, text = cli("run", "--quiet", "-c", code)
+    if exit_code:
+        return "ERROR: " + text.strip().replace("\n", " | ")
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("... "))
+    try:
+        return json.loads(text) if text.strip() else None
+    except ValueError:
+        return "ERROR: not a value: " + text[:200]
+
+
+def new_scene(frames=1):
+    get(NEW_FILE)
+    return get("clear({:d})".format(frames))
 
 SCENE = '''
 add("plane", flat("Ground", "#808080"), "Ground", size=40)

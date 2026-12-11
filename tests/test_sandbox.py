@@ -8,13 +8,27 @@ session directory of its own.
 """
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, finish  # noqa: E402
-from test_watch import Agent  # noqa: E402
+from harness import ROOT, blender_path, check, finish  # noqa: E402
+
+CLIENT = os.path.join(ROOT, "client.py")
+
+
+class Agent:
+    """A session directory of its own: every call is `python3 client.py ...` as a process."""
+
+    def __init__(self, work, env):
+        self.work, self.env = work, env
+
+    def __call__(self, *argv, timeout=300):
+        done = subprocess.run([sys.executable, CLIENT, *argv], cwd=self.work, env=self.env,
+                              capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout, done.stderr
 
 LIBRARY = "ctypes.WinDLL('kernel32')" if os.name == "nt" else "ctypes.CDLL(None)"
 BLOCKED = [
