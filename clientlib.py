@@ -369,9 +369,12 @@ class Reference:
         """{name: synopsis} of the command entries in their order, as "look FILE [--fast]"."""
         found = {}
         for name, places in self.entries.items():
-            head = places[0][1][0][2:]
-            if not head.startswith(name + "("):
-                found[name] = re.split(r" {3,}", head)[0]
+            # A name that is both a helper and a command (`film`) has two entries: take the
+            # command, not the helper that comes first in the reference.
+            command = next((place for place in places
+                            if not place[1][0][2:].startswith(name + "(")), None)
+            if command is not None:
+                found[name] = re.split(r" {3,}", command[1][0][2:])[0]
         return found
 
     def core(self):
@@ -401,7 +404,10 @@ class Reference:
         return "\n".join([lines[0].strip()] + lines[1:])
 
     def entry(self, name):
-        return "\n".join(line[2:] for line in self.entries[name][0][1])
+        places = self.entries[name]
+        # The command first, then the helper of the same name, each on its own.
+        ordered = sorted(places, key=lambda place: place[1][0][2:].startswith(name + "("))
+        return "\n\n".join("\n".join(line[2:] for line in lines) for _topic, lines in ordered)
 
     def unknown(self, name):
         """One line: the topics and names that come close or mention it, else the topics.
@@ -3311,6 +3317,16 @@ def build_parser():
                        "nothing")
     build.add_argument("--timeout", type=float, default=RUN_TIMEOUT, metavar="S",
                        help="stop it after S seconds, 0 for no limit (%(default)g)")
+    film = commands.add_parser("film", help="several scenes as one film: fps, size, music, "
+                                               "accept")
+    film.add_argument("file")
+    film.add_argument("--plan", action="store_true", help="say what it would do, render nothing")
+    film.add_argument("--out", metavar="DIR", help="parts and film go here (out/film)")
+    film.add_argument("--draft", action="store_true", help="half size and fewer samples")
+    film.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
+                      default="high")
+    film.add_argument("--timeout", type=float, default=RUN_TIMEOUT, metavar="S",
+                      help="for one build, 0 for no limit (%(default)g)")
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
@@ -3908,6 +3924,274 @@ def audio_report(args, out):
     return code
 
 
+class FilmError(ValueError):
+    """A film file that cannot be read or does not describe a film."""
+
+
+def _film_number(value, what, source, whole=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise FilmError("{}: {} is a number".format(source, what))
+    if not math.isfinite(value):
+        raise FilmError("{}: {} is not a finite number".format(source, what))
+    if whole and int(value) != value:
+        raise FilmError("{}: {} is a whole number".format(source, what))
+    return int(value) if whole else float(value)
+
+
+def _film_size(value, source):
+    """(width, height) from [w, h] or "WxH"."""
+    if isinstance(value, str):
+        match = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", value)
+        if not match:
+            raise FilmError("{}: size is WxH, not {!r}".format(source, value))
+        width, height = int(match.group(1)), int(match.group(2))
+    elif isinstance(value, (list, tuple)) and len(value) == 2:
+        width, height = value
+        if isinstance(width, bool) or not isinstance(width, int) or \
+                isinstance(height, bool) or not isinstance(height, int):
+            raise FilmError("{}: size is two whole numbers".format(source))
+    else:
+        raise FilmError("{}: size is [W, H] or WxH, not {!r}".format(source, value))
+    if width < 16 or height < 16:
+        raise FilmError("{}: size {}x{} is too small".format(source, width, height))
+    return width, height
+
+
+def _film_keys(spec, allowed, where):
+    unknown = sorted(set(spec) - set(allowed))
+    if unknown:
+        raise FilmError("{}: no {:s} in a film; there are: {:s}".format(
+            where, unknown[0], " ".join(allowed)))
+
+
+def film_spec(spec, source):
+    """A checked film: fps, width, height, scenes, music, accept, out, seconds, frames."""
+    if not isinstance(spec, dict):
+        raise FilmError("{}: a film file is a mapping with scenes".format(source))
+    _film_keys(spec, ("fps", "size", "scenes", "music", "out", "accept"), source)
+    fps = _film_number(spec.get("fps", 24), "fps", source, whole=True)
+    if not 1 <= fps <= 240:
+        raise FilmError("{}: fps is 1 to 240".format(source))
+    width, height = _film_size(spec.get("size", [1280, 720]), source)
+    scenes = spec.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise FilmError("{}: scenes is a list with one scene or more".format(source))
+    checked = []
+    for number, entry in enumerate(scenes, 1):
+        where = "{} scene {}".format(source, number)
+        if not isinstance(entry, dict):
+            raise FilmError("{}: a mapping with file and seconds or frames".format(where))
+        _film_keys(entry, ("file", "name", "seconds", "frames"), where)
+        path = entry.get("file")
+        if not isinstance(path, str) or not path.strip():
+            raise FilmError("{}: file is missing".format(where))
+        if entry.get("frames") is not None and entry.get("seconds") is not None:
+            raise FilmError("{}: seconds or frames, not both".format(where))
+        if entry.get("frames") is not None:
+            frames = _film_number(entry["frames"], "frames", where, whole=True)
+            if frames < 1:
+                raise FilmError("{}: frames is 1 or more".format(where))
+        elif entry.get("seconds") is not None:
+            seconds = _film_number(entry["seconds"], "seconds", where)
+            if seconds <= 0:
+                raise FilmError("{}: seconds is more than 0".format(where))
+            frames = max(1, int(round(seconds * fps)))
+        else:
+            raise FilmError("{}: seconds or frames is missing".format(where))
+        name = entry.get("name") or os.path.splitext(os.path.basename(path))[0]
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", str(name)).strip("-") or "scene"
+        checked.append({"file": path, "name": name, "frames": frames, "where": where})
+    music = spec.get("music")
+    if music is not None and (not isinstance(music, str) or not music.strip()):
+        raise FilmError("{}: music is a file".format(source))
+    out_dir = spec.get("out", "out/film")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        raise FilmError("{}: out is a folder".format(source))
+    accept = spec.get("accept", [])
+    if accept is None:
+        accept = []
+    if isinstance(accept, str):
+        accept = accept.splitlines()
+    if not isinstance(accept, list) or any(not isinstance(line, str) for line in accept):
+        raise FilmError("{}: accept is a line or a list of lines".format(source))
+    expected, check = None, False
+    for line in accept:
+        words = line.split()
+        if not words:
+            continue
+        if words[0].lower() == "length":
+            if len(words) not in (2, 3) or (len(words) == 3 and words[2].lower() != "s"):
+                raise FilmError("{}: accept {:s} is 'length S'".format(source, line))
+            try:
+                expected = float(words[1])
+            except ValueError:
+                raise FilmError("{}: accept {:s}: no number".format(source, line))
+            if expected <= 0:
+                raise FilmError("{}: accept {:s}: more than 0 s".format(source, line))
+        elif line.strip().lower() == "no e":
+            check = True
+        else:
+            raise FilmError("{}: accept {:s} is 'length S' or 'no E'".format(source, line))
+    total = sum(scene["frames"] for scene in checked)
+    return {"fps": fps, "width": width, "height": height, "scenes": checked,
+            "music": music, "accept": accept, "expected": expected, "check": check,
+            "out": out_dir, "frames": total, "seconds": total / float(fps)}
+
+
+def read_film(path):
+    """The checked film in the YAML or JSON file. Raises FilmError."""
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError) as ex:
+        raise FilmError("{}: {}".format(path, getattr(ex, "strerror", None) or ex))
+    try:
+        spec = parse_scene_file(text, path)
+    except SceneFileError as ex:
+        raise FilmError(str(ex))
+    return film_spec(spec, path)
+
+
+def film_problems(film):
+    """Missing or broken scenes and music, or frames the film file does not meet."""
+    problems = []
+    for scene in film["scenes"]:
+        path = scene["file"]
+        if not os.path.isfile(path):
+            problems.append("E no scene {:s}".format(path))
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as fh:
+                spec = parse_scene_file(fh.read(), path)
+        except (OSError, UnicodeDecodeError, SceneFileError) as ex:
+            problems.append("E scene {:s}: {}".format(
+                path, getattr(ex, "strerror", None) or ex))
+            continue
+        problem, lines = scene_plan(spec)
+        if problem is not None:
+            problems.append("E scene {:s}: {:s}".format(path, lines[-1]))
+    if film["music"] and not os.path.isfile(film["music"]):
+        problems.append("E no music {:s}".format(film["music"]))
+    if film["expected"] is not None:
+        want = int(round(film["expected"] * film["fps"]))
+        if film["frames"] != want:
+            problems.append("E film-length {:d} frames ({:.2f} s), the file says {:d} frames "
+                            "({:.2f} s)".format(film["frames"], film["seconds"], want,
+                                                want / float(film["fps"])))
+    return problems
+
+
+def film_plan_lines(film, out_dir=None):
+    """The plan of the film as short lines, nothing rendered."""
+    work = (out_dir or film["out"]).rstrip("/\\") or os.sep
+    lines = ["{:d} scene{:s}, {:.2f} s, {:d} frames, {:d} fps, {:d}x{:d}".format(
+        len(film["scenes"]), "" if len(film["scenes"]) == 1 else "s", film["seconds"],
+        film["frames"], film["fps"], film["width"], film["height"])]
+    for scene in film["scenes"]:
+        lines.append("  {:s}  {:.2f} s  {:d} frames".format(
+            scene["file"], scene["frames"] / float(film["fps"]), scene["frames"]))
+    if film["music"]:
+        lines.append("music " + film["music"])
+    if film["accept"]:
+        lines.append("accept " + "; ".join(film["accept"]))
+    lines.append("film {:s}".format(work + ".mp4"))
+    return lines
+
+
+def film_plan(film, out_dir=None):
+    """(exit code, lines) of film --plan: the plan and its problems."""
+    problems = film_problems(film)
+    return (1 if problems else 0), film_plan_lines(film, out_dir) + problems
+
+
+def film_steps(film, args):
+    """(steps, final): the client commands for the film, nothing run."""
+    work = os.path.abspath(args.out or film["out"])
+    fps = film["fps"]
+    width, height = film["width"], film["height"]
+    clips = []
+    steps = []
+    single = len(film["scenes"]) == 1
+    for number, scene in enumerate(film["scenes"], 1):
+        stem = "{:02d}-{}".format(number, scene["name"])
+        frames_dir = os.path.join(work, stem, "frames")
+        clip = os.path.join(work, stem + ".mp4")
+        clips.append(clip)
+        steps.append((["build", scene["file"], "--timeout", "{:g}".format(args.timeout)],
+                      "build " + scene["file"]))
+        settings = ("import bpy\n"
+                    "s = bpy.context.scene\n"
+                    "s.render.fps = {:d}\n"
+                    "s.render.fps_base = 1.0\n"
+                    "s.render.resolution_x = {:d}\n"
+                    "s.render.resolution_y = {:d}\n"
+                    "s.render.resolution_percentage = 100\n"
+                    "s.frame_start = 1\n"
+                    "s.frame_end = {:d}\n").format(fps, width, height, scene["frames"])
+        steps.append((["run", "-c", settings], "settings " + scene["name"]))
+        render = ["render", frames_dir] + (["--draft"] if args.draft else []) + ["--wait"]
+        steps.append((render, "render " + frames_dir))
+        if not single:
+            steps.append((["video", frames_dir, clip, "--fps", str(fps), "--quality",
+                           args.quality], "video " + clip))
+    final = work + ".mp4"
+    if single:
+        last = ["video", frames_dir, final, "--fps", str(fps), "--quality", args.quality]
+        if film["music"]:
+            last += ["--audio", film["music"]]
+        steps.append((last, "film " + final))
+    else:
+        last = ["concat"] + clips + [final, "--quality", args.quality]
+        if film["music"]:
+            last += ["--audio", film["music"]]
+        steps.append((last, "film " + final))
+    if film["check"]:
+        steps.append((["check", "--video", final], "check " + final))
+    return steps, final
+
+
+def film_plan_command(args, out):
+    """film --plan: no Blender needed. Returns the exit code."""
+    try:
+        film = read_film(args.file)
+    except FilmError as ex:
+        out(str(ex), sys.stderr)
+        return 1
+    code, lines = film_plan(film, args.out)
+    out("\n".join(lines), sys.stderr if code else None)
+    return code
+
+
+def film_command(args, blender, out, run=None):
+    """film: build each scene, render it, join the parts, check. Returns (code, extra).
+
+    run(sub) runs one parsed step; tests pass a fake one, so the order is checked without Blender.
+    """
+    try:
+        film = read_film(args.file)
+    except FilmError as ex:
+        out(str(ex), sys.stderr)
+        return 1, 0
+    problems = film_problems(film)
+    if problems:
+        out("\n".join(problems), sys.stderr)
+        return 1, 0
+    steps, final = film_steps(film, args)
+    parser = build_parser()
+    run = run or (lambda sub: command(sub, blender, out, None))
+    for argv, what in steps:
+        out("film: " + what, sys.stderr)
+        sub = parser.parse_args(argv)
+        code, _extra = run(sub)
+        if code:
+            out("film stopped at " + what, sys.stderr)
+            return code, 0
+    out("film {:s}: {:d} scene{:s}, {:.2f} s".format(
+        final, len(film["scenes"]), "" if len(film["scenes"]) == 1 else "s",
+        film["seconds"]))
+    return 0, 0
+
+
 def command(args, blender, out, stdin):
     """Run one command. Returns (exit code, characters of code read from a file or stdin)."""
     name = args.command
@@ -4027,6 +4311,8 @@ def command(args, blender, out, stdin):
         return 0, len(text)
     elif name == "preset":
         return preset_command(args, blender, out)
+    elif name == "film":
+        return film_command(args, blender, out)
     elif name == "undo":
         undone, line = blender.run("result = _aif['_undo']({:d})".format(args.steps), kit=True)
         history_undo(blender.key(), undone)
@@ -5838,6 +6124,9 @@ def main_command(args, argv, out, stdin):
         return doctor(args, out)
     if args.command == "init":
         return init_folder(args.directory, args.force, out, args.agent)
+    if args.command == "film" and args.plan:
+        # A plan reads files only: no Blender, nothing rendered.
+        return film_plan_command(args, out)
     if args.command == "preset" and (not args.name or args.plan):
         # The list and the code of a preset read no scene: no Blender needed.
         return preset_plan_command(args, out)

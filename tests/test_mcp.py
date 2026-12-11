@@ -242,6 +242,7 @@ def test_tool_arguments_parse():
         "blender_replay": {"file": "out/history.py", "start": 2, "timeout": 30},
         "blender_restart": {},
         "blender_init": {"directory": "work", "agent": "cursor", "force": True},
+        "blender_film": {"file": "out/film.yaml", "plan": True},
         "blender_audio": {"file": "out/music.wav", "expect": 12.0},
         "blender_waveform": {"file": "out/music.wav", "out_file": "out/wave.png",
                              "width": 480, "height": 120},
@@ -358,6 +359,9 @@ def test_tool_arguments_parse():
          ["--from", "2", "--timeout", "30"]),
         ("blender_init", {"directory": "work", "agent": "cursor", "force": True},
          ["--agent", "cursor", "--force"]),
+        ("blender_film", {"file": "f.yaml", "plan": False, "out": "out/f", "draft": True,
+                          "quality": "medium", "timeout": 30},
+         ["--out", "out/f", "--draft", "--quality", "medium", "--timeout", "30"]),
         ("blender_preset", {"preset_name": "cinematic", "target": "Chair", "plan": True},
          ["--target", "Chair", "--plan"]),
         ("blender_check", {"frames_dir": "out/frames", "video": "out/a.mp4",
@@ -507,8 +511,8 @@ def test_core_tools():
             os.environ.pop("BLENDER_AI_FIRST_MCP_TOOLS", None)
         else:
             os.environ["BLENDER_AI_FIRST_MCP_TOOLS"] = old
-    check("BLENDER_AI_FIRST_MCP_TOOLS=all lists all 58",
-          all_names == [tool["name"] for tool in mcp_server.TOOLS] and len(all_names) == 58,
+    check("BLENDER_AI_FIRST_MCP_TOOLS=all lists all 62",
+          all_names == [tool["name"] for tool in mcp_server.TOOLS] and len(all_names) == 62,
           str(len(all_names)))
 
     seen = []
@@ -547,8 +551,8 @@ def test_core_tools():
         ], env=dict(os.environ, BLENDER_AI_FIRST_DIR=session,
                     BLENDER_AI_FIRST_MCP_TOOLS="all"))
     listed = resps[1]["result"]["tools"] if len(resps) > 1 else []
-    check("stdio tools/list shows all 58 with the variable",
-          code == 0 and len(listed) == 58, "{} {}".format(code, len(listed)))
+    check("stdio tools/list shows all 62 with the variable",
+          code == 0 and len(listed) == 62, "{} {}".format(code, len(listed)))
 
 
 def test_docs_table():

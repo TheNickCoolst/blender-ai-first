@@ -768,6 +768,20 @@ TOOLS = [
         }, required=["effect", "out_file"]),
     },
     {
+        "name": "blender_film",
+        "description": "Scenes as one film: fps, size, music and acceptance in one file.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The film file: YAML or JSON."},
+            "plan": {"type": "boolean", "description": "Say what it would do, render nothing."},
+            "out": {"type": "string", "description": "Parts and film go here (--out, out/film)."},
+            "draft": {"type": "boolean", "description": "Half size and fewer samples (--draft)."},
+            "quality": {"type": "string", "enum": ["lossless", "high", "medium", "low"],
+                        "description": "Quality of the film (--quality, high)."},
+            "timeout": {"type": "number", "description": "For one build (--timeout, 100)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file"]),
+    },
+    {
         "name": "blender_cmd",
         "description": "Run any `client.py` subcommand with raw arguments (escape hatch for advanced flags).",
         "inputSchema": _schema({
@@ -1399,6 +1413,23 @@ def _build_cli_args(tool_name, arguments):
             cmd += ["--seed", str(args["seed"])]
         if args.get("volume") is not None:
             cmd += ["--volume", str(args["volume"])]
+        return cmd, None
+
+    if tool_name == "blender_film":
+        path = args.get("file")
+        if not path:
+            raise ValueError("blender_film requires 'file'")
+        cmd = ["film"] + _name_flag(args) + [str(path)]
+        if args.get("plan"):
+            cmd.append("--plan")
+        if args.get("out"):
+            cmd += ["--out", str(args["out"])]
+        if args.get("draft"):
+            cmd.append("--draft")
+        if args.get("quality"):
+            cmd += ["--quality", str(args["quality"])]
+        if args.get("timeout") is not None:
+            cmd += ["--timeout", str(args["timeout"])]
         return cmd, None
 
     if tool_name == "blender_cmd":

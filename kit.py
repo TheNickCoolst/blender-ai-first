@@ -663,6 +663,8 @@ which stay as rendered: look and render do not show them, sheet out/film.mp4 FIL
       objects [{add: cube, name: Box, mat: Red, rigid: {mass: 2}, key: [{frame: 1, ...}]},
       {prop: mug}]; steps [{turntable: [Box]}]; --code, --to: the code it ran; --plan: dry run
   build_scene(spec)   build as a helper: spec a dict as in the file; returns the code it ran
+  film FILE [--plan] [--out DIR] [--draft] [--quality Q] [--timeout S]   scenes as one film:
+      fps, size, music, scenes and accept in FILE; --plan: the scenes and the film, nothing built
   recipe [NAME] [--to FILE]   tested code to start a common scene from: turntable drop wave
       night product title cloth fence chain lamps path; brief: a scene file with shots and
       criteria to fill in; prints it and the commands after it; --to: writes it
