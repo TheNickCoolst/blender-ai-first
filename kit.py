@@ -526,6 +526,9 @@ Rain, snow, clouds: help outdoors.
       --prores: .mov ProRes 422 HQ, 4444 with alpha (Blender 4.5 on)
   concat VIDEO ... FILE [--audio FILE] [--fade S] [--quality Q]   videos one after the other
       in one film; --audio: under all; --fade: through black
+  trim FILE OUT [--start S] [--end S] [--quality Q]   keep the part of a video or WAV from
+      --start to --end; a video is .mp4 .mov .mkv .webm
+  cut FILE OUT [--start S] [--end S] [--quality Q]   remove that part, the rest stays
   music(path, parts="calm", seconds=None, seed=0, volume=0.8)   a .wav for --audio, made
       here; parts "mood", "mood+ambience" or (that, seconds), one or a list: calm sad
       hopeful happy tense night; rain wind crickets birds
@@ -20067,6 +20070,163 @@ def aif_concat(videos, video, audio=None, fade=0.0, quality="high"):
     finally:
         bpy.data.scenes.remove(scene)
     return [frames, round(frames / rate, 2), len(clips)]
+
+
+def _video_info(path):
+    """((width, height), frames, fps) of a video file, read by Blender."""
+    if not os.path.isfile(path):
+        raise FileNotFoundError("no video {:s}".format(path))
+    clip = bpy.data.movieclips.load(os.path.abspath(path))
+    try:
+        width, height = clip.size
+        frames = clip.frame_duration
+        rate = float(clip.fps)
+    finally:
+        bpy.data.movieclips.remove(clip)
+    if not frames or not width or not height:
+        raise ValueError("{:s}: no frames to read".format(path))
+    if not rate or rate <= 0:
+        raise ValueError("{:s}: no frame rate to read".format(path))
+    return (width, height), frames, rate
+
+
+def _video_span(total, rate, start, end, what):
+    """(first, last) frames of a range in seconds, clamped to the video."""
+    try:
+        start = float(start)
+    except (TypeError, ValueError):
+        raise ValueError("{}: --start is seconds, not {!r}".format(what, start))
+    if not math.isfinite(start) or start < 0:
+        raise ValueError("{}: --start is 0 or more, not {:g}".format(what, start))
+    first = int(round(start * rate))
+    if first >= total:
+        raise ValueError("{}: --start {:g} s is after the video ends ({:.2f} s)".format(
+            what, start, total / rate))
+    if end is None:
+        last = total
+    else:
+        try:
+            end = float(end)
+        except (TypeError, ValueError):
+            raise ValueError("{}: --end is seconds, not {!r}".format(what, end))
+        if not math.isfinite(end) or end <= start:
+            raise ValueError("{}: --end must be after --start".format(what))
+        last = min(total, int(round(end * rate)))
+    if last <= first:
+        raise ValueError("{}: the range is empty".format(what))
+    return first, last
+
+
+def _set_offsets(strip, first, last, total):
+    """Trim a strip to source frames first..last; Blender 5.1 renamed the offsets."""
+    if hasattr(strip, "left_handle_offset"):
+        strip.left_handle_offset = first
+        strip.right_handle_offset = total - last
+    else:
+        strip.frame_offset_start = first
+        strip.frame_offset_end = total - last
+
+
+def _place_strip(strip, at, first, last, total):
+    """Show source frames first..last of a strip at timeline frame at."""
+    strip.frame_start = at - first
+    _set_offsets(strip, first, last, total)
+
+
+def _place_sound(strip, at, first, last):
+    """The same range of a sound strip; False when it has no samples there."""
+    total = _strip_frames(strip)
+    first = max(0, min(int(first), total))
+    last = max(first, min(int(last), total))
+    if last <= first:
+        return False
+    strip.frame_start = at - first
+    _set_offsets(strip, first, last, total)
+    return True
+
+
+def _video_edit(video, out, parts, quality, info):
+    """The source ranges of a video one after the other in out, its sound kept."""
+    rates = {"lossless": 'LOSSLESS', "high": 'HIGH', "medium": 'MEDIUM', "low": 'LOW'}
+    if quality not in rates:
+        raise ValueError("quality is {:s}, not {!r}".format(" ".join(rates), quality))
+    ending = os.path.splitext(out)[1].lower()
+    if ending not in (".mp4", ".mov", ".mkv", ".webm"):
+        raise ValueError("trim and cut make .mp4 .mov .mkv or .webm, not {:s}".format(
+            ending or "a file without an ending"))
+    if not bpy.app.build_options.codec_ffmpeg:
+        raise RuntimeError("This Blender was built without FFmpeg: it cannot read or write videos")
+    if not os.path.isfile(video):
+        raise FileNotFoundError("no video {:s}".format(video))
+    if os.path.abspath(video) == os.path.abspath(out):
+        raise ValueError("the output is the input: another name for the film")
+    (width, height), total, rate = info
+    frames = sum(last - first for first, last in parts)
+    if frames <= 0:
+        raise ValueError("the range is empty")
+    sound = bool(getattr(bpy.app.build_options, "audaspace", True))
+    scene = bpy.data.scenes.new("Edit")
+    try:
+        scene.render.resolution_x, scene.render.resolution_y = width, height
+        scene.render.resolution_percentage = 100
+        _set_fps(scene.render, rate)
+        scene.view_settings.view_transform = 'Standard'
+        editor = scene.sequence_editor_create()
+        strips = _strips(editor)
+        at, heard = 1, False
+        for index, (first, last) in enumerate(parts):
+            try:
+                strip = strips.new_movie("Part {:d}".format(index + 1), os.path.abspath(video),
+                                         1, at, fit_method='FIT')
+            except TypeError:
+                strip = strips.new_movie("Part {:d}".format(index + 1), os.path.abspath(video),
+                                         1, at)
+            _place_strip(strip, at, first, last, total)
+            if sound:
+                try:
+                    voice = strips.new_sound("Sound {:d}".format(index + 1),
+                                             os.path.abspath(video), 2, at)
+                except RuntimeError:
+                    voice = None
+                if voice is not None:
+                    if _place_sound(voice, at, first, last):
+                        heard = True
+                    else:
+                        strips.remove(voice)
+            at += last - first
+        scene.frame_start, scene.frame_end = 1, at - 1
+        _video_format(scene, out, rates[quality], False)
+        if heard:
+            scene.render.ffmpeg.audio_codec = 'AAC' if ending != ".webm" else 'OPUS'
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        scene.render.filepath = out
+        bpy.ops.render.render(animation=True, scene=scene.name)
+    finally:
+        bpy.data.scenes.remove(scene)
+    return [frames, round(frames / rate, 2)]
+
+
+def aif_trim(video, out, start=0.0, end=None, quality="high"):
+    """Keep the part of a video from start to end seconds, its sound too. Returns
+    [frames, seconds]."""
+    info = _video_info(video)
+    first, last = _video_span(info[1], info[2], start, end, "trim")
+    return _video_edit(video, out, [(first, last)], quality, info)
+
+
+def aif_cut(video, out, start=0.0, end=None, quality="high"):
+    """Remove the part of a video from start to end seconds, the rest stays, its sound too.
+    Returns [frames, seconds]."""
+    info = _video_info(video)
+    first, last = _video_span(info[1], info[2], start, end, "cut")
+    if first == 0 and last == info[1]:
+        raise ValueError("cut: the range is the whole video: give --start or --end")
+    parts = []
+    if first > 0:
+        parts.append((0, first))
+    if last < info[1]:
+        parts.append((last, info[1]))
+    return _video_edit(video, out, parts, quality, info)
 
 
 # -----------------------------------------------------------------------------

@@ -3335,7 +3335,26 @@ def build_parser():
     concat.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
                         default="high")
 
-    audio = commands.add_parser("audio", help="what a WAV holds: peak, silence, clipping")
+    trim = commands.add_parser("trim", help="keep a part of a video or WAV")
+    trim.add_argument("file")
+    trim.add_argument("out")
+    trim.add_argument("--start", type=float, default=0.0, metavar="S",
+                       help="first second to keep (0)")
+    trim.add_argument("--end", type=float, metavar="S", help="second after the last to keep")
+    trim.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
+                      default="high", help="of a video")
+
+    cut = commands.add_parser("cut", help="remove a part of a video or WAV")
+    cut.add_argument("file")
+    cut.add_argument("out")
+    cut.add_argument("--start", type=float, default=0.0, metavar="S",
+                     help="first second to remove (0)")
+    cut.add_argument("--end", type=float, metavar="S", help="second after the last to remove")
+    cut.add_argument("--quality", choices=("lossless", "high", "medium", "low"),
+                     default="high", help="of a video")
+
+    audio = commands.add_parser("audio", help="what a WAV or the sound track of an MP4 holds: "
+                               "peak, silence, clipping")
     audio.add_argument("file")
     audio.add_argument("--expect", type=positive_number, metavar="S",
                        help="the seconds it should have")
@@ -3627,8 +3646,27 @@ def duck_values(items):
 
 
 def sound_command(args, out):
-    """audio, waveform, mix and sfx: files only, no Blender. Returns the exit code."""
+    """audio, waveform, mix, sfx, trim and cut of a WAV: files only, no Blender."""
     try:
+        if args.command in ("trim", "cut"):
+            ending = os.path.splitext(args.file)[1].lower()
+            if ending != ".wav":
+                raise soundlib.SoundError(
+                    "{} reads .wav or a video (.mp4 .mov .mkv .webm), not {:s}".format(
+                        args.command, ending or "a file without an ending"))
+            path = inside_folder(args.out)
+            if os.path.splitext(path)[1].lower() != ".wav":
+                raise soundlib.SoundError("{} writes a .wav, not {:s}".format(
+                    args.command, os.path.splitext(path)[1] or "a file without an ending"))
+            if os.path.abspath(args.file) == os.path.abspath(path):
+                raise soundlib.SoundError("{}: the output is the input: another name".format(
+                    args.command))
+            if args.command == "trim":
+                seconds = soundlib.trim(args.file, path, args.start, args.end)
+            else:
+                seconds = soundlib.cut(args.file, path, args.start, args.end)
+            out("wrote {:s}: {:.2f} s".format(args.out, seconds))
+            return 0
         if args.command == "sfx":
             path = inside_folder(args.out)
             seconds = soundlib.effect_to_file(args.effect, path, args.seconds, args.seed,
@@ -4106,6 +4144,19 @@ def command(args, blender, out, stdin):
             kit=True, timeout=0)
         out("{:s}, {:d} frames, {:s} from {:d} video{:s}".format(
             args.files[-1], frames, duration(seconds), parts, "" if parts == 1 else "s"))
+    elif name in ("trim", "cut"):
+        if not os.path.isfile(args.file):
+            out("No file {:s}".format(args.file), sys.stderr)
+            return 1, 0
+        path = target(args.out)
+        if os.path.abspath(args.file) == path:
+            out("{}: the output is the input: another name".format(name), sys.stderr)
+            return 1, 0
+        frames, seconds = blender.run(
+            "result = _aif['aif_{}']({!r}, {!r}, {!r}, {!r}, {!r})".format(
+                name, os.path.abspath(args.file), path, args.start, args.end, args.quality),
+            kit=True, timeout=0)
+        out("{:s}, {:d} frames, {:s}".format(args.out, frames, duration(seconds)))
     elif name == "thumbnail":
         size = re.fullmatch(r"(\d+)x(\d+)", args.size)
         if not size or not all(8 <= int(v) <= 8192 for v in size.groups()):
@@ -5560,14 +5611,16 @@ def main(argv=None, stdin=None):
 
 
 def main_command(args, argv, out, stdin):
-    if args.command not in ("help", "recipe", "doctor", "init", "audio", "waveform",
-                            "mix", "sfx"):
+    if args.command not in ("help", "recipe", "preset", "doctor", "init", "film", "audio",
+                            "waveform", "mix", "sfx"):
         restart_wait()
     note = watch_note()
     if note:
         out(note, sys.stderr)
     # These work without Blender: files and the client itself.
-    if args.command in ("audio", "waveform", "mix", "sfx"):
+    if args.command in ("audio", "waveform", "mix", "sfx") or (
+            args.command in ("trim", "cut") and os.path.splitext(args.file)[1].lower()
+            not in (".mp4", ".mov", ".mkv", ".webm")):
         return sound_command(args, out)
     # These bring a Blender up and end it, they work without one.
     if args.command == "start":

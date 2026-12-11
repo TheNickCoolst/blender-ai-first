@@ -169,6 +169,157 @@ def test_mix():
         check("--at without FILE= is refused", refused)
 
 
+def test_trim_cut():
+    with tempfile.TemporaryDirectory() as folder:
+        source = os.path.join(folder, "ramp.wav")
+        soundlib.write(source, 1, 8000, [[i / 8000.0 for i in range(8000)]])
+        trimmed = os.path.join(folder, "trimmed.wav")
+        seconds = soundlib.trim(source, trimmed, 0.2, 0.6)
+        _channels, _rate, frames = soundlib.read(trimmed)
+        check("trim keeps the range and its length",
+              abs(seconds - 0.4) < 0.01 and len(frames[0]) == 3200 and
+              abs(frames[0][0] - 0.2) < 0.01, "{} {} {}".format(
+                  seconds, len(frames[0]), frames[0][0]))
+
+        cut = os.path.join(folder, "cut.wav")
+        seconds = soundlib.cut(source, cut, 0.2, 0.6)
+        _channels, _rate, frames = soundlib.read(cut)
+        check("cut removes the range and joins the rest",
+              abs(seconds - 0.6) < 0.01 and len(frames[0]) == 4800 and
+              abs(frames[0][1599] - 0.1999) < 0.01 and
+              abs(frames[0][1600] - 0.6) < 0.01, "{} {} {}".format(
+                  seconds, len(frames[0]), frames[0][1600]))
+
+        first = os.path.join(folder, "first.wav")
+        soundlib.cut(source, first, 0.0, 0.2)
+        _channels, _rate, frames = soundlib.read(first)
+        check("cut from the start keeps the end",
+              len(frames[0]) == 6400 and abs(frames[0][0] - 0.2) < 0.01,
+              str(frames[0][0]))
+        last = os.path.join(folder, "last.wav")
+        soundlib.cut(source, last, 0.8)
+        _channels, _rate, frames = soundlib.read(last)
+        check("cut to the end keeps the start",
+              len(frames[0]) == 6400 and abs(frames[0][-1] - 0.7999) < 0.01,
+              str(frames[0][-1]))
+        tail = os.path.join(folder, "tail.wav")
+        seconds = soundlib.trim(source, tail, 0.8, 2.0)
+        check("trim clamps an end past the sound", abs(seconds - 0.2) < 0.01, str(seconds))
+
+        for name, call in (
+                ("trim refuses an end before its start",
+                 lambda: soundlib.trim(source, trimmed, 0.6, 0.2)),
+                ("cut refuses to remove the whole sound",
+                 lambda: soundlib.cut(source, cut, 0.0, None)),
+                ("trim refuses a start after the sound",
+                 lambda: soundlib.trim(source, trimmed, 2.0)),
+                ("trim refuses a negative start",
+                 lambda: soundlib.trim(source, trimmed, -0.1))):
+            try:
+                call()
+                refused = False
+            except soundlib.SoundError:
+                refused = True
+            check(name, refused)
+
+        code, text = run("trim", source, trimmed, "--start", "0.2", "--end", "0.6",
+                         anywhere=True)
+        check("client.py trim writes the WAV",
+              code == 0 and os.path.exists(trimmed) and "0.40 s" in text, text.strip())
+        code, text = run("cut", source, cut, "--start", "0.2", "--end", "0.6",
+                         anywhere=True)
+        check("client.py cut writes the WAV",
+              code == 0 and os.path.exists(cut) and "0.60 s" in text, text.strip())
+        code, text = run("trim", os.path.join(folder, "no.mp3"), trimmed)
+        check("client.py trim refuses another format without Blender",
+              code == 1 and ".wav or a video" in text, text.strip())
+        code, text = run("trim", source, os.path.join(folder, "wrong.mp3"), anywhere=True)
+        check("client.py trim writes a .wav",
+              code == 1 and "writes a .wav" in text, text.strip())
+
+
+def test_loop_duck():
+    with tempfile.TemporaryDirectory() as folder:
+        music = os.path.join(folder, "music.wav")
+        voice = os.path.join(folder, "voice.wav")
+        soundlib.write(music, 1, 8000, [[0.5] * 1600])
+        soundlib.write(voice, 1, 8000, [[0.0] * 4800])
+        looped = os.path.join(folder, "looped.wav")
+        seconds = soundlib.mix([music, voice], looped, volume=0.9, loop=[music])
+        _channels, _rate, frames = soundlib.read(looped)
+        check("mix --loop repeats a short file to the end",
+              abs(seconds - 0.6) < 0.01 and abs(frames[0][3200]) > 0.5,
+              "{} {}".format(seconds, frames[0][3200]))
+        plain = os.path.join(folder, "plain.wav")
+        soundlib.mix([music, voice], plain, volume=0.9)
+        _channels, _rate, frames = soundlib.read(plain)
+        check("without --loop the short file stops", abs(frames[0][3200]) < 0.01,
+              str(frames[0][3200]))
+        late = os.path.join(folder, "late.wav")
+        soundlib.mix([(music, 0.1, 0.0), voice], late, volume=0.9, loop=[music])
+        _channels, _rate, frames = soundlib.read(late)
+        check("a looped file starts at its --at second", abs(frames[0][2800]) > 0.5,
+              str(frames[0][2800]))
+        one = os.path.join(folder, "one.wav")
+        seconds = soundlib.mix([music], one, volume=0.9, loop=[music], length=0.5)
+        _channels, _rate, frames = soundlib.read(one)
+        check("mix --length gives --loop an end with one track",
+              abs(seconds - 0.5) < 0.01 and abs(frames[0][3200]) > 0.5,
+              "{} {}".format(seconds, frames[0][3200]))
+        short = os.path.join(folder, "short.wav")
+        seconds = soundlib.mix([music], short, length=0.1)
+        check("mix --length cuts a longer track", abs(seconds - 0.1) < 0.01,
+              str(seconds))
+
+        music_long = os.path.join(folder, "music-long.wav")
+        voice_long = os.path.join(folder, "voice-long.wav")
+        soundlib.write(music_long, 1, 8000, [[0.5] * 8000])
+        soundlib.write(voice_long, 1, 8000, [[0.0] * 4000 + [0.2] * 4000])
+        no_duck = os.path.join(folder, "no-duck.wav")
+        ducked = os.path.join(folder, "ducked.wav")
+        soundlib.mix([music_long, voice_long], no_duck, volume=1.0)
+        soundlib.mix([music_long, voice_long], ducked, volume=1.0,
+                     duck={music_long: 12})
+        _channels, _rate, plain = soundlib.read(no_duck)
+        _channels, _rate, quiet = soundlib.read(ducked)
+        plain_ratio = plain[0][6000] / plain[0][800]
+        duck_ratio = quiet[0][6000] / quiet[0][800]
+        check("mix --duck lowers the music while the voice plays",
+              plain_ratio > 1.2 and duck_ratio < 0.8,
+              "{:.2f} {:.2f}".format(plain_ratio, duck_ratio))
+
+        for name, call in (
+                ("--loop names a track",
+                 lambda: soundlib.mix([music], looped, loop=[voice])),
+                ("--duck names a track",
+                 lambda: soundlib.mix([music], ducked, duck={voice: 6})),
+                ("--duck needs another track",
+                 lambda: soundlib.mix([music], ducked, duck={music: 6})),
+                ("--duck is 0 to 60 dB",
+                 lambda: soundlib.mix([music, voice], ducked, duck={music: 61})),
+                ("--length is over 0",
+                 lambda: soundlib.mix([music], ducked, length=0))):
+            try:
+                call()
+                refused = False
+            except soundlib.SoundError:
+                refused = True
+            check(name, refused)
+
+        code, text = run("mix", ducked, music_long, voice_long, "--loop", music_long,
+                         "--duck", music_long + "=12", "--length", "0.5", anywhere=True)
+        check("client.py mix takes --loop, --duck and --length",
+              code == 0 and os.path.exists(ducked) and "0.50 s" in text, text.strip())
+        check("--duck FILE=DB parses",
+              clientlib.duck_values([music_long + "=12"]) == {music_long: 12.0})
+        try:
+            clientlib.duck_values(["12"])
+            refused = False
+        except soundlib.SoundError:
+            refused = True
+        check("--duck without FILE= is refused", refused)
+
+
 def test_effects():
     left = soundlib.effect("whoosh", 0.1, seed=3)[2][0]
     again = soundlib.effect("whoosh", 0.1, seed=3)[2][0]
@@ -352,6 +503,8 @@ def test_commands():
 def main():
     test_wav()
     test_mix()
+    test_trim_cut()
+    test_loop_duck()
     test_effects()
     test_waveform()
     test_analysis()

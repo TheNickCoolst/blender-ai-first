@@ -10,6 +10,8 @@ video. In the end Blender quits, and its output must not have a single error tra
 the same memory, 12 ms more at the start, and no line less in what `api` shows, which leaves
 the interface out by itself. It is gone; this is what its test kept of the work.)
 """
+import contextlib
+import io
 import os
 import re
 import sys
@@ -20,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from harness import NO_GPU, blender_path, check, finish, skip, start, stop  # noqa: E402
 import client  # noqa: E402
+import soundlib  # noqa: E402
 
 NEW_FILE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
 
@@ -125,6 +128,14 @@ def run(blender, code, _label="Test"):
     return blender.run(code, kit=True)
 
 
+def cli(*argv):
+    """client.py in this session, as an agent calls it; returns (exit code, output)."""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        code = client.main(list(argv))
+    return code, buffer.getvalue()
+
+
 def test_work(blender, directory):
     run(blender, NEW_FILE, "New scene")
     made = run(blender, WORK, "Build a scene")
@@ -153,6 +164,61 @@ def test_work(blender, directory):
     count = run(blender, "result = aif_encode({!r}, {!r})".format(frames, video), "Video")
     check("a video cut in the sequencer, H.264", count == 4 and os.path.getsize(video) > 1000,
           "%s frames, %d bytes" % (count, os.path.getsize(video) if os.path.exists(video) else 0))
+    trimmed = os.path.join(directory, "trimmed.mp4")
+    made = run(blender, "result = aif_trim({!r}, {!r}, 0.0, 0.08)".format(video, trimmed),
+               "Trim")
+    length = run(blender, "clip = bpy.data.movieclips.load({!r})\n"
+                          "result = clip.frame_duration\n"
+                          "bpy.data.movieclips.remove(clip)".format(trimmed))
+    check("a video trimmed to its first two frames",
+          made[0] == 2 and abs(made[1] - 0.08) < 0.01 and length == 2 and
+          os.path.getsize(trimmed) > 1000, "%s, %s frames" % (made, length))
+    cut = os.path.join(directory, "cut.mp4")
+    made = run(blender, "result = aif_cut({!r}, {!r}, 0.04, 0.08)".format(video, cut), "Cut")
+    length = run(blender, "clip = bpy.data.movieclips.load({!r})\n"
+                          "result = clip.frame_duration\n"
+                          "bpy.data.movieclips.remove(clip)".format(cut))
+    check("a video cut in the middle keeps the rest",
+          made[0] == 3 and abs(made[1] - 0.12) < 0.01 and length == 3 and
+          os.path.getsize(cut) > 1000, "%s, %s frames" % (made, length))
+    cli_trim = os.path.join(directory, "cli-trim.mp4")
+    code, text = cli("--allow-outside", "trim", video, cli_trim, "--start", "0",
+                     "--end", "0.08")
+    check("client.py trim writes a video",
+          code == 0 and os.path.getsize(cli_trim) > 1000 and "2 frames" in text,
+          text.strip())
+    code, text = cli("--allow-outside", "trim", video, os.path.join(directory, "bad.mp4"),
+                     "--start", "0.1", "--end", "0.05")
+    check("client.py trim refuses an end before its start",
+          code == 1 and "after --start" in text, text.strip())
+    cli_cut = os.path.join(directory, "cli-cut.mp4")
+    code, text = cli("--allow-outside", "cut", video, cli_cut, "--start", "0.04",
+                     "--end", "0.08")
+    check("client.py cut writes a video",
+          code == 0 and os.path.getsize(cli_cut) > 1000 and "3 frames" in text,
+          text.strip())
+    code, text = cli("--allow-outside", "cut", video, os.path.join(directory, "all.mp4"),
+                     "--start", "0", "--end", "1")
+    check("client.py cut refuses the whole video",
+          code == 1 and "whole video" in text, text.strip())
+    if run(blender, "result = bool(bpy.app.build_options.audaspace)"):
+        wav = os.path.join(directory, "tone.wav")
+        soundlib.write(wav, 1, 8000, [[0.1] * 1600])
+        with_audio = os.path.join(directory, "with-audio.mp4")
+        run(blender, "result = aif_encode({!r}, {!r}, audio={!r})".format(
+            frames, with_audio, wav), "Video with sound")
+        audio_trim = os.path.join(directory, "audio-trim.mp4")
+        made = run(blender, "result = aif_trim({!r}, {!r}, 0.0, 0.08)".format(
+            with_audio, audio_trim), "Trim with sound")
+        audio_cut = os.path.join(directory, "audio-cut.mp4")
+        cut_made = run(blender, "result = aif_cut({!r}, {!r}, 0.04, 0.08)".format(
+            with_audio, audio_cut), "Cut with sound")
+        check("trim and cut keep the sound of a video",
+              made[0] == 2 and cut_made[0] == 3 and
+              os.path.getsize(audio_trim) > 1000 and os.path.getsize(audio_cut) > 1000,
+              "%s %s" % (made, cut_made))
+    else:
+        skip("trim and cut keep the sound of a video", "this Blender has no Audaspace")
     check("a preset operator finds its menu", run(blender, PRESET) == [["FINISHED"], 24])
 
 

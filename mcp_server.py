@@ -511,6 +511,32 @@ TOOLS = [
         }, required=["videos", "out_file"]),
     },
     {
+        "name": "blender_trim",
+        "description": "Keep a part of a video or WAV, its sound too.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The video or WAV to read."},
+            "out_file": {"type": "string", "description": "The video or WAV to write."},
+            "start": {"type": "number", "description": "First second to keep (--start, 0)."},
+            "end": {"type": "number", "description": "Second after the last to keep (--end)."},
+            "quality": {"type": "string", "enum": ["lossless", "high", "medium", "low"],
+                        "description": "Quality of a video (--quality, high)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file", "out_file"]),
+    },
+    {
+        "name": "blender_cut",
+        "description": "Remove a part of a video or WAV, the rest stays, its sound too.",
+        "inputSchema": _schema({
+            "file": {"type": "string", "description": "The video or WAV to read."},
+            "out_file": {"type": "string", "description": "The video or WAV to write."},
+            "start": {"type": "number", "description": "First second to remove (--start, 0)."},
+            "end": {"type": "number", "description": "Second after the last to remove (--end)."},
+            "quality": {"type": "string", "enum": ["lossless", "high", "medium", "low"],
+                        "description": "Quality of a video (--quality, high)."},
+            "name": {"type": "string", "description": "Optional named session identifier."},
+        }, required=["file", "out_file"]),
+    },
+    {
         "name": "blender_thumbnail",
         "description": "The frame with the most to see, cut to size; returns it inline.",
         "inputSchema": _schema({
@@ -1285,6 +1311,19 @@ def _build_cli_args(tool_name, arguments):
             cmd += ["--height", str(args["height"])]
         include = args.get("include_image", True)
         return cmd, (str(out_file) if include else None)
+
+    if tool_name in ("blender_trim", "blender_cut"):
+        path, out_file = args.get("file"), args.get("out_file")
+        if not path or not out_file:
+            raise ValueError("{} requires 'file' and 'out_file'".format(tool_name))
+        cmd = [tool_name[len("blender_"):]] + _name_flag(args) + [str(path), str(out_file)]
+        if args.get("start") is not None:
+            cmd += ["--start", str(args["start"])]
+        if args.get("end") is not None:
+            cmd += ["--end", str(args["end"])]
+        if args.get("quality"):
+            cmd += ["--quality", str(args["quality"])]
+        return cmd, None
 
     if tool_name == "blender_mix":
         tracks, out_file = args.get("tracks"), args.get("out_file")
