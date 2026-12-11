@@ -12,6 +12,8 @@ python3 client.py start --blender "$(which python3)"
 python3 client.py help                # what the AI needs to know, once per session
 python3 client.py run -c "add('cube', flat('Red', '#e8463a'), 'Box')"
 python3 client.py look out/look.jpg --fast
+python3 client.py sfx whoosh out/whoosh.wav --seconds 0.5
+python3 client.py audio out/whoosh.wav   # no Blender: peak, silence, clipping
 python3 client.py stop
 ```
 
@@ -23,7 +25,7 @@ As a package, with Blender as the bpy module including FFmpeg, and a working fol
 
 ```sh
 pip install "blender-ai-first[bpy] @ git+https://github.com/TheNickCoolst/blender-ai-first"
-blender-ai-first init work            # client.py, CLAUDE.md, .claude/settings.json
+blender-ai-first init work            # client.py, a guide, the MCP config
 cd work && python3 client.py start
 ```
 

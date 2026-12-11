@@ -43,7 +43,7 @@ Python 3.13 gives you Blender as a pip package (`bpy`, FFmpeg included). In the 
 
 ```sh
 pip install "blender-ai-first[bpy] @ git+https://github.com/TheNickCoolst/blender-ai-first"
-blender-ai-first init blender-work      # a work folder: client.py, CLAUDE.md, .claude/settings.json
+blender-ai-first init blender-work      # a work folder: client.py, the agent's guide, the MCP config
 cd blender-work
 python3 client.py doctor               # what works here: Blender, GPU, FFmpeg, disk
 python3 client.py start                # the headless Blender, ready in about a second

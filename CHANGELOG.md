@@ -5,6 +5,25 @@ what was measured are there). Waves 1, 2 and 4 have no row in the roadmap table;
 come from its summary. Item numbers refer to the list of ideas.
 
 ## Unreleased
+- MCP: `tools/list` shows 26 core tools by default (12 KB of JSON instead of 29 KB);
+  `BLENDER_AI_FIRST_MCP_TOOLS=all` lists all 58. A tool that is not listed stays callable.
+- Sound without Blender: `audio FILE` reads a WAV (duration, rate, peak, RMS, silence,
+  clipping; `E` for a defect), `waveform FILE OUT.png` draws the wave, `mix OUT FILE...`
+  joins WAVs (`--at FILE=S`, `--gain FILE=DB`), and `sfx NAME OUT` makes whoosh, impact,
+  pop, click, rain, wind, hum, riser and steps. 16-bit WAV out, 8 to 32-bit PCM in; no ffmpeg. MCP: `blender_audio`,
+  `blender_waveform`, `blender_mix`, `blender_sfx`.
+- `init --agent claude|gemini|cursor|copilot|codex|all`: the folder gets that agent's guide,
+  and for Claude Code and Cursor its MCP config (`.mcp.json`, `.cursor/mcp.json`).
+- MCP: the other 18 commands are tools too: `track`, `simulate`, `concat`, `thumbnail`,
+  `inbetween`, `grade`, `import`, `stats`, `criteria`, `shotlist`, `storyboard`, `reset`,
+  `vars`, `gc`, `history`, `replay`, `restart`, `init`. The server now covers all 57 commands.
+- MCP: ten tools for what the client could do but the server did not offer: `blender_still`,
+  `blender_export`, `blender_deliver`, `blender_report`, `blender_visible`, `blender_measure`,
+  `blender_imgstats`, `blender_diff`, `blender_pick`, `blender_preview` (pictures inline).
+- MCP: four calls the client refused are fixed. `--name` goes before the command now,
+  `blender_video` takes `audio` as a file, `blender_look` has no `--camera`, and `blender_load`
+  opens a `.blend` through the new `client.py load FILE` (the counterpart of `save`).
+  `tests/test_mcp.py` sends every generated call through the client's parser, without Blender.
 - Blender itself is in the repository: `blender/` is the source tree of Blender v5.2.5 with the changes for the AI in it (before: a patch and files to copy into a checkout of Blender next to this one).
   - `source-build/build.sh` fetches Blender's precompiled libraries into `blender/lib/` at the commit v5.2.5 names and builds into `build_ai/`.
   - `source-build/upstream.py` compares `blender/` with the original and names every file that differs (7 changed, 7 added); `--patch` writes the changes as a patch.

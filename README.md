@@ -12,6 +12,8 @@ python3 client.py start --blender "$(which python3)"
 python3 client.py help                # was die KI wissen muss, einmal pro Sitzung
 python3 client.py run -c "add('cube', flat('Rot', '#e8463a'), 'Kiste')"
 python3 client.py look out/look.jpg --fast
+python3 client.py sfx whoosh out/whoosh.wav --seconds 0.5
+python3 client.py audio out/whoosh.wav   # ohne Blender: Spitze, Stille, Clipping
 python3 client.py stop
 ```
 
@@ -23,7 +25,7 @@ Als Paket, Blender als bpy-Modul samt FFmpeg dabei, und ein Arbeitsordner für d
 
 ```sh
 pip install "blender-ai-first[bpy] @ git+https://github.com/TheNickCoolst/blender-ai-first"
-blender-ai-first init arbeit          # client.py, CLAUDE.md, .claude/settings.json
+blender-ai-first init arbeit          # client.py, ein Leitfaden, die MCP-Konfiguration
 cd arbeit && python3 client.py start
 ```
 
