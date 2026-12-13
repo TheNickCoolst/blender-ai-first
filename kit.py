@@ -700,6 +700,8 @@ After a crash, start names the checkpoints left. Crashes on render, or EEVEE ver
   stop   quit Blender, only when the user asks
   ping   state of Blender: version, open file, pid, rss_mb (memory), up_s
   restart   a fresh Blender with the newest checkpoint (auto: every 10 steps that change)
+  rotate [--every N]   a fresh session token, the old one stops at once; --every N: also on
+      its own every N steps that change the scene (0: never)
 A step past half the memory Blender may use says so once: gc, or save and restart.
   doctor [--blender PATH] [--fix]   what this machine can do, with or without a Blender:
       version, what your code meets in it, helpers, FFmpeg, GPU, Cycles devices, disk; E, W say

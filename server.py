@@ -151,12 +151,16 @@ class _State:
         "port",
         "pushes",
         "quit",
+        "rotate_every",
+        "rotated",
         "running",
         "session_path",
         "socket",
         "socket_path",
         "started",
         "token",
+        "token_born",
+        "token_warned",
         "wrong",
     )
 
@@ -185,6 +189,11 @@ class _State:
         self.pushes = 0
         # Set by a quit request or SIGTERM, Blender ends once the answer is sent.
         self.quit = False
+        # Steps that change the scene between two rotations of the token, 0 for none; set by a
+        # rotate request with --every.
+        self.rotate_every = 0
+        # Steps that changed the scene since the token was last made (rotate_every counts these).
+        self.rotated = 0
         # The job that runs on the main thread now, None in between.
         self.running = None
         self.session_path = ""
@@ -193,6 +202,10 @@ class _State:
         self.socket_path = ""
         self.started = time.monotonic()
         self.token = ""
+        # When the token was made, by time.monotonic(): its age is told once a session.
+        self.token_born = self.started
+        # Set once the agent was told the token is old, so it is told only once a session.
+        self.token_warned = False
         # When requests with a wrong token came, by time.monotonic(), of the last minute; and
         # when Blender's output last told of them. Never yet: not 0.0, time.monotonic() counts
         # from the start of the machine, less than a minute on a fresh CI runner.
@@ -507,6 +520,9 @@ def _status():
         # Growing from step to step: data that is never removed, or a leak.
         "rss_mb": _memory_mb(),
         "up_s": round(time.monotonic() - _state.started),
+        # How long the token lives, and the steps between two rotations (0: only by hand).
+        "token_age_s": round(time.monotonic() - _state.token_born),
+        "rotate_every": _state.rotate_every,
     }
     if os.environ.get("BLENDER_AI_FIRST_NAME"):
         status["name"] = os.environ["BLENDER_AI_FIRST_NAME"]
@@ -1541,7 +1557,24 @@ def _step(code, namespace, timeout, request):
         memory = None
     if memory:
         response["memory"] = memory
+    _rotate_after(response)
     return response
+
+
+def _rotate_after(response):
+    """
+    A step that changed the scene counts toward the next rotation (rotate --every N). At N the
+    token is made fresh and the new one goes into this same answer, so the client has it before
+    it sends the next request: it can not be locked out mid-step.
+    """
+    if not _state.rotate_every or "changes" not in response:
+        return
+    _state.rotated += 1
+    if _state.rotated < _state.rotate_every:
+        return
+    token = _server_rotate(_state)
+    if token:
+        response["token"] = token
 
 
 def _undo_clean():
@@ -2176,8 +2209,19 @@ def _request_execute(request):
     if kind == "quit":
         _state.quit = True
         return {"ok": True, "result": None}
+    if kind == "rotate":
+        every = request.get("every")
+        if every is not None:
+            # Steps that change the scene between two rotations, 0 for none.
+            _state.rotate_every = max(0, int(every))
+            _state.rotated = 0
+        token = _server_rotate(_state)
+        return {"ok": True, "result": {"token": token, "rotate_every": _state.rotate_every},
+                # The client adopts it from the answer: the token it keeps in memory is old
+                # once this one is out, and this is the only answer that still has both.
+                "token": token}
     return {"ok": False, "error": "Unknown request type {!r}, known: exec ping reset quit "
-            "alive".format(kind)}
+            "alive rotate".format(kind)}
 
 
 def _job_run(state, job):
@@ -2206,7 +2250,32 @@ def _job_run(state, job):
     if state.note and job["left"] is None:
         response["note"] = state.note
         state.note = ""
+    _age_note(response)
     return response
+
+
+def _age_note(response):
+    """
+    Told once a session, on the answer to the step that first finds the token older than
+    BLENDER_AI_FIRST_TOKEN_AGE seconds (default 3600): a token used for hours is worth making
+    fresh. ``rotate`` makes one, the answer to it carries the new value.
+    """
+    import os
+    import time
+
+    if _state.token_warned:
+        return
+    try:
+        age = max(0, int(os.environ.get("BLENDER_AI_FIRST_TOKEN_AGE", 3600)))
+    except ValueError:
+        age = 3600
+    lived = time.monotonic() - _state.token_born
+    if not age or lived < age:
+        return
+    _state.token_warned = True
+    warn = "the token is {:.0f} h old: python3 client.py rotate makes a fresh one".format(
+        lived / 3600.0)
+    response["note"] = (response.get("note", "") + " " + warn).strip()
 
 
 def _job_finish(job, response):
@@ -3106,6 +3175,53 @@ def _socket_unix(path):
     return sock
 
 
+def _server_rotate(state):
+    """
+    Make a fresh token for the channel (client.py rotate): the old one stops working at once.
+    The value is kept in the session file, which only the current user can read; it is written
+    the same way as at start, atomically and readable by that user alone. Returns the new token,
+    or "" when it could not be written (the channel keeps the old one).
+    """
+    import json
+    import os
+    import secrets
+    import time
+
+    token = secrets.token_urlsafe(32)
+    path = state.session_path
+    if not path:
+        state.token = token
+        state.token_born = time.monotonic()
+        state.rotated = 0
+        return token
+    try:
+        with open(path, encoding="utf-8") as fh:
+            session = json.load(fh)
+    except (OSError, ValueError):
+        session = {"pid": os.getpid(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    session["token"] = token
+    session["token_born"] = time.time()
+    path_temp = path + ".tmp"
+    try:
+        if os.path.exists(path_temp):
+            os.remove(path_temp)
+        fd = os.open(path_temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(session, fh)
+        os.replace(path_temp, path)
+    except OSError:
+        try:
+            os.remove(path_temp)
+        except OSError:
+            pass
+        return ""
+    state.token = token
+    state.token_born = time.monotonic()
+    state.token_warned = False
+    state.rotated = 0
+    return token
+
+
 def _server_start(state):
     import sys
     import json
@@ -3153,11 +3269,19 @@ def _server_start(state):
         sock.listen(socket.SOMAXCONN)
 
         state.token = secrets.token_urlsafe(32)
+        state.token_born = time.monotonic()
+        # Steps that change the scene between two rotations, at start: BLENDER_AI_FIRST_ROTATE,
+        # which the client passes on; a rotate request with --every sets it later.
+        try:
+            state.rotate_every = max(0, int(os.environ.get("BLENDER_AI_FIRST_ROTATE", 0)))
+        except ValueError:
+            state.rotate_every = 0
         state.session_path = os.path.join(directory, "session-{:d}.json".format(pid))
 
         session = {
             "pid": pid,
             "token": state.token,
+            "token_born": time.time(),
             "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "blender": bpy.app.version_string,
             # What runs this Blender, for renders in a second one (render --detach): the Blender
