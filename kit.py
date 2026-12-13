@@ -572,6 +572,9 @@ Rain, snow, clouds: help outdoors.
 ## check: see the scene and find problems
   scene [--diff NAME] [--text FILE]   the scene in short; --diff: changes since checkpoint NAME
       or a --text FILE; --text: a line per object and material, for git
+  diff-tokens A B [--context N] [--max-tokens N] [--json]   two files as text, unified, with
+      what the change costs in tokens (-taken +added; a token is a character here); a file or -
+      for stdin; --context: lines around each change (3); --json: the numbers alone
   inspect NAME [--why]   facts about objects (* and ? work); --why: why seen or not
   visible [--frame N]   each object's share of the picture (%), what hides behind others
   imgstats FILE [--at X Y]   brightness, contrast, % white, % black, saturation, noise;
