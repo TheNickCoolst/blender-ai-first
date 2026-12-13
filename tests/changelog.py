@@ -92,25 +92,25 @@ def section_markdown(rows, note):
         title += " — " + note
     lines = ["## " + title, ""]
     groups = {}
+    kinds = dict(SECTIONS)
     for kind, _match, subject, short in rows:
-        if kind in NOISE:
-            continue
         text = subject
         match = SUBJECT.match(subject)
         if match:
             text = match.group("text")
             if match.group("break"):
                 text = "**BREAKING** " + text
-        groups.setdefault("Other" if not match else kind, []).append((text, short))
+        # A section of its own only for the declared types; anything else (unmatched, or a
+        # matched type we do not title, or a noise type kept by --all) goes under "Other".
+        groups.setdefault(kind if kind in kinds else "Other", []).append((text, short))
     if not groups:
         lines.append("- No user-facing changes.")
         return "\n".join(lines) + "\n"
     # The declared sections first, in order; then "Other".
     order = [kind for kind, _title in SECTIONS if kind in groups]
     order += ["Other"] if "Other" in groups else []
-    titles = dict(SECTIONS)
     for kind in order:
-        lines.append("### " + titles.get(kind, kind))
+        lines.append("### " + kinds.get(kind, kind))
         for text, short in groups[kind]:
             lines.append("- {:s} ({:s})".format(text, short))
         lines.append("")
