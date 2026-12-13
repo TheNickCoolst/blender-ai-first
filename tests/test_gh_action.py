@@ -61,6 +61,10 @@ def main():
     check("it calls the action", "uses: ./.github/actions/render-video" in workflow)
     check("it keeps the video as an artifact", "actions/upload-artifact" in workflow
           and "out/film.mp4" in workflow)
+    # The action builds the image only when it is absent, so its default tag must be the one
+    # the workflow builds, or the action silently rebuilds a second image each run.
+    check("the action's image default is the tag the workflow builds",
+          'default: blender-ai-first' in action and "docker build -t blender-ai-first ." in workflow)
     check("it pins the runner and the timeout", "runs-on: ubuntu-latest" in workflow
           and "timeout-minutes:" in workflow)
     return finish()

@@ -39,7 +39,7 @@ jobs:
           fps: ${{ inputs.fps }}
           out: out/film.mp4
       - name: Keep the video
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: film
           path: |
