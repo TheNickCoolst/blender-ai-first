@@ -775,6 +775,76 @@ def recipe_text(name):
             "{:s}\n{:s}").format(name, what, then, code)
 
 
+def diff_token_count(text):
+    """The tokens `text` costs an agent. Characters are the proxy: one token per character, as
+    `stats` counts what a command wrote and read. Not exact, but the same everywhere and free."""
+    return len(text)
+
+
+def show_diff_tokens(args, out, stdin):
+    """`diff-tokens`: what differs between two files, unified, and what each change costs the
+    agent to read. Returns the exit code: 0 the same, 1 they differ, 2 a file could not be read.
+    Without a Blender: the two sides are read here."""
+    left_text = read_side(args.left, out, stdin)
+    if left_text is None:
+        return 2
+    right_text = read_side(args.right, out, stdin)
+    if right_text is None:
+        return 2
+    left = left_text.splitlines(keepends=True)
+    right = right_text.splitlines(keepends=True)
+    import difflib
+    lines = list(difflib.unified_diff(left, right, fromfile=args.left, tofile=args.right,
+                                      n=args.context, lineterm="\n"))
+    # What the change costs, counted from the diff itself: + lines are new, - lines go away.
+    removed_tokens = sum(diff_token_count(line[1:]) for line in lines if line.startswith("-")
+                         and not line.startswith("---"))
+    added_tokens = sum(diff_token_count(line[1:]) for line in lines if line.startswith("+")
+                       and not line.startswith("+++"))
+    removed_lines = sum(1 for line in lines if line.startswith("-") and not line.startswith("---"))
+    added_lines = sum(1 for line in lines if line.startswith("+") and not line.startswith("+++"))
+    same = not lines
+    if args.json:
+        out(json.dumps(dict(same=same, added_lines=added_lines, removed_lines=removed_lines,
+                            added_tokens=added_tokens, removed_tokens=removed_tokens),
+                   separators=(",", ":")))
+        return 0 if same else 1
+    header = "{:s} and {:s}: {:s}".format(
+        args.left, args.right,
+        "the same" if same else "-{:d} +{:d} lines, -{:d} +{:d} tokens".format(
+            removed_lines, added_lines, removed_tokens, added_tokens))
+    text = "\n".join([header] + [line.rstrip("\n") for line in lines])
+    if args.max_tokens is not None and diff_token_count(text) > args.max_tokens:
+        kept, used = [], 0
+        for line in text.split("\n"):
+            if used + len(line) + 1 > args.max_tokens:
+                break
+            kept.append(line)
+            used += len(line) + 1
+        left_over = diff_token_count(text) - used
+        text = "\n".join(kept) + "\n... {:d} tokens left out (--max-tokens {:d})".format(
+            left_over, args.max_tokens)
+    out(text)
+    return 0 if same else 1
+
+
+def read_side(path, out, stdin):
+    """The text of a file, or of stdin for "-". None (and one line) when it cannot be read.
+    A file has to be in this folder, as every command that reads one."""
+    try:
+        if path == "-":
+            data = sys.stdin.read() if stdin is None else (
+                stdin.read() if hasattr(stdin, "read") else str(stdin))
+            return data
+        with open(inside_folder(path), encoding="utf-8-sig") as fh:
+            return fh.read()
+    except OutsideFolder as ex:
+        out(str(ex), sys.stderr)
+    except (OSError, UnicodeDecodeError) as ex:
+        out("{:s}: {:s}".format(path, getattr(ex, "strerror", None) or str(ex)), sys.stderr)
+    return None
+
+
 def show_recipe(name, to, out):
     """`recipe`: the list, or the code of one, also written to `to`. Returns the exit code."""
     if not name:
@@ -2869,6 +2939,14 @@ def positive(text):
     return value
 
 
+def count(text):
+    """A whole number of 0 or more: diff-tokens --context 0, vs positive() from 1."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("{:s} is less than 0".format(text))
+    return value
+
+
 def positive_number(text):
     """A number more than 0: video --fps 0 made the film at the scene's rate without a word."""
     value = float(text)
@@ -3091,6 +3169,15 @@ def build_parser():
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
     scene.add_argument("--text", metavar="FILE", help="the scene as text for git: a line each")
+    diff_tokens = commands.add_parser("diff-tokens", help="what differs between two files, and "
+                                       "what it costs the agent to read")
+    diff_tokens.add_argument("left", metavar="A", help="a file, or - for stdin")
+    diff_tokens.add_argument("right", metavar="B", help="a file, or - for stdin")
+    diff_tokens.add_argument("--context", type=count, default=3, metavar="N",
+                             help="lines of context around each change (%(default)s)")
+    diff_tokens.add_argument("--max-tokens", type=count, metavar="N",
+                             help="stop after N tokens of output, a line says how much is left")
+    diff_tokens.add_argument("--json", action="store_true", help="the numbers as one JSON object")
     commands.add_parser("gc", help="remove data nothing uses, memory comes back")
     history = commands.add_parser("history", help="the steps that worked, as replay runs them")
     history.add_argument("count", nargs="?", type=int, default=20, metavar="N",
@@ -3512,6 +3599,9 @@ def command(args, blender, out, stdin):
     if name in ("help", "recipe"):
         # Printed already, Blender or not: here it is only counted.
         return args.help_exit, 0
+    elif name == "diff-tokens":
+        # Two files read here, no Blender (`do "diff-tokens a b"` reaches this).
+        return show_diff_tokens(args, out, stdin), 0
     elif name == "ping":
         out(state_line(blender.ping()["result"]))
     elif name in ("checkpoint", "restore"):
@@ -5363,7 +5453,7 @@ def main(argv=None, stdin=None):
 
 
 def main_command(args, argv, out, stdin):
-    if args.command not in ("help", "recipe", "doctor", "init"):
+    if args.command not in ("help", "recipe", "diff-tokens", "doctor", "init"):
         restart_wait()
     note = watch_note()
     if note:
@@ -5380,6 +5470,9 @@ def main_command(args, argv, out, stdin):
         return doctor(args, out)
     if args.command == "init":
         return init_folder(args.directory, args.force, out)
+    if args.command == "diff-tokens":
+        # Two files read here: no Blender, like help and recipe.
+        return show_diff_tokens(args, out, stdin)
     if args.command == "help":
         # From kit.py, so it works without a Blender. One that runs counts it in `stats`.
         args.help_exit = show_help(args.names, out)
