@@ -36,7 +36,8 @@ TESTS = ["test_agent_configs.py", "test_static.py", "test_run_all.py", "test_not
          "test_gh_action.py", "test_mcp.py", "test_channel.py", "test_server.py",
          "test_fuzz.py", "test_session.py", "test_recovery.py", "test_commands.py",
          "test_api.py", "test_doctor.py", "test_headless.py", "test_jobs.py", "test_kit.py",
-         "test_qc.py", "test_undo.py", "test_sandbox.py", "test_e2e.py"]
+         "test_qc.py", "test_undo.py", "test_sandbox.py", "test_e2e.py",
+         "test_extensions.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several
 # Blenders at once): with --jobs N they run after the others, one at a time.
