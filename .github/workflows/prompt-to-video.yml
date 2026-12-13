@@ -1,0 +1,48 @@
+# Renders a video from a prompt, on demand: type a prompt (the code an agent would call in
+# Blender) in the "Run workflow" box, the frames and the video come back as an artifact.
+#
+# It builds the repository's image, then .github/actions/render-video runs the code headless,
+# renders the frames, encodes out/film.mp4 and stops Blender.
+name: prompt to video
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Python to run in Blender (client.py run -c), e.g. add("cube","#c0392b","Box")
+        required: true
+      frames:
+        description: Number of frames
+        required: false
+        default: "48"
+      fps:
+        description: Frames per second of the video
+        required: false
+        default: "24"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the image
+        run: docker build -t blender-ai-first .
+      - name: Render the prompt to a video
+        uses: ./.github/actions/render-video
+        with:
+          code: ${{ inputs.code }}
+          frames: ${{ inputs.frames }}
+          fps: ${{ inputs.fps }}
+          out: out/film.mp4
+      - name: Keep the video
+        uses: actions/upload-artifact@v4
+        with:
+          name: film
+          path: |
+            out/film.mp4
+            out/frames/
+          if-no-files-found: error
