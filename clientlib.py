@@ -2737,6 +2737,33 @@ def report_files(folder, report, limit=12):
     return pictures + [item for item in files if item[1] == "file"], sorted(folders)
 
 
+def notify(url, payload, timeout=10.0):
+    """POST `payload` as JSON to `url`: how a finished run tells another program it is done.
+
+    Returns (True, status) when the other side answered 2xx, else (False, why). A webhook that
+    is down or slow is never an error of the run: the caller reports it and carries on. No
+    dependency: urllib from the standard library, imported here so nothing else pays for it.
+    """
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        return False, "unsupported URL (need http or https): {:s}".format(str(url))
+    body = json.dumps(payload).encode("utf-8")
+    try:
+        request = urllib.request.Request(url, data=body, method="POST",
+                                         headers={"Content-Type": "application/json",
+                                                  "User-Agent": "blender-ai-first"})
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            if getattr(answer, "status", None) is None:
+                return False, "no HTTP status in the answer"
+            return True, answer.status
+    except urllib.error.HTTPError as ex:
+        return False, "HTTP {:d}".format(ex.code)
+    except (urllib.error.URLError, OSError, ValueError) as ex:
+        return False, str(getattr(ex, "reason", ex) or ex)
+
+
 def report_text(path, summary, steps, found, usage, state, args):
     """The Markdown of `report`: for a person who wants to see in a minute what the agent did."""
     folder = os.path.dirname(path)
@@ -3309,6 +3336,10 @@ def build_parser():
     report.add_argument("--video", metavar="FILE", help="the video of them, checked too")
     report.add_argument("--steps", type=int, default=30, metavar="N",
                         help="the last N steps listed (%(default)s), all counted")
+    report.add_argument("--notify", metavar="URL", help="POST the result as JSON to this URL "
+                        "when the report is written (a webhook; never fails the run)")
+    report.add_argument("--notify-title", metavar="TEXT", help="the title of the notification "
+                        "(default: the name of the report)")
 
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
@@ -3968,6 +3999,17 @@ def command(args, blender, out, stdin):
         out("wrote {:s}: {:d} steps, {:d} problems{:s}, {:d} pictures".format(
             args.file, len(history_steps(blender.key())), len(found),
             " ({:d} E)".format(errors) if errors else "", text.count("\n![")))
+        if args.notify:
+            title = args.notify_title or os.path.splitext(os.path.basename(args.file))[0]
+            warnings_count = sum(level == "W" for level, _code, _text in found)
+            payload = {"event": "report-finished", "title": title, "file": args.file,
+                       "video": args.video or None, "frames": args.frames or None,
+                       "steps": len(history_steps(blender.key())),
+                       "problems": {"E": errors, "W": warnings_count, "all": len(found)}}
+            ok, detail = notify(args.notify, payload)
+            out("notified {:s} ({:s})".format(args.notify, detail) if ok else
+                "could not notify {:s}: {:s}".format(args.notify, detail),
+                sys.stdout if ok else sys.stderr)
     elif name == "check":
         if args.directory and no_folder(args.directory, out):
             return 1, 0

@@ -674,9 +674,11 @@ storyboard, check (an unmet criterion is E accept), render --draft, sheet --shot
   vars   your variables: what they hold, Blender data by path
   gc   remove data nothing uses (meshes, images ... of deleted objects): memory comes back
   history [N] [--save FILE]   your last N steps that worked; FILE: all, for replay
-  report FILE [--frames DIR] [--video FILE] [--steps N]   for the user, at the end: Markdown
-      of the check, the pictures and files in FILE's folder, the scene, the last N steps (30)
-      and the cost
+  report FILE [--frames DIR] [--video FILE] [--steps N] [--notify URL] [--notify-title TEXT]
+      for the user, at the end: Markdown of the check, the pictures and files in FILE's folder,
+      the scene, the last N steps (30) and the cost; --notify: POST the result as JSON to URL
+      when it is written (a webhook: a person or a pipeline learns the video is done; never
+      fails the run)
   replay FILE [--from N] [--timeout S]   run its steps again ("# step" lines), stops at one
       that fails; --timeout: for each step (100)
   progress(done, total=None, what="")   in a loop of a long step: you see "37/100 what"

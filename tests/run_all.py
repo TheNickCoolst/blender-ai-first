@@ -32,10 +32,11 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_TIMEOUT = 1200.0
-TESTS = ["test_static.py", "test_run_all.py", "test_mcp.py", "test_channel.py",
-         "test_server.py", "test_session.py", "test_recovery.py", "test_commands.py",
-         "test_api.py", "test_doctor.py", "test_headless.py", "test_jobs.py",
-         "test_kit.py", "test_qc.py", "test_undo.py", "test_sandbox.py", "test_e2e.py"]
+TESTS = ["test_static.py", "test_run_all.py", "test_notify.py",
+         "test_mcp.py", "test_channel.py", "test_server.py", "test_session.py",
+         "test_recovery.py", "test_commands.py", "test_api.py", "test_doctor.py",
+         "test_headless.py", "test_jobs.py", "test_kit.py", "test_qc.py", "test_undo.py",
+         "test_sandbox.py", "test_e2e.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several
 # Blenders at once): with --jobs N they run after the others, one at a time.
