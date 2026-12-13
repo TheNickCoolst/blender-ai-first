@@ -2745,13 +2745,18 @@ def notify(url, payload, timeout=10.0):
     dependency: urllib from the standard library, imported here so nothing else pays for it.
     """
     import urllib.error
+    import urllib.parse
     import urllib.request
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        return False, "unsupported URL (need http or https): {:s}".format(str(url))
     body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(url, data=body, method="POST",
-                                     headers={"Content-Type": "application/json",
-                                              "User-Agent": "blender-ai-first"})
     try:
+        request = urllib.request.Request(url, data=body, method="POST",
+                                         headers={"Content-Type": "application/json",
+                                                  "User-Agent": "blender-ai-first"})
         with urllib.request.urlopen(request, timeout=timeout) as answer:
+            if getattr(answer, "status", None) is None:
+                return False, "no HTTP status in the answer"
             return True, answer.status
     except urllib.error.HTTPError as ex:
         return False, "HTTP {:d}".format(ex.code)

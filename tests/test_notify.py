@@ -76,6 +76,17 @@ def main():
     ok, detail = clientlib.notify("http://127.0.0.1:9/hook", {"event": "x"}, timeout=2)
     check("a webhook that is down is a clean failure, not an exception", not ok, str(detail))
 
+    # A malformed or non-http URL has to be refused, not raised: the docs promise a bad
+    # --notify never fails the run, and a file:// URL must not read a local file.
+    for bad in ("not-a-url", "", "://nope", "file:///etc/passwd"):
+        try:
+            ok, detail = clientlib.notify(bad, {"event": "x"})
+            raised = None
+        except Exception as ex:  # noqa: BLE001 - the point is that it must not raise
+            ok, detail, raised = None, None, ex
+        check("a bad URL {!r} is a clean failure".format(bad), raised is None and not ok,
+              "raised {:r}".format(raised) if raised else str(detail))
+
     return finish()
 
 
