@@ -25,6 +25,8 @@ From the shell, one command per step of the agent:
     python3 client.py stats --reset             # the same, then from zero
     python3 client.py checkpoint before-light   # keep the scene as it is now
     python3 client.py restore before-light      # and go back to it, also after a crash
+    python3 client.py rotate                     # a fresh session token, the old one stops
+    python3 client.py rotate --every 20          # ... and again every 20 steps that change it
     python3 client.py stop
 
 `start` takes the Blender from --blender, $BLENDER_AI_FIRST_BLENDER or `blender` on the PATH.
@@ -73,6 +75,11 @@ NEW_SCENE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
 CHECKPOINT_NAME = re.compile(r"[A-Za-z0-9_-]+")
 # Steps of the agent between two automatic checkpoints ("auto"); BLENDER_AI_FIRST_AUTOSAVE.
 AUTOSAVE_EVERY = 10
+# Steps that change the scene between two automatic rotations of the session token; 0 for none.
+# BLENDER_AI_FIRST_ROTATE sets it when the Blender starts (client.py start), like --every.
+ROTATE_EVERY = 0
+# Seconds a token may live before the agent is told once a session; BLENDER_AI_FIRST_TOKEN_AGE.
+TOKEN_AGE = 3600
 # The Python of Blender 5.1 and newer, older ones run 3.11. Python syntax only grows: a client on
 # this Python or a newer one rejects no code that Blender would run.
 BLENDER_PYTHON = (3, 13)
@@ -1379,6 +1386,11 @@ class Blender:
             self.output_note(response["note"])
         if isinstance(response, dict) and response.get("memory"):
             self.output_note(response["memory"])
+        if isinstance(response, dict) and response.get("token"):
+            # A rotation, asked for or by --every N: the token just sent stops working now, and
+            # this answer is the only one that still carries the new one. Adopted before the
+            # next request, so the agent is never locked out mid-step.
+            self.session["token"] = response["token"]
         return response
 
     def ping(self):
@@ -2628,6 +2640,24 @@ def autosave_every():
         return AUTOSAVE_EVERY
 
 
+def rotate_every():
+    """Steps that change the scene between two automatic rotations of the token at start:
+    BLENDER_AI_FIRST_ROTATE, 0 for none."""
+    try:
+        return max(0, int(os.environ.get("BLENDER_AI_FIRST_ROTATE", ROTATE_EVERY)))
+    except ValueError:
+        return ROTATE_EVERY
+
+
+def token_age():
+    """Seconds a token may live before Blender says so once a session; doctor reads it too:
+    BLENDER_AI_FIRST_TOKEN_AGE, default 3600."""
+    try:
+        return max(0, int(os.environ.get("BLENDER_AI_FIRST_TOKEN_AGE", TOKEN_AGE)))
+    except ValueError:
+        return TOKEN_AGE
+
+
 def autosave(blender):
     """Count a step that worked; every autosave_every() steps keep the scene as checkpoint
     "auto", replaced each time: after a crash, restore old:auto. Never a reason to fail."""
@@ -2952,6 +2982,14 @@ def positive_number(text):
     value = float(text)
     if not 0 < value < 1000:
         raise argparse.ArgumentTypeError("{:s} is not between 0 and 1000".format(text))
+    return value
+
+
+def whole_number(text):
+    """A whole number of 0 or more. rotate --every 0 turns the rotation off."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("{:s} is less than 0".format(text))
     return value
 
 
@@ -3433,6 +3471,11 @@ def build_parser():
     point.add_argument("--prune", action="store_true", help="delete the checkpoints of "
                        "Blenders that are gone (old:NAME)")
     commands.add_parser("restore", help="go back to a checkpoint").add_argument("name")
+    rotate = commands.add_parser("rotate", help="make the session token fresh, the old one stops "
+                               "working at once")
+    rotate.add_argument("--every", type=whole_number, default=None, metavar="N",
+                        help="also rotate on its own every N steps that change the scene "
+                        "(0: never, the default). BLENDER_AI_FIRST_ROTATE sets it at start")
     # The commands of the extensions (extensions/NAME.py), after the built-in ones: a name
     # that is taken already is refused when the extension loads.
     for name, extension in list(load_extensions().items()):
@@ -3606,6 +3649,18 @@ def command(args, blender, out, stdin):
         out(state_line(blender.ping()["result"]))
     elif name in ("checkpoint", "restore"):
         return checkpoint(args, blender, out), 0
+    elif name == "rotate":
+        request = {} if args.every is None else {"every": args.every}
+        found = blender.request(type="rotate", **request).get("result") or {}
+        if not found.get("token"):
+            out("the token could not be made fresh, the channel keeps the old one", sys.stderr)
+            return 1, 0
+        every = found.get("rotate_every") or 0
+        out("token is fresh" + (
+            ", a new one every {:d} step{:s} that change the scene".format(
+                every, "" if every == 1 else "s") if every else
+            ", make one by hand (rotate)"))
+        return 0, 0
     elif name == "run":
         code, extra, problem = agent_code(args, stdin,
                                           blender_python(blender.session.get("blender")))
@@ -5198,6 +5253,13 @@ def doctor_lines(facts):
         lines.append(("ok", "running", "Blender {}, pid {}, {} MB, {} render jobs".format(
             running.get("blender", "?"), running.get("pid", "?"), running.get("rss_mb", "?"),
             facts.get("jobs", 0))))
+        if "token_age_s" in running:
+            every = running.get("rotate_every") or 0
+            age = running["token_age_s"]
+            level = "W" if age > token_age() else "ok"
+            lines.append((level, "token", "{} old{}: python3 client.py rotate makes a fresh one"
+                          .format(duration(age), ", a new one every {} steps".format(every)
+                                  if every else "")))
     else:
         lines.append(("ok", "running", "no Blender: python3 client.py start"))
     if facts.get("missing"):
