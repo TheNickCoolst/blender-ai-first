@@ -48,7 +48,8 @@ def alive(session):
         answer, data = raw(session, {"token": session["token"], "type": "ping"})
     except (OSError, ValueError) as ex:
         return False, repr(ex)
-    return bool(answer and answer.get("ok") is True and answer.get("pid")), data[:120]
+    return bool(answer and answer.get("ok") is True
+                and answer.get("result", {}).get("pid")), data[:120]
 
 
 def abuse(name, session, make):
@@ -107,6 +108,10 @@ def test_fuzz(session):
             for sock in socks:
                 sock.close()
     abuse("40 connections at once", session, many)
+
+    # The server needs a moment to reap the connections just closed; pinging too soon can hit
+    # the "Too many connections" refusal and look like a failure the frame did not cause.
+    time.sleep(0.3)
 
     # After all of it one real request still runs and returns its value.
     answer, _data = raw(session, {"token": token, "type": "exec", "code": "result = 6 * 7"})
