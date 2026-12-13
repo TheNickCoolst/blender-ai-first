@@ -26,6 +26,10 @@ CONFIGS = {
 MARKERS = ("AGENTS.md", "client.py", "out/", "ruff", "tests/run_all.py")
 # The source of truth itself is not a pointer and must stay.
 SOURCE = "AGENTS.md"
+# Every agent here drives Blender through client.py. A config that sends the agent to the MCP
+# tools instead contradicts AGENTS.md (and .claude/settings.json denies mcp__blender__*). The
+# MCP tool names all read `blender_something`; naming one in backticks advertises it.
+FORBIDDEN = ("mcp__blender", "`blender_")
 
 
 def read(path):
@@ -53,6 +57,18 @@ def main():
         check("{:s} is short (< 4000 bytes) and defers to AGENTS.md".format(path),
               len(text) < 4000 and "source of truth" in text,
               "{:d} bytes".format(len(text)))
+        # The config must not advertise tools AGENTS.md forbids (client.py is the only channel).
+        found = [bad for bad in FORBIDDEN if bad in text]
+        check("{:s} sends the agent to client.py only".format(path), not found,
+              "mentions: " + ", ".join(found))
+        # A config inside a subdirectory must link out to the root files with ../ (not bare).
+        for target in ("AGENTS.md", "CONTRIBUTING.md"):
+            bare = "](" + target + ")"
+            if bare in text and os.path.dirname(path):
+                check("{:s} links {:s} relative to the repo root".format(path, target), False,
+                      bare + " does not resolve from " + os.path.dirname(path))
+            else:
+                check("{:s} links {:s} relative to the repo root".format(path, target), True)
     return finish()
 
 

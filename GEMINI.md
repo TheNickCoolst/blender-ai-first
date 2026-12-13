@@ -6,10 +6,10 @@ this file only carries the short version for Gemini agents.
 
 ## Core rules
 
-- Drive Blender only via `python3 client.py ...` (or the `blender_*` MCP tools). Do not read
+- Drive Blender only via `python3 client.py ...`. Do not read
   `kit.py` (>1 MB), `clientlib.py`, `server.py`, or `qc.py` to learn the helpers: run
-  `python3 client.py help` (or `blender_help`) once per session, then `help TOPIC`.
-- Start Blender if needed: `ping` (`blender_ping`), then `start` (`blender_start`) when it is not
+  `python3 client.py help` once per session, then `help TOPIC`.
+- Start Blender if needed: `ping`, then `start` when it is not
   running. Do not `stop` Blender unless the user asks.
 - Keep every generated artifact in `out/` (scripts, previews, `out/frames/`, `.mp4` videos,
   `.blend` files, `out/report.md`).

@@ -7,7 +7,7 @@ carries the short version for Claude Code.
 
 ## Core rules
 
-- Drive Blender only via `python3 client.py ...` (or the `blender_*` MCP tools). Do not read
+- Drive Blender only via `python3 client.py ...`. Do not read
   `kit.py`, `clientlib.py`, `server.py`, or `qc.py` to learn the helpers: run
   `python3 client.py help` once per session and `help TOPIC` / `help NAME` as needed.
 - Start Blender if needed: `python3 client.py ping`, then `python3 client.py start` when it is

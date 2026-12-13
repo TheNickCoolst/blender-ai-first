@@ -10,7 +10,7 @@ source of truth; this file only carries the short version for Cursor.
 
 ## Core rules
 
-- Drive Blender only via `python3 client.py ...` (or the `blender_*` MCP tools, `python3 mcp_server.py`).
+- Drive Blender only via `python3 client.py ...`.
   Do not read `kit.py` (>1 MB), `clientlib.py`, `server.py`, or `qc.py` to learn the helpers: run
   `python3 client.py help` once per session, then `help TOPIC` / `api find TEXT` as needed.
 - Start Blender if needed: `ping`, then `start` when it is not running. Do not `stop` Blender
