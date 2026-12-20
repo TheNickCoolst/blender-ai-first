@@ -78,6 +78,8 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
 | `extensions/` | eigene Befehle und Hilfsfunktionen, ohne die Dateien oben zu ändern ([docs/extensions.md](docs/extensions.md)) |
+| `mcp_server.py` | dieselben Befehle als MCP-Server über stdio ([docs/mcp.md](docs/mcp.md)) |
+| `AGENTS.md`, `GEMINI.md`, `.cursor/`, `.claude/` | Anweisungen und Rechte für andere Agenten (Claude Code, Gemini, Cursor) |
 | `ROADMAP.md` | was in welcher Welle dazukam |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Änderungen je Welle; wie man an diesem Ordner mitarbeitet |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |

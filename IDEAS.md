@@ -17,10 +17,9 @@ passt. Wer die Originalliste hat, kann die „?“ ersetzen.
 
 **Stand:**
 
-- **erledigt:** in `main`.
-- **lokal fertig:** gebaut, aber nicht in `main`. 136 bis 155 (Wellen 37, 38) liegen auf
-  `claude/wave22-179667258415320`; 156 bis 187 (Wellen 39 bis 41) nur als lokale Commits im
-  Cloud-Container des Wellen-Agenten (siehe OPEN.md).
+- **erledigt:** in `main` (Stand 20. Dezember 2026: Wellen 1 bis 40, Welle 42 fast ganz, Welle 43
+  und die Ideen 209 und 210).
+- **teilweise:** ein Teil ist in `main`, der Rest fehlt (siehe OPEN.md).
 - **geplant:** in OPEN.md beschrieben, noch nicht gebaut.
 - **wartet auf Entscheidung:** braucht Nicks Freigabe (OPEN.md, „Braucht deine Entscheidung“).
 
@@ -198,49 +197,49 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 165 | ? | 39 | erledigt |
 | 166 | ? | 39 | erledigt |
 | 167 | ? | 39 | erledigt |
-| 168 | ? | 40 | lokal fertig |
-| 169 | ? | 40 | lokal fertig |
-| 170 | ? | 40 | lokal fertig |
-| 171 | ? | 40 | lokal fertig |
-| 172 | ? | 40 | lokal fertig |
-| 173 | ? | 40 | lokal fertig |
-| 174 | ? | 40 | lokal fertig |
-| 175 | ? | 40 | lokal fertig |
-| 176 | ? | 40 | lokal fertig |
-| 177 | ? | 40 | lokal fertig |
-| 178 | ? | 41 | lokal fertig |
-| 179 | ? | 41 | lokal fertig |
-| 180 | ? | 41 | lokal fertig |
-| 181 | ? | 41 | lokal fertig |
-| 182 | ? | 41 | lokal fertig |
-| 183 | ? | 41 | lokal fertig |
-| 184 | ? | 41 | lokal fertig |
-| 185 | ? | 41 | lokal fertig |
-| 186 | ? | 41 | lokal fertig |
-| 187 | ? | 41 | lokal fertig |
-| 188 | ? | 42 | geplant |
-| 189 | ? | 42 | geplant |
-| 190 | ? | 42 | geplant |
-| 191 | ? | 42 | geplant |
-| 192 | ? | 42 | geplant |
-| 193 | ? | 42 | geplant |
-| 194 | ? | 42 | geplant |
-| 195 | ? | 42 | geplant |
-| 196 | ? | 42 | geplant |
-| 197 | ? | 42 | geplant |
-| 198 | ? | 43 | geplant |
-| 199 | ? | 43 | geplant |
-| 200 | ? | 43 | geplant |
-| 201 | ? | 43 | geplant |
-| 202 | ? | 43 | geplant |
-| 203 | ? | 43 | geplant |
-| 204 | ? | 43 | geplant |
-| 205 | ? | 43 | geplant |
-| 206 | ? | 43 | geplant |
-| 207 | ? | 43 | geplant |
+| 168 | ? | 40 | erledigt |
+| 169 | ? | 40 | erledigt |
+| 170 | ? | 40 | erledigt |
+| 171 | ? | 40 | erledigt |
+| 172 | ? | 40 | erledigt |
+| 173 | ? | 40 | erledigt |
+| 174 | ? | 40 | erledigt |
+| 175 | ? | 40 | erledigt |
+| 176 | ? | 40 | erledigt |
+| 177 | ? | 40 | erledigt |
+| 178 | `imgstats --at X Y` | 41 | erledigt |
+| 179 | `scene --diff NAME` | 41 | erledigt |
+| 180 | `--terse` | 41 | geplant |
+| 181 | Beispiele unter `help NAME` | 41 | erledigt |
+| 182 | `explain` | 41 | geplant |
+| 183 | Fehler mit korrigierter Zeile (`fix:`) | 41 | erledigt |
+| 184 | `vars` | 41 | erledigt |
+| 185 | `stats --budget` | 41 | erledigt |
+| 186 | `try`/`if`/`unless`/`\|\|` in `do` | 41 | erledigt |
+| 187 | ? | 41 | teilweise |
+| 188 | `look --gray` | 42 | erledigt |
+| 189 | `run --dry` | 42 | erledigt |
+| 190 | Jobs mit `--low` | 42 | geplant |
+| 191 | `jobs --cancel all` | 42 | erledigt |
+| 192 | abgestürzte Jobs: Fehlendes nachholen (`render --missing`) | 42 | erledigt |
+| 193 | Fortschritt beim Baken | 42 | erledigt |
+| 194 | `checkpoint --prune` | 42 | erledigt |
+| 195 | Benchmark mit 24 Aufträgen | 42 | teilweise |
+| 196 | ? | 42 | teilweise |
+| 197 | ? | 42 | teilweise |
+| 198 | ? | 43 | erledigt |
+| 199 | ? | 43 | erledigt |
+| 200 | ? | 43 | erledigt |
+| 201 | ? | 43 | erledigt |
+| 202 | ? | 43 | erledigt |
+| 203 | ? | 43 | erledigt |
+| 204 | ? | 43 | erledigt |
+| 205 | ? | 43 | erledigt |
+| 206 | ? | 43 | erledigt |
+| 207 | ? | 43 | erledigt |
 | 208 | Cloud-Rendering auf Kaggle-T4 | nach 43 | wartet auf Entscheidung |
-| 209 | Webhook für fertige Videos | nach 43 | geplant |
-| 210 | die Szene als git-freundliches Textformat | nach 43 | geplant |
+| 209 | Webhook für fertige Videos | nach 43 | erledigt |
+| 210 | die Szene als git-freundliches Textformat (`scene --text FILE`) | nach 43 | erledigt |
 
 ## Inhalt je Welle
 
