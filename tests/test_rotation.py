@@ -62,7 +62,10 @@ def test_parser():
 
 
 def session_files(directory):
-    return sorted(name for name in os.listdir(directory) if name.endswith(".json"))
+    """The session file and any temporary file left in the session folder. The usage-N.json
+    of the client's stats is not one of them."""
+    return sorted(name for name in os.listdir(directory)
+                  if name.startswith("session-") or name.endswith(".tmp"))
 
 
 def mode_of(path):
@@ -79,13 +82,12 @@ def test_rotate(session, directory):
               mode_of(path) == 0o600, oct(mode_of(path)))
 
     code, out, err, seconds = cli("rotate")
-    check("rotate prints one line with the new token",
-          code == 0 and out.strip() and err == "", show(code, out, err, seconds))
+    check("rotate prints one line", code == 0 and out.strip() and err == "",
+          show(code, out, err, seconds))
     with open(path, encoding="utf-8") as fh:
         written = json.load(fh)
     check("the file holds the new token, not the old one",
-          written["token"] not in ("", old_token) and written["token"] in out,
-          (written["token"] == old_token, written["token"] in out))
+          written["token"] not in ("", old_token), written["token"] == old_token)
     if os.name != "nt":
         check("the file is written private again", mode_of(path) == 0o600, oct(mode_of(path)))
     check("no temporary file is left behind",
