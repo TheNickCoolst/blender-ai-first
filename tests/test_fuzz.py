@@ -26,14 +26,20 @@ from harness import blender_path, check, finish, start, stop  # noqa: E402
 LIMIT = 16 * 1024 * 1024
 
 
-def raw(session, request, timeout=30, payload=None):
+def raw(session, request, timeout=30, payload=None, shutdown=None):
     """One request on a connection of its own, past the client. The request is a dict sent as
-    JSON + newline, or `payload` the exact bytes. Returns (answer or None, what came back)."""
+    JSON + newline, or `payload` the exact bytes. Returns (answer or None, what came back).
+    The writing side is closed after a frame without a newline (the server waits for the end
+    of the line), and when `shutdown` says so: a half-closed connection counts as a client
+    that left, its step is not run."""
     with socket.create_connection(("127.0.0.1", session["port"]), timeout=timeout) as sock:
         body = payload if payload is not None else \
             json.dumps(request).encode("utf-8") + b"\n"
         sock.sendall(body)
-        sock.shutdown(socket.SHUT_WR)
+        if shutdown is None:
+            shutdown = not body.endswith(b"\n")
+        if shutdown:
+            sock.shutdown(socket.SHUT_WR)
         data = sock.makefile("rb").readline()
     try:
         return json.loads(data), data
@@ -112,6 +118,21 @@ def test_fuzz(session):
     # The server needs a moment to reap the connections just closed; pinging too soon can hit
     # the "Too many connections" refusal and look like a failure the frame did not cause.
     time.sleep(0.3)
+
+    # A client that closes its writing side after the request (a half-close) counts as gone:
+    # the step is not run, and its connection must be closed, not left waiting for an answer.
+    began = time.monotonic()
+    half, half_data = None, b""
+    try:
+        half, half_data = raw(session, {"token": token, "type": "exec", "code": "result = 1"},
+                              timeout=10, shutdown=True)
+        half_error = ""
+    except (OSError, ValueError) as ex:
+        half_error = repr(ex)
+    took = time.monotonic() - began
+    check("a client that half-closes after its request is not left hanging",
+          not half_error and took < 5 and (half is None or half.get("ok") is False),
+          "{:.1f} s {}".format(took, half_error or half_data[:120]))
 
     # After all of it one real request still runs and returns its value.
     answer, _data = raw(session, {"token": token, "type": "exec", "code": "result = 6 * 7"})
