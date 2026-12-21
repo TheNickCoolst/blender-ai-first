@@ -1274,6 +1274,38 @@ def test_format2_object_parent(directory):
           value == "Parent", show(result))
 
 
+def test_format2_object_quaternion(directory):
+    # --- Object quaternion rotation mode round trip ---
+    build([
+        "pbr('A', '#ffffff')",
+        "box = add('cube', 'A', 'Spinner')",
+        "box.rotation_mode = 'QUATERNION'",
+        "box.rotation_quaternion = (0.9238795, 0.3826834, 0.0, 0.0)",
+    ])
+    result = cli("snapshot", "out/quat.json")
+    text = text_of("out/quat.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    spinner = data.get("objects", {}).get("Spinner", {})
+    check("object quaternion: export stores mode and quaternion",
+          result[0] == 0 and spinner.get("rotation_mode") == "QUATERNION" and
+          len(spinner.get("rotation_quaternion") or []) == 4,
+          repr(spinner)[:300])
+    again = cli("snapshot", "out/quat2.json")
+    check("object quaternion: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/quat2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/quat.json")
+    back = cli("snapshot", "out/quat-back.json")
+    check("object quaternion: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/quat-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "box = bpy.data.objects['Spinner']\n"
+                 "result = [box.rotation_mode, round(box.rotation_quaternion[0], 6), "
+                 "round(box.rotation_quaternion[1], 6)]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("object quaternion: loaded mode and quaternion",
+          values == ["QUATERNION", 0.92388, 0.382683], show(result))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1288,7 +1320,8 @@ def main():
         try:
             for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
                          test_format2_armature_hierarchy, test_format2_compat,
-                         test_format2_armature_pose, test_format2_object_parent):
+                         test_format2_armature_pose, test_format2_object_parent,
+                         test_format2_object_quaternion):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
