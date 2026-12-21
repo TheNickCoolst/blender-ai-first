@@ -8,7 +8,7 @@ _SNAPSHOT_FORMAT = "blender-ai-first snapshot 2"
 # and 2 (this writer).
 _SNAPSHOT_FORMATS = ("blender-ai-first snapshot 1", "blender-ai-first snapshot 2")
 # What a snapshot entry keeps of an object, by its type; other types are listed as empty.
-_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA", "CURVE")
+_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT")
 # Modifier fields that are kept, and the parameters format 2 keeps of the common modifiers.
 _SNAPSHOT_MODIFIER_KEYS = ("name", "type", "show_render", "show_viewport")
 _SNAPSHOT_MODIFIER_PROPS = {
@@ -34,6 +34,11 @@ _SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve")
 _SNAPSHOT_CURVE_KEYS = ("dimensions", "resolution_u", "render_resolution_u", "bevel_depth",
                         "bevel_resolution", "bevel_mode", "extrude", "offset", "fill_mode",
                         "use_fill_caps", "use_path", "bevel_factor_start", "bevel_factor_end")
+# Fields of a text object's data (TextCurve) that are kept; the body is its own string.
+_SNAPSHOT_TEXT_KEYS = ("size", "extrude", "align_x", "align_y", "space_character",
+                       "space_word", "space_line", "offset", "bevel_depth", "bevel_resolution",
+                       "bevel_mode", "resolution_u", "shear", "use_fill_caps", "use_path",
+                       "small_caps_scale", "fill_mode")
 # Material node types that are shown in a snapshot as a fact of the file.
 _SNAPSHOT_LIGHT_KEYS = ("energy", "color", "use_shadow", "angle", "shadow_soft_size",
                         "spot_size", "spot_blend", "shape", "size", "size_y")
@@ -155,6 +160,7 @@ def _snap_mesh(mesh, geometry):
                                                        rounded[at][2], at))
     remap = {old: new for new, old in enumerate(order)}
     vertices = [rounded[old] for old in order]
+    shape_keys = _snap_shape_keys(mesh, order, geometry)
     layers = []
     if len(mesh.uv_layers):
         active = getattr(getattr(mesh.uv_layers, "active", None), "name", None)
@@ -204,9 +210,79 @@ def _snap_mesh(mesh, geometry):
         "smooth": smooth if any(smooth) else [],
         "uv_layers": uv_info,
     }
+    if shape_keys is not None:
+        info["shape_keys"] = shape_keys
     if geometry:
         info["vertices"] = vertices
         info["faces"] = faces
+    return info
+
+
+def _snap_shape_keys(mesh, order, geometry):
+    """mesh.shape_keys: reference block, relative keys with value, slider range, vertex
+    group, relative key, interpolation and vertex deltas (canonical vertex order), plus the
+    keyframe animation of key_blocks[...].value."""
+    import hashlib
+    import json
+    keys = mesh.shape_keys
+    if keys is None or not len(keys.key_blocks):
+        return None
+    reference = keys.reference_key if keys.reference_key is not None else keys.key_blocks[0]
+
+    def coords(block):
+        flat = [0.0] * (len(mesh.vertices) * 3)
+        block.data.foreach_get("co", flat)
+        return [flat[at:at + 3] for at in range(0, len(flat), 3)]
+
+    base = coords(reference)
+    blocks = {}
+    for block in sorted(keys.key_blocks, key=lambda item: item.name):
+        entry = {
+            "value": _snap_round(block.value),
+            "slider_min": _snap_round(getattr(block, "slider_min", 0.0)),
+            "slider_max": _snap_round(getattr(block, "slider_max", 1.0)),
+            "vertex_group": str(getattr(block, "vertex_group", "") or ""),
+            "relative_key": (block.relative_key.name
+                             if getattr(block, "relative_key", None) is not None else None),
+            "mute": bool(getattr(block, "mute", False)),
+        }
+        if hasattr(block, "interpolation"):
+            entry["interpolation"] = block.interpolation
+        if block.name != reference.name:
+            points = coords(block)
+            deltas = [[_snap_round(points[old][0] - base[old][0]),
+                       _snap_round(points[old][1] - base[old][1]),
+                       _snap_round(points[old][2] - base[old][2])] for old in order]
+            entry["delta_sha256"] = hashlib.sha256(json.dumps(
+                deltas, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if geometry:
+                entry["deltas"] = deltas
+        blocks[block.name] = entry
+    info = {"reference": reference.name,
+            "use_relative": bool(getattr(keys, "use_relative", True)),
+            "keys": blocks}
+    animation = _snap_curves(keys)
+    if animation:
+        info["animation"] = animation
+    return info
+
+
+def _snap_font(data):
+    """TextCurve for the text: its body, shape settings and materials."""
+    info = {"body": str(data.body),
+            "materials": [mat.name if mat is not None else None for mat in data.materials]}
+    for key in _SNAPSHOT_TEXT_KEYS:
+        if not hasattr(data, key):
+            continue
+        value = getattr(data, key)
+        if isinstance(value, bool):
+            info[key] = bool(value)
+        elif isinstance(value, int):
+            info[key] = int(value)
+        elif isinstance(value, float):
+            info[key] = _snap_round(value)
+        elif isinstance(value, str):
+            info[key] = value
     return info
 
 
@@ -449,15 +525,18 @@ def _scene_snapshot_data(with_geometry=True):
                            if ob.type == 'CAMERA' and ob.data is not None})
     curve_names = sorted({ob.data.name for ob in objs
                           if ob.type == 'CURVE' and ob.data is not None})
+    font_names = sorted({ob.data.name for ob in objs
+                         if ob.type == 'FONT' and ob.data is not None})
     meshes = {name: _snap_mesh(bpy.data.meshes[name], with_geometry) for name in mesh_names}
     lights = {name: _snap_light(bpy.data.lights[name]) for name in light_names}
     cameras = {name: _snap_camera(bpy.data.cameras[name]) for name in camera_names}
     curves = {name: _snap_curve(bpy.data.curves[name]) for name in curve_names}
+    fonts = {name: _snap_font(bpy.data.curves[name]) for name in font_names}
     material_names = set()
     for name in mesh_names:
         material_names.update(mat.name for mat in bpy.data.meshes[name].materials
                               if mat is not None)
-    for name in curve_names:
+    for name in curve_names + font_names:
         material_names.update(mat.name for mat in bpy.data.curves[name].materials
                               if mat is not None)
     for ob in objs:
@@ -478,7 +557,7 @@ def _scene_snapshot_data(with_geometry=True):
             if data_animation:
                 info["data_animation"] = data_animation
         objects[ob.name] = info
-    return {
+    data = {
         "format": _SNAPSHOT_FORMAT,
         "scene": scene_info,
         "render": render_info,
@@ -490,25 +569,35 @@ def _scene_snapshot_data(with_geometry=True):
         "curves": curves,
         "objects": objects,
     }
+    # Only present when the scene has text; older format 2 snapshots stay byte-identical.
+    if fonts:
+        data["fonts"] = fonts
+    return data
 
 
 def scene_snapshot(with_geometry=True):
     """The whole scene as deterministic text for git, format 2: the render and scene settings,
-    world, materials, meshes, lights, cameras, curves and objects, sorted by name. Every
-    transform, mesh vertex, face and UV map, material number, light and camera setting, curve
-    spline and keyframe is in it; the same scene gives the same bytes. with_geometry=False
-    leaves mesh vertices, faces and UV coordinates out (their counts and hashes stay), for a
-    short file. A snapshot load reads format 1 and 2:
+    world, materials, meshes, lights, cameras, curves, text and objects, sorted by name.
+    Every transform, mesh vertex, face, UV map and shape key, material number, light and
+    camera setting, curve spline, text body and settings, keyframe is in it; the same scene
+    gives the same bytes. with_geometry=False leaves mesh vertices, faces, UV coordinates
+    and shape key deltas out (their counts and hashes stay), for a short file. A snapshot
+    load reads format 1 and 2:
     - format 2 adds UV maps (layers with coordinates, active flags), curve data and splines
       (POLY, NURBS, BEZIER with handles), keyframe animation of objects and their data
-      (curves of the actions, keys with interpolation and handles) and the parameters of the
+      (curves of the actions, keys with interpolation and handles), the parameters of the
       common modifiers (Subsurf, Bevel, Mirror, Array, Solidify, Weld, Triangulate; object
-      pointers like mirror_object by name).
-    - format 1 snapshots load as before (without those parts).
+      pointers like mirror_object by name), shape keys of meshes (reference block, relative
+      keys with value, slider range, vertex group, relative key and vertex deltas, plus
+      keyframe animation of key_blocks[...].value) and text objects (TextCurve body, size,
+      extrude, alignment, spacing, bevel and other shape fields, materials).
+    - format 1 snapshots load as before (without those parts). Snapshots of format 2 from
+      before shape keys and text were added also load: the "fonts" section and each mesh's
+      "shape_keys" are optional.
     Not in either: node graphs beyond Principled/Emission (only nodes/images/linked are
-    listed), UV maps other than the mesh's own, material/node/socket animation, shape keys,
-    armatures, fonts, and modifiers of other types than the ones named (type and show flags
-    are kept)."""
+    listed), UV maps other than the mesh's own, material/node/socket animation, armatures,
+    custom font datablocks (text loads with the default font), drivers and modifiers of
+    other types than the ones named (type and show flags are kept)."""
     return _snap_write(_scene_snapshot_data(with_geometry)) + "\n"
 
 
@@ -615,6 +704,99 @@ def _snap_load_curve(name, info, materials):
     return data
 
 
+def _snap_load_font(name, info, materials):
+    """TextCurve data from its snapshot entry: body, shape settings and materials."""
+    data = bpy.data.curves.new(name, 'FONT')
+    try:
+        data.body = str(info.get("body", ""))
+    except (AttributeError, TypeError, ValueError):
+        pass
+    for key in _SNAPSHOT_TEXT_KEYS:
+        if key not in info or not hasattr(data, key):
+            continue
+        try:
+            setattr(data, key, info[key])
+        except (AttributeError, TypeError, ValueError):
+            pass
+    for mat_name in info.get("materials") or []:
+        data.materials.append(materials.get(mat_name) if mat_name else None)
+    return data
+
+
+def _snap_load_shape_keys(ob, info):
+    """Add the shape keys of a mesh object: reference block first, then each relative key
+    with its deltas applied to the reference coordinates and its settings and animation."""
+    sk = info.get("shape_keys")
+    if ob.type != 'MESH' or not sk or not (sk.get("keys") or {}):
+        return None
+    keys_info = sk["keys"]
+    reference = sk.get("reference")
+    if reference not in keys_info:
+        reference = sorted(keys_info)[0]
+    ob.shape_key_add(name=reference, from_mix=False)
+    keys = ob.data.shape_keys
+    base_flat = [0.0] * (len(keys.key_blocks[reference].data) * 3)
+    keys.key_blocks[reference].data.foreach_get("co", base_flat)
+    base = [base_flat[at:at + 3] for at in range(0, len(base_flat), 3)]
+    for name in sorted(keys_info):
+        entry = keys_info[name]
+        if name == reference:
+            block = keys.key_blocks[reference]
+        else:
+            block = ob.shape_key_add(name=name, from_mix=False)
+            deltas = entry.get("deltas")
+            if deltas is None:
+                raise ValueError("shape key {:s} of {:s}: no deltas in the snapshot (write "
+                                 "it without --no-geometry)".format(name, ob.name))
+            flat = []
+            for index, delta in enumerate(deltas):
+                base_co = base[index] if index < len(base) else (0.0, 0.0, 0.0)
+                flat.extend((base_co[0] + float(delta[0]), base_co[1] + float(delta[1]),
+                             base_co[2] + float(delta[2])))
+            if len(flat) == len(block.data) * 3:
+                try:
+                    block.data.foreach_set("co", flat)
+                except (AttributeError, TypeError, ValueError):
+                    for at, point in enumerate(block.data):
+                        point.co = flat[at * 3:at * 3 + 3]
+        for key, attr in (("value", "value"), ("slider_min", "slider_min"),
+                          ("slider_max", "slider_max")):
+            if key in entry:
+                try:
+                    setattr(block, attr, float(entry[key]))
+                except (AttributeError, TypeError, ValueError):
+                    pass
+        if "mute" in entry:
+            try:
+                block.mute = bool(entry["mute"])
+            except (AttributeError, TypeError):
+                pass
+        if "vertex_group" in entry:
+            try:
+                block.vertex_group = entry["vertex_group"]
+            except (AttributeError, TypeError, ValueError):
+                pass
+        if "interpolation" in entry and hasattr(block, "interpolation"):
+            try:
+                block.interpolation = entry["interpolation"]
+            except (AttributeError, TypeError, ValueError):
+                pass
+    try:
+        keys.use_relative = bool(sk.get("use_relative", True))
+    except (AttributeError, TypeError):
+        pass
+    for name in sorted(keys_info):
+        relative = keys_info[name].get("relative_key")
+        block = keys.key_blocks.get(name)
+        if block is not None and relative and relative != name and relative in keys.key_blocks:
+            try:
+                block.relative_key = keys.key_blocks[relative]
+            except (AttributeError, TypeError):
+                pass
+    _snap_apply_curves(keys, sk.get("animation") or [])
+    return keys
+
+
 def _snap_load_modifier(ob, info, objects):
     """A modifier from its snapshot entry: type, show flags and parameters (format 2)."""
     try:
@@ -647,16 +829,30 @@ def _snap_apply_curves(owner, entries):
         keys = sorted(entry.get("keys") or [], key=lambda item: item.get("frame", 0.0))
         if not path or not keys:
             continue
-        try:
-            owner.keyframe_insert(data_path=path, index=index,
-                                  frame=keys[0].get("frame", 0.0))
-        except (AttributeError, TypeError, ValueError, RuntimeError):
+        if isinstance(owner, bpy.types.Key) and path.startswith('key_blocks["'):
+            # Shape key curves belong to the Key datablock, but the insert call goes on the
+            # block itself; there is no key_blocks property on the Key for keyframe_insert.
+            block_name = path[len('key_blocks["'):]
+            if '"]' in block_name:
+                block_name = block_name.split('"]', 1)[0]
+            block = owner.key_blocks.get(block_name)
+            if block is None:
+                continue
             try:
-                # A scalar property (light energy, camera lens) takes index -1, not 0.
-                owner.keyframe_insert(data_path=path, index=-1,
-                                      frame=keys[0].get("frame", 0.0))
+                block.keyframe_insert("value", frame=keys[0].get("frame", 0.0))
             except (AttributeError, TypeError, ValueError, RuntimeError):
                 continue
+        else:
+            try:
+                owner.keyframe_insert(data_path=path, index=index,
+                                      frame=keys[0].get("frame", 0.0))
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                try:
+                    # A scalar property (light energy, camera lens) takes index -1, not 0.
+                    owner.keyframe_insert(data_path=path, index=-1,
+                                          frame=keys[0].get("frame", 0.0))
+                except (AttributeError, TypeError, ValueError, RuntimeError):
+                    continue
         curve = next((item for item in _fcurves(owner)
                       if item.data_path == path and int(item.array_index) == index), None)
         if curve is None:
@@ -817,6 +1013,9 @@ def _snapshot_apply(data):
     curves = {}
     for name in sorted(data.get("curves") or {}):
         curves[name] = _snap_load_curve(name, data["curves"][name], materials)
+    fonts = {}
+    for name in sorted(data.get("fonts") or {}):
+        fonts[name] = _snap_load_font(name, data["fonts"][name], materials)
     object_info = data.get("objects") or {}
     collections = {}
     for name in sorted({coll for info in object_info.values()
@@ -838,6 +1037,8 @@ def _snapshot_apply(data):
             block = cameras.get(reference) if reference else None
         elif kind == 'CURVE':
             block = curves.get(reference) if reference else None
+        elif kind == 'FONT':
+            block = fonts.get(reference) if reference else None
         ob = bpy.data.objects.new(name, block)
         ob.location = tuple(info.get("location") or [0.0, 0.0, 0.0])
         ob.rotation_mode = info.get("rotation_mode", "XYZ")
@@ -863,6 +1064,13 @@ def _snapshot_apply(data):
             inverse = object_info[name].get("parent_inverse")
             if inverse:
                 objects[name].matrix_parent_inverse = Matrix([list(row) for row in inverse])
+    snapshot_meshes = data.get("meshes") or {}
+    for name in sorted(object_info):
+        if objects[name].type == 'MESH':
+            reference = object_info[name].get("data")
+            mesh_info = snapshot_meshes.get(reference) if reference else None
+            if mesh_info:
+                _snap_load_shape_keys(objects[name], mesh_info)
     for name in sorted(object_info):
         for mod_info in object_info[name].get("modifiers") or []:
             _snap_load_modifier(objects[name], mod_info, objects)
@@ -879,9 +1087,11 @@ def _snapshot_apply(data):
         len(objects), len(meshes), len(materials))
     if curves:
         line += ", {:d} curves".format(len(curves))
+    if fonts:
+        line += ", {:d} fonts".format(len(fonts))
     unsupported = sorted(name for name, info in object_info.items()
                          if info.get("type") not in
-                         ("MESH", "LIGHT", "CAMERA", "CURVE", "EMPTY"))
+                         ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT", "EMPTY"))
     if unsupported:
         line += "; {:d} of another type, loaded as empty: {:s}".format(
             len(unsupported), ", ".join(unsupported[:4]) +

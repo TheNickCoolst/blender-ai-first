@@ -553,6 +553,162 @@ def test_format2(directory):
           values == [2, 3, 0.05, "ANGLE", 0.5, "MirrorTarget", [True, True, False], 0.01,
                      1.5, 3, 0.02, 0.001, "FIXED"], show(result))
 
+    # --- Shape keys: reference, relative keys, deltas, settings, keyframes ---
+    build([
+        "pbr('Skin', '#d8a878')",
+        "box = add('cube', 'Skin', 'Face')",
+        "box.shape_key_add(name='Basis', from_mix=False)",
+        "smile = box.shape_key_add(name='Smile', from_mix=False)",
+        "smile.value = 0.25",
+        "smile.slider_min = -1.0",
+        "smile.slider_max = 2.0",
+        "grp = box.vertex_groups.new(name='Mouth')",
+        "grp.add([0, 1, 2], 1.0, 'REPLACE')",
+        "smile.vertex_group = 'Mouth'",
+        "for point in smile.data:",
+        "    point.co = (point.co.x + 0.05, point.co.y, point.co.z + 0.01)",
+        "wink = box.shape_key_add(name='Wink', from_mix=False)",
+        "wink.relative_key = smile",
+        "wink.data[0].co = (wink.data[0].co.x, wink.data[0].co.y + 0.2, wink.data[0].co.z)",
+        "smile.value = 0.0",
+        "smile.keyframe_insert('value', frame=1)",
+        "smile.value = 1.0",
+        "smile.keyframe_insert('value', frame=12)",
+        "bpy.context.scene.frame_set(6)",
+    ])
+    result = cli("snapshot", "out/shape.json")
+    text = text_of("out/shape.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    face = data.get("meshes", {}).get("Face", {})
+    sk = face.get("shape_keys") or {}
+    sk_keys = sk.get("keys") or {}
+    smash = sk_keys.get("Smile", {})
+    wink = sk_keys.get("Wink", {})
+    sk_anim = sk.get("animation") or []
+    smile_curve = next((item for item in sk_anim
+                        if item.get("path") == 'key_blocks["Smile"].value'), {})
+    smile_keys = smile_curve.get("keys") or []
+    check("shape keys: reference, relative keys sorted, value/range/group, deltas and keyframes",
+          result[0] == 0 and sk.get("reference") == "Basis" and
+          list(sk_keys) == ["Basis", "Smile", "Wink"] and
+          sk.get("use_relative") is True and
+          smash.get("slider_min") == -1.0 and smash.get("slider_max") == 2.0 and
+          smash.get("vertex_group") == "Mouth" and
+          smash.get("relative_key") == "Basis" and
+          len(smash.get("deltas", [])) == 8 and
+          all(near(delta, [0.05, 0.0, 0.01]) for delta in smash.get("deltas", [])) and
+          len(wink.get("deltas", [])) == 8 and
+          sum(1 for delta in wink.get("deltas", []) if not near(delta, [0, 0, 0])) == 1 and
+          any(near(delta, [0.0, 0.2, 0.0]) for delta in wink.get("deltas", [])) and
+          wink.get("relative_key") == "Smile" and
+          0.0 < float(smash.get("value", -1.0)) < 1.0 and
+          [key.get("frame") for key in smile_keys] == [1.0, 12.0] and
+          [key.get("value") for key in smile_keys] == [0.0, 1.0] and
+          all(key.get("interpolation") in ("LINEAR", "BEZIER") for key in smile_keys),
+          repr(sk)[:700])
+    again = cli("snapshot", "out/shape2.json")
+    check("shape keys: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/shape2.json") == text, show(again))
+    short = cli("snapshot", "out/shape-short.json", "--no-geometry")
+    short_data = json.loads(text_of("out/shape-short.json")) if short[0] == 0 else {}
+    short_sk = short_data.get("meshes", {}).get("Face", {}).get("shape_keys", {})
+    short_smile = short_sk.get("keys", {}).get("Smile", {})
+    check("--no-geometry: shape key deltas left out, delta_sha256 stays",
+          short[0] == 0 and "deltas" not in short_smile and
+          short_smile.get("delta_sha256") == smash.get("delta_sha256") and
+          len(short_smile.get("delta_sha256", "")) == 64 and
+          short_smile.get("vertex_group") == "Mouth",
+          show(short))
+    loaded = cli("snapshot", "--load", "out/shape.json")
+    back = cli("snapshot", "out/shape-back.json")
+    check("loading shape keys: the same text, byte for byte, key animation at frame 6",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/shape-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "keys = bpy.data.objects['Face'].data.shape_keys\n"
+                 "bpy.context.scene.frame_set(12)\n"
+                 "smile = keys.key_blocks['Smile']\n"
+                 "wink = keys.key_blocks['Wink']\n"
+                 "base = keys.key_blocks['Basis']\n"
+                 "result = [[b.name for b in keys.key_blocks], round(smile.value, 4), "
+                 "round(smile.slider_min, 4), round(smile.slider_max, 4), "
+                 "smile.vertex_group, wink.relative_key.name, "
+                 "round(smile.data[0].co.x - base.data[0].co.x, 4), "
+                 "round(smile.data[0].co.z - base.data[0].co.z, 4), "
+                 "round(wink.data[0].co.y - base.data[0].co.y, 4)]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded shape keys have names, settings, deltas and their animation plays",
+          values == [["Basis", "Smile", "Wink"], 1.0, -1.0, 2.0, "Mouth", "Smile",
+                     0.05, 0.01, 0.2], show(result))
+
+    # --- Text objects: body, size, extrude, alignment, spacing, bevel, materials ---
+    build([
+        "pbr('Ink', '#f2e9d8')",
+        "text('Hello\\nWorld', 'Ink', name='Title', loc=(0, 0, 2), size=1.3, "
+        "extrude=0.08, bevel=0.01, align='CENTER')",
+        "title = bpy.data.objects['Title'].data",
+        "title.align_y = 'TOP'",
+        "title.space_character = 1.2",
+        "title.space_word = 1.5",
+        "title.space_line = 1.1",
+        "title.bevel_resolution = 2",
+        "title.offset = 0.02",
+        "title.shear = 0.1",
+        "note_curve = bpy.data.curves.new('Note', 'FONT')",
+        "note_curve.body = 'Note'",
+        "note_curve.size = 0.5",
+        "note_curve.extrude = 0.02",
+        "note_curve.align_x = 'RIGHT'",
+        "note_curve.materials.append(bpy.data.materials['Ink'])",
+        "note = bpy.data.objects.new('Note', note_curve)",
+        "bpy.context.scene.collection.objects.link(note)",
+    ])
+    result = cli("snapshot", "out/text.json")
+    text = text_of("out/text.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    fonts = data.get("fonts") or {}
+    title_font = fonts.get("Title", {})
+    note_font = fonts.get("Note", {})
+    check("text objects: fonts sorted, body with newline, size, extrude, align, spacing, bevel, "
+          "materials, object type FONT",
+          result[0] == 0 and list(fonts) == ["Note", "Title"] and
+          data.get("objects", {}).get("Title", {}).get("type") == "FONT" and
+          data.get("objects", {}).get("Note", {}).get("type") == "FONT" and
+          title_font.get("body") == "Hello\nWorld" and
+          title_font.get("size") == 1.3 and title_font.get("extrude") == 0.08 and
+          title_font.get("bevel_depth") == 0.01 and
+          title_font.get("bevel_resolution") == 2 and
+          title_font.get("align_x") == "CENTER" and title_font.get("align_y") == "TOP" and
+          title_font.get("space_character") == 1.2 and
+          title_font.get("space_word") == 1.5 and
+          title_font.get("space_line") == 1.1 and
+          title_font.get("offset") == 0.02 and title_font.get("shear") == 0.1 and
+          title_font.get("materials") == ["Ink"] and
+          note_font.get("body") == "Note" and note_font.get("size") == 0.5 and
+          note_font.get("extrude") == 0.02 and note_font.get("align_x") == "RIGHT" and
+          note_font.get("materials") == ["Ink"],
+          repr(fonts)[:700])
+    again = cli("snapshot", "out/text2.json")
+    check("text objects: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/text2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/text.json")
+    back = cli("snapshot", "out/text-back.json")
+    check("loading text objects: the same text, byte for byte, fonts in the summary",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/text-back.json") == text and
+          loaded[1].startswith("2 objects, 0 meshes, 1 materials, 2 fonts"),
+          show(loaded) + show(back))
+    result = cli("run", "-c", "title = bpy.data.objects['Title'].data\n"
+                 "note = bpy.data.objects['Note'].data\n"
+                 "result = [bpy.data.objects['Title'].type, title.body, round(title.size, 6), "
+                 "round(title.extrude, 6), round(title.bevel_depth, 6), "
+                 "title.bevel_resolution, title.align_x, title.align_y, "
+                 "round(title.space_character, 6), round(title.space_line, 6), "
+                 "title.materials[0].name, note.body, round(note.size, 6), "
+                 "note.align_x, round(note.extrude, 6)]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded text objects are FONT with body, shape settings and material",
+          values == ["FONT", "Hello\nWorld", 1.3, 0.08, 0.01, 2, "CENTER", "TOP", 1.2, 1.1,
+                     "Ink", "Note", 0.5, "RIGHT", 0.02], show(result))
+
     # --- Format 1 snapshots still load ---
     fixture = {
         "format": "blender-ai-first snapshot 1",
