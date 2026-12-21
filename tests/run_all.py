@@ -41,7 +41,8 @@ TESTS = ["test_agent_configs.py", "test_static.py", "test_run_all.py", "test_not
          "test_clientlib.py",
          "test_diff_tokens.py",
          "test_rotation.py",
-         "test_ideas_runtime.py"]
+         "test_ideas_runtime.py",
+         "test_ideas_assets.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several
 # Blenders at once): with --jobs N they run after the others, one at a time.
