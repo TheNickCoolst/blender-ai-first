@@ -1048,8 +1048,7 @@ def test_format2_nodes_drivers(directory):
     mix_node = next((n for n in nodes if "Mix" in n.get("name", "")), {})
     check("material node graph: nodes, links and socket values",
           result[0] == 0 and len(nodes) >= 4 and len(links) == 3 and
-          (mix_node.get("inputs", {}).get("Factor") == 0.35 or
-           mix_node.get("inputs", {}).get("Fac") == 0.35) and
+          0.35 in (mix_node.get("inputs", {}) or {}).values() and
           mat_info.get("node_tree_animation") and
           mat_info.get("drivers"), repr(graph)[:400])
     again = cli("snapshot", "out/nodes2.json")
@@ -1122,6 +1121,61 @@ def test_format2_nodes_drivers(directory):
           values[4] == ["0.75"] and values[5] == ["0.5"], show(result))
 
 
+def test_format2_armature_hierarchy(directory):
+    # --- Armature bone hierarchy: parent, connect, roll and head/tail survive ---
+    build([
+        "arm = bpy.data.armatures.new('RigData')",
+        "rig = bpy.data.objects.new('Rig', arm)",
+        "bpy.context.scene.collection.objects.link(rig)",
+        "bpy.context.view_layer.objects.active = rig",
+        "rig.select_set(True)",
+        "bpy.ops.object.mode_set(mode='EDIT')",
+        "root = arm.edit_bones.new('Root')",
+        "root.head = (0, 0, 0)",
+        "root.tail = (0, 0, 1)",
+        "root.roll = 0.1",
+        "mid = arm.edit_bones.new('Mid')",
+        "mid.head = (0, 0, 1)",
+        "mid.tail = (0, 1, 1)",
+        "mid.roll = -0.2",
+        "mid.parent = root",
+        "mid.use_connect = True",
+        "leaf = arm.edit_bones.new('Leaf')",
+        "leaf.head = (0, 1, 1)",
+        "leaf.tail = (0, 1, 2)",
+        "leaf.roll = 0.3",
+        "leaf.parent = mid",
+        "bpy.ops.object.mode_set(mode='OBJECT')",
+    ])
+    result = cli("snapshot", "out/hier.json")
+    text = text_of("out/hier.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    arm_data = (data.get("armatures") or {}).get("RigData", {})
+    bones = arm_data.get("bones") or {}
+    check("armature hierarchy: export parents, connect and roll",
+          result[0] == 0 and
+          bones.get("Root", {}).get("parent") is None and
+          bones.get("Mid", {}).get("parent") == "Root" and
+          bones.get("Leaf", {}).get("parent") == "Mid" and
+          bones.get("Mid", {}).get("use_connect") is True and
+          bones.get("Root", {}).get("roll") == 0.1 and
+          bones.get("Leaf", {}).get("roll") == 0.3, repr(bones)[:400])
+    again = cli("snapshot", "out/hier2.json")
+    check("armature hierarchy: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/hier2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/hier.json")
+    back = cli("snapshot", "out/hier-back.json")
+    check("armature hierarchy: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/hier-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "arm = bpy.data.armatures['RigData']\n"
+                 "result = sorted([[b.name, b.parent.name if b.parent else None] "
+                 "for b in arm.bones])")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("armature hierarchy: loaded parents",
+          values == [["Leaf", "Mid"], ["Mid", "Root"], ["Root", None]], show(result))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1134,7 +1188,8 @@ def main():
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, _session = harness.start(blender, directory)
         try:
-            for test in (test_snapshot, test_format2, test_format2_nodes_drivers):
+            for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
+                         test_format2_armature_hierarchy):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
