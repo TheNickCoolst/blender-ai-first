@@ -2975,6 +2975,11 @@ def _connection_handle(state, connection):
             close = response is not None
             job = None
             if response is None:
+                if _hung_up(connection):
+                    # The client shut its writing side after its request: it counts as left,
+                    # its step is not run and it gets no answer.
+                    _close_stream(stream)
+                    return
                 job = {
                     "request": request,
                     "done": _Done(),
@@ -3031,6 +3036,11 @@ def _connection_handle(state, connection):
                     response = {"ok": False, "error": "The channel was closed"}
                     close = True
 
+            if job is not None and _hung_up(connection):
+                # It left while its step ran (perhaps only its writing side): drop the answer.
+                job["sent"].set()
+                _close_stream(stream)
+                return
             try:
                 stream.write(json.dumps(response).encode("utf-8") + b"\n")
                 stream.flush()
