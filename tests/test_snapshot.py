@@ -1245,6 +1245,35 @@ def test_format2_armature_pose(directory):
           show(loaded) + show(back))
 
 
+def test_format2_object_parent(directory):
+    # --- Object parenting: parent link and parent_inverse round trip ---
+    build([
+        "pbr('A', '#ffffff')",
+        "parent = add('cube', 'A', 'Parent', loc=(1, 2, 3))",
+        "child = add('cube', 'A', 'Child', loc=(0, 0, 0))",
+        "child.parent = parent",
+    ])
+    result = cli("snapshot", "out/parent.json")
+    text = text_of("out/parent.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    child_info = data.get("objects", {}).get("Child", {})
+    check("object parent: export stores parent name",
+          result[0] == 0 and child_info.get("parent") == "Parent", show(result))
+    again = cli("snapshot", "out/parent2.json")
+    check("object parent: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/parent2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/parent.json")
+    back = cli("snapshot", "out/parent-back.json")
+    check("object parent: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/parent-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "child = bpy.data.objects['Child']\n"
+                 "result = child.parent.name if child.parent else None")
+    value = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("object parent: loaded child keeps its parent",
+          value == "Parent", show(result))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1259,7 +1288,7 @@ def main():
         try:
             for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
                          test_format2_armature_hierarchy, test_format2_compat,
-                         test_format2_armature_pose):
+                         test_format2_armature_pose, test_format2_object_parent):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
