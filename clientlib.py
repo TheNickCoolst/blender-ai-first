@@ -3872,8 +3872,19 @@ def command(args, blender, out, stdin):
                 "result = _aif['aif_scene_snapshot']({!r}, {!r})".format(
                     target(args.file), not args.no_geometry), kit=True)))
         else:
-            out(blender.run("result = _aif['scene_snapshot']({!r})".format(
-                not args.no_geometry), kit=True))
+            # Through a file: a snapshot of a real scene is past the channel's result size.
+            import tempfile
+            folder = target_folder("out")
+            handle, temporary = tempfile.mkstemp(prefix=".snapshot-", suffix=".json",
+                                                 dir=folder)
+            os.close(handle)
+            try:
+                blender.run("result = _aif['aif_scene_snapshot']({!r}, {!r})".format(
+                    temporary, not args.no_geometry), kit=True)
+                with open(temporary, encoding="utf-8") as fh:
+                    out(fh.read().rstrip("\n"))
+            finally:
+                os.remove(temporary)
     elif name == "vars":
         out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":

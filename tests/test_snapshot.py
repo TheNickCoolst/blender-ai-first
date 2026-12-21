@@ -109,7 +109,7 @@ def test_snapshot(directory):
         check("snapshot FILE: valid JSON", False, repr(ex) + " " + first[:200])
         return
     check("the format is named, every section sorted by name",
-          data.get("format") == "blender-ai-first snapshot 1" and
+          data.get("format") == "blender-ai-first snapshot 2" and
           all(list(data[part]) == sorted(data[part])
               for part in ("objects", "meshes", "materials", "lights", "cameras")),
           repr({part: list(data.get(part, ()))[:3] for part in ("objects", "materials")}))
@@ -313,15 +313,284 @@ def test_snapshot(directory):
     exported = cli("snapshot", "out/mod.json")
     mod_data = json.loads(text_of("out/mod.json")) if exported[0] == 0 else {}
     mods = mod_data.get("objects", {}).get("Smooth", {}).get("modifiers", [])
-    check("a modifier: name, type and show flags in the snapshot",
-          result[0] == 0 and mods == [{"name": "Sub", "type": "SUBSURF",
-                                        "show_render": True, "show_viewport": False}],
-          repr(mods))
+    mod = mods[0] if len(mods) == 1 else {}
+    check("a modifier: name, type, show flags and its parameters",
+          result[0] == 0 and mod.get("name") == "Sub" and mod.get("type") == "SUBSURF" and
+          mod.get("show_render") is True and mod.get("show_viewport") is False and
+          "levels" in (mod.get("params") or {}) and
+          "render_levels" in (mod.get("params") or {}), repr(mods))
     loaded = cli("snapshot", "--load", "out/mod.json")
     again = cli("snapshot", "out/mod2.json")
-    check("loading a modifier snapshot gives the same text (parameters are defaults)",
+    check("loading a modifier snapshot gives the same text, parameters too",
           loaded[0] == 0 and again[0] == 0 and text_of("out/mod2.json") == text_of("out/mod.json"),
           show(loaded) + show(again))
+
+
+def test_format2(directory):
+    # --- UV maps: exported, hashed without geometry, deterministic, loaded back ---
+    build([
+        "pbr('Paint', '#cc3344')",
+        "box = add('cube', 'Paint', 'Box')",
+        "mesh = box.data",
+        "layer = mesh.uv_layers.get('UVMap') or mesh.uv_layers.new(name='UVMap')",
+        "layer.data[0].uv = (0.25, 0.75)",
+        "second = mesh.uv_layers.new(name='Second')",
+        "for index, item in enumerate(second.data):",
+        "    item.uv = (index * 0.01, 1.0 - index * 0.01)",
+    ])
+    result = cli("snapshot", "out/uv.json")
+    text = text_of("out/uv.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    uv = data.get("meshes", {}).get("Box", {}).get("uv_layers", {})
+    rows = uv.get("UVMap", {}).get("uvs") or []
+    corners = [corner for row in rows for corner in row]
+    check("UV maps: named layers sorted, coordinates per face corner, the edited one there",
+          result[0] == 0 and list(uv) == ["Second", "UVMap"] and
+          all("uvs" in layer and layer.get("uv_sha256") for layer in uv.values()) and
+          sum(len(row) for row in rows) == 24 and
+          any(abs(uv0 - 0.25) < 1e-6 and abs(uv1 - 0.75) < 1e-6
+              for uv0, uv1 in corners) and
+          uv.get("UVMap", {}).get("active") is True, repr(list(uv) + [len(corners)]))
+    again = cli("snapshot", "out/uv2.json")
+    check("UV maps: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/uv2.json") == text, show(again))
+    short = cli("snapshot", "out/uv-short.json", "--no-geometry")
+    short_uv = json.loads(text_of("out/uv-short.json")) if short[0] == 0 else {}
+    short_layer = short_uv.get("meshes", {}).get("Box", {}).get("uv_layers", {}).get("UVMap", {})
+    check("--no-geometry: UV coordinates left out, the same uv_sha256 stays",
+          short[0] == 0 and "uvs" not in short_layer and
+          short_layer.get("uv_sha256") == uv.get("UVMap", {}).get("uv_sha256"),
+          show(short))
+    loaded = cli("snapshot", "--load", "out/uv.json")
+    back = cli("snapshot", "out/uv-back.json")
+    check("loading UV maps: the same text, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/uv-back.json") == text,
+          show(loaded) + show(back))
+
+    # --- Curves: Bezier, poly, NURBS, cyclic, material, bevel ---
+    build([
+        "pbr('Wire', '#2299ff')",
+        "curve('Path', [(0, 0, 0), (1, 0, 1), (2, 0, 0)], 'Wire', smooth=True)",
+        "curve('Line', [(0, 0, 0), (2, 2, 0), (4, 0, 0)], None, closed=True, smooth=False)",
+        "path = bpy.data.objects['Path'].data",
+        "path.bevel_depth = 0.05",
+        "path.bevel_resolution = 2",
+        "data1 = bpy.data.curves.new('Nurbs', 'CURVE')",
+        "data1.dimensions = '3D'",
+        "spline = data1.splines.new('NURBS')",
+        "spline.points.add(2)",
+        "for point, co in zip(spline.points, [(0, 0, 0), (1, 1, 0), (2, 0, 0)]):",
+        "    point.co = (*co, 1.0)",
+        "spline.order_u = 3",
+        "spline.use_cyclic_u = True",
+        "nurbs = bpy.data.objects.new('Nurbs', data1)",
+        "bpy.context.scene.collection.objects.link(nurbs)",
+    ])
+    result = cli("snapshot", "out/curves.json")
+    text = text_of("out/curves.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    curves = data.get("curves", {})
+    path_curve = curves.get("Path", {})
+    line_curve = curves.get("Line", {})
+    nurbs_curve = curves.get("Nurbs", {})
+    path_spline = (path_curve.get("splines") or [{}])[0]
+    check("curves: Bezier with handles and material, poly cyclic, NURBS order and cycle",
+          result[0] == 0 and list(curves) == ["Line", "Nurbs", "Path"] and
+          path_curve.get("materials") == ["Wire"] and path_curve.get("bevel_depth") == 0.05 and
+          path_curve.get("bevel_resolution") == 2 and
+          data.get("objects", {}).get("Path", {}).get("type") == "CURVE" and
+          path_spline.get("type") == "BEZIER" and len(path_spline.get("points", [])) == 3 and
+          all("handle_left" in p and "handle_right" in p and "co" in p
+              for p in path_spline.get("points", [])) and
+          (line_curve.get("splines") or [{}])[0].get("type") == "POLY" and
+          (line_curve.get("splines") or [{}])[0].get("use_cyclic_u") is True and
+          (nurbs_curve.get("splines") or [{}])[0].get("type") == "NURBS" and
+          (nurbs_curve.get("splines") or [{}])[0].get("order_u") == 3 and
+          (nurbs_curve.get("splines") or [{}])[0].get("use_cyclic_u") is True,
+          repr(curves)[:400])
+    again = cli("snapshot", "out/curves2.json")
+    check("curves: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/curves2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/curves.json")
+    back = cli("snapshot", "out/curves-back.json")
+    check("loading curves: the same text, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/curves-back.json") == text and
+          loaded[1].startswith("3 objects, 0 meshes, 1 materials, 3 curves"),
+          show(loaded) + show(back))
+    result = cli("run", "-c", "result = [bpy.data.objects['Path'].type, "
+                 "len(bpy.data.objects['Line'].data.splines), "
+                 "bpy.data.objects['Line'].data.splines[0].use_cyclic_u, "
+                 "bpy.data.objects['Nurbs'].data.splines[0].order_u, "
+                 "round(bpy.data.objects['Path'].data.bevel_depth, 6), "
+                 "bpy.data.objects['Path'].data.materials[0].name]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded curve objects are curves with their splines, bevel and material",
+          values == ["CURVE", 1, True, 3, 0.05, "Wire"], show(result))
+
+    # --- Keyframe animation: object transform and light energy, at frame 13 ---
+    build([
+        "pbr('Red', '#ff0000')",
+        "box = add('cube', 'Red', 'Mover', loc=(0, 0, 0))",
+        "sun = light('sun', 'Sun', 2.0)",
+        "key(box, 1, location=(0, 0, 0), interp='LINEAR')",
+        "key(box, 25, location=(4, 0, 2), interp='LINEAR')",
+        "key(sun, 1, energy=2.0, interp='LINEAR')",
+        "key(sun, 25, energy=5.0, interp='LINEAR')",
+        "bpy.context.scene.frame_set(13)",
+    ])
+    result = cli("snapshot", "out/anim.json")
+    text = text_of("out/anim.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    mover = data.get("objects", {}).get("Mover", {})
+    curves_out = mover.get("animation") or []
+    x_curve = next((item for item in curves_out if item.get("path") == "location" and
+                    item.get("index") == 0), {})
+    keys = x_curve.get("keys") or []
+    sun = data.get("objects", {}).get("Sun", {})
+    energy = next((item for item in (sun.get("data_animation") or [])
+                   if item.get("path") == "energy" and item.get("index") == 0), {})
+    check("keyframes: location curves indexed and sorted, key values, interpolation, light "
+          "energy on data_animation",
+          result[0] == 0 and [item.get("index") for item in curves_out] == [0, 1, 2] and
+          [key.get("frame") for key in keys] == [1.0, 25.0] and
+          [key.get("value") for key in keys] == [0.0, 4.0] and
+          all(key.get("interpolation") == "LINEAR" for key in keys) and
+          [(key.get("frame"), key.get("value")) for key in (energy.get("keys") or [])] ==
+          [(1.0, 2.0), (25.0, 5.0)] and
+          near(mover.get("location") or [], [2.0, 0.0, 1.0], 1e-4) and
+          data.get("scene", {}).get("current") == 13, repr((curves_out, energy))[:500])
+    again = cli("snapshot", "out/anim2.json")
+    check("keyframes: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/anim2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/anim.json")
+    back = cli("snapshot", "out/anim-back.json")
+    check("loading keyframes: the same text, byte for byte, animation at frame 13",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/anim-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "scene = bpy.context.scene\nscene.frame_set(25)\n"
+                 "result = [[round(v, 4) for v in bpy.data.objects['Mover'].location], "
+                 "round(bpy.data.objects['Sun'].data.energy, 4)]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded animation plays: at frame 25 the cube is at 4,0,2 and the sun at 5",
+          values == [[4.0, 0.0, 2.0], 5.0], show(result))
+
+    # --- Modifier parameters: Subsurf, Bevel, Mirror, Array, Solidify, Weld, Triangulate ---
+    build([
+        "pbr('A', '#88ccff')",
+        "box = add('cube', 'A', 'Box')",
+        "root = bpy.data.objects.new('MirrorTarget', None)",
+        "bpy.context.scene.collection.objects.link(root)",
+        "root.location = (5, 0, 0)",
+        "sub = box.modifiers.new('Sub', 'SUBSURF')",
+        "sub.levels = 2",
+        "sub.render_levels = 3",
+        "bev = box.modifiers.new('Bevel', 'BEVEL')",
+        "bev.width = 0.05",
+        "bev.segments = 2",
+        "bev.profile = 0.7",
+        "bev.limit_method = 'ANGLE'",
+        "bev.angle_limit = 0.5",
+        "bev.use_clamp_overlap = True",
+        "mir = box.modifiers.new('Mirror', 'MIRROR')",
+        "mir.use_axis[1] = True",
+        "mir.mirror_object = root",
+        "mir.merge_threshold = 0.01",
+        "arr = box.modifiers.new('Array', 'ARRAY')",
+        "arr.count = 3",
+        "arr.use_relative_offset = True",
+        "arr.relative_offset_displace = (1.5, 0.0, 0.0)",
+        "sol = box.modifiers.new('Solidify', 'SOLIDIFY')",
+        "sol.thickness = 0.02",
+        "sol.offset = -1.0",
+        "sol.use_rim = True",
+        "weld = box.modifiers.new('Weld', 'WELD')",
+        "weld.merge_threshold = 0.001",
+        "tri = box.modifiers.new('Tri', 'TRIANGULATE')",
+        "tri.quad_method = 'FIXED'",
+    ])
+    result = cli("snapshot", "out/mods.json")
+    text = text_of("out/mods.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    mods = {mod.get("name"): mod.get("params", {}) for mod in
+            data.get("objects", {}).get("Box", {}).get("modifiers", [])}
+    check("modifier parameters: Subsurf, Bevel, Mirror, Array, Solidify, Weld, Triangulate",
+          result[0] == 0 and mods.get("Sub", {}).get("levels") == 2 and
+          mods.get("Sub", {}).get("render_levels") == 3 and
+          mods.get("Bevel", {}).get("width") == 0.05 and
+          mods.get("Bevel", {}).get("segments") == 2 and
+          mods.get("Bevel", {}).get("profile") == 0.7 and
+          mods.get("Bevel", {}).get("limit_method") == "ANGLE" and
+          mods.get("Bevel", {}).get("angle_limit") == 0.5 and
+          mods.get("Mirror", {}).get("use_axis") == [True, True, False] and
+          mods.get("Mirror", {}).get("mirror_object") == "MirrorTarget" and
+          mods.get("Mirror", {}).get("merge_threshold") == 0.01 and
+          mods.get("Array", {}).get("count") == 3 and
+          mods.get("Array", {}).get("relative_offset_displace") == [1.5, 0.0, 0.0] and
+          mods.get("Solidify", {}).get("thickness") == 0.02 and
+          mods.get("Solidify", {}).get("offset") == -1.0 and
+          mods.get("Solidify", {}).get("use_rim") is True and
+          mods.get("Weld", {}).get("merge_threshold") == 0.001 and
+          mods.get("Tri", {}).get("quad_method") == "FIXED", repr(mods)[:600])
+    again = cli("snapshot", "out/mods2.json")
+    check("modifier parameters: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/mods2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/mods.json")
+    back = cli("snapshot", "out/mods-back.json")
+    check("loading modifier parameters: the same text, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/mods-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "mods = bpy.data.objects['Box'].modifiers\n"
+                 "result = [mods['Sub'].levels, mods['Sub'].render_levels, "
+                 "round(mods['Bevel'].width, 6), mods['Bevel'].limit_method, "
+                 "round(mods['Bevel'].angle_limit, 6), "
+                 "mods['Mirror'].mirror_object.name, list(mods['Mirror'].use_axis), "
+                 "round(mods['Mirror'].merge_threshold, 6), "
+                 "round(mods['Array'].relative_offset_displace[0], 6), mods['Array'].count, "
+                 "round(mods['Solidify'].thickness, 6), round(mods['Weld'].merge_threshold, 6), "
+                 "mods['Tri'].quad_method]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded modifiers have their parameters and the mirror target",
+          values == [2, 3, 0.05, "ANGLE", 0.5, "MirrorTarget", [True, True, False], 0.01,
+                     1.5, 3, 0.02, 0.001, "FIXED"], show(result))
+
+    # --- Format 1 snapshots still load ---
+    fixture = {
+        "format": "blender-ai-first snapshot 1",
+        "scene": {"frames": [1, 10], "current": 1, "fps": 24.0, "camera": None},
+        "render": {"engine": None, "resolution": [320, 180], "percentage": 100,
+                   "film_transparent": False, "view": {}},
+        "world": None,
+        "materials": {"Old": {"shader": "emission", "color": [1.0, 0.0, 0.0, 1.0],
+                              "strength": 1.5, "nodes": [], "images": []}},
+        "meshes": {"Tri": {"materials": ["Old"], "vertex_count": 3, "face_count": 1,
+                           "geometry_sha256": "0" * 64, "material_indices": [],
+                           "smooth": [],
+                           "vertices": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                           "faces": [[0, 1, 2]]}},
+        "lights": {},
+        "cameras": {},
+        "objects": {"TriOb": {"type": "MESH", "data": "Tri",
+                              "location": [2.0, 3.0, 4.0], "rotation_mode": "XYZ",
+                              "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0],
+                              "parent": None, "parent_inverse": None, "collections": [],
+                              "hide_render": False, "hide_viewport": False,
+                              "modifiers": []}},
+    }
+    with open("out/format1.json", "w", encoding="utf-8") as fh:
+        json.dump(fixture, fh)
+    loaded = cli("snapshot", "--load", "out/format1.json")
+    exported = cli("snapshot", "out/from-format1.json")
+    after = json.loads(text_of("out/from-format1.json")) if exported[0] == 0 else {}
+    old = after.get("objects", {}).get("TriOb", {})
+    old_mat = after.get("materials", {}).get("Old", {})
+    check("a format 1 snapshot still loads and writes format 2",
+          loaded[0] == 0 and loaded[1] == "1 objects, 1 meshes, 1 materials\n" and
+          exported[0] == 0 and after.get("format") == "blender-ai-first snapshot 2" and
+          old.get("location") == [2.0, 3.0, 4.0] and
+          old_mat.get("shader") == "emission" and old_mat.get("strength") == 1.5 and
+          after.get("scene", {}).get("frames") == [1, 10] and
+          len(after.get("meshes", {}).get("Tri", {}).get("vertices", [])) == 3,
+          show(loaded) + show(exported))
 
 
 def main():
@@ -336,10 +605,11 @@ def main():
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, _session = harness.start(blender, directory)
         try:
-            try:
-                test_snapshot(directory)
-            except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
-                check("test_snapshot got its answers", False, repr(ex))
+            for test in (test_snapshot, test_format2):
+                try:
+                    test(directory)
+                except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
+                    check(test.__name__ + " got its answers", False, repr(ex))
             check("Blender still answers after all of it", cli("ping")[0] == 0)
         finally:
             os.chdir(here)
