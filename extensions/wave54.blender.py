@@ -59,3 +59,41 @@ def census(kind=None):
             unused[pool] = names
     return {"objects": len(objects), "types": types, "triangles": triangles,
             "materials": sorted(materials), "unused": unused}
+
+
+def lineage(ob):
+    """Idea 313: what drives an object: its parent chain (nearest first), collections,
+    modifiers (name, type, target object when it has one) and constraints (name, type, target
+    object and subtarget when it has one)."""
+    target = bpy.data.objects.get(ob) if isinstance(ob, str) else ob
+    if target is None:
+        raise ValueError("lineage: no object {!r}".format(ob))
+    parents = []
+    seen = set()
+    current = target
+    while current.parent is not None and current.parent.name not in seen:
+        current = current.parent
+        seen.add(current.name)
+        parents.append(current.name)
+    modifiers = []
+    for modifier in target.modifiers:
+        item = {"name": modifier.name, "type": modifier.type}
+        for attr in ("object", "mirror_object", "target"):
+            ref = getattr(modifier, attr, None)
+            if ref is not None and hasattr(ref, "name"):
+                item["target"] = ref.name
+                break
+        modifiers.append(item)
+    constraints = []
+    for constraint in target.constraints:
+        item = {"name": constraint.name, "type": constraint.type}
+        ref = getattr(constraint, "target", None)
+        if ref is not None and hasattr(ref, "name"):
+            item["target"] = ref.name
+        sub = getattr(constraint, "subtarget", "")
+        if sub:
+            item["subtarget"] = sub
+        constraints.append(item)
+    return {"name": target.name, "type": target.type, "parents": parents,
+            "collections": sorted(coll.name for coll in target.users_collection),
+            "modifiers": modifiers, "constraints": constraints}

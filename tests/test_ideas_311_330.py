@@ -118,6 +118,47 @@ def test_census(directory):
           "%d %r" % (code, text[:200]))
 
 
+LINEAGE_SCENE = '''
+clear(1)
+pbr("Red", "#c0392b")
+add("cube", "Red", "Crate", loc=(0, 0, 0.5))
+box = bpy.data.objects["Crate"]
+props = bpy.data.collections.new("Props")
+bpy.context.scene.collection.children.link(props)
+for coll in list(box.users_collection):
+    coll.objects.unlink(box)
+props.objects.link(box)
+holder = bpy.data.objects.new("Holder", None)
+bpy.context.scene.collection.objects.link(holder)
+root = bpy.data.objects.new("Root", None)
+bpy.context.scene.collection.objects.link(root)
+box.parent = holder
+holder.parent = root
+box.modifiers.new("Edge", "BEVEL")
+box.modifiers.new("Copy", "ARRAY")
+box.constraints.new("COPY_LOCATION").target = holder
+result = lineage(box)
+'''
+
+
+def test_lineage(directory):
+    run(NEW_FILE + "\n" + LINEAGE_SCENE)
+    data = value("result = lineage('Crate')")
+    check("idea 313 lineage: parent chain, collection, modifiers and constraint target",
+          data["name"] == "Crate" and data["parents"] == ["Holder", "Root"]
+          and data["collections"] == ["Props"]
+          and [m["type"] for m in data["modifiers"]] == ["BEVEL", "ARRAY"]
+          and data["constraints"] == [{"name": data["constraints"][0]["name"],
+                                       "type": "COPY_LOCATION", "target": "Holder"}],
+          repr(data))
+    code, text = cli("run", "--quiet", "-c", "result = lineage('Holder')")
+    check("idea 313 lineage: an empty parent has a chain but no modifiers",
+          code == 0 and json.loads(text.strip())["parents"] == ["Root"], "%d %r" % (code, text[:120]))
+    code, text = cli("run", "--quiet", "-c", "result = lineage('Missing')")
+    check("idea 313 lineage: a name that is no object is an error",
+          code != 0 and "lineage" in text, "%d %r" % (code, text[:120]))
+
+
 def main():
     saved = {key: os.environ.get(key) for key in ("BLENDER_AI_FIRST_DIR",
                                                   "BLENDER_AI_FIRST_PORT")}
@@ -141,6 +182,7 @@ def main():
                 try:
                     test_discovery(directory)
                     test_census(directory)
+                    test_lineage(directory)
                 finally:
                     stop(process)
             finally:
