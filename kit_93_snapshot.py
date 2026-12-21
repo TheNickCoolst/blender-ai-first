@@ -8,7 +8,7 @@ _SNAPSHOT_FORMAT = "blender-ai-first snapshot 2"
 # and 2 (this writer).
 _SNAPSHOT_FORMATS = ("blender-ai-first snapshot 1", "blender-ai-first snapshot 2")
 # What a snapshot entry keeps of an object, by its type; other types are listed as empty.
-_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT")
+_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT", "ARMATURE")
 # Modifier fields that are kept, and the parameters format 2 keeps of the common modifiers.
 _SNAPSHOT_MODIFIER_KEYS = ("name", "type", "show_render", "show_viewport")
 _SNAPSHOT_MODIFIER_PROPS = {
@@ -27,9 +27,19 @@ _SNAPSHOT_MODIFIER_PROPS = {
                  "use_flat_faces", "thickness_clamp"),
     "WELD": ("merge_threshold", "mode"),
     "TRIANGULATE": ("quad_method", "ngon_method", "min_vertices", "keep_custom_normals"),
+    "ARMATURE": ("object", "use_vertex_groups", "use_bone_envelopes",
+                 "use_deform_preserve_volume", "use_multi_modifier", "vertex_group",
+                 "invert_vertex_group"),
 }
 # Modifier parameters that point to an object, by that object's name in the snapshot.
-_SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve")
+_SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve", "object")
+# Extra fields of an armature bone kept beside head, tail, roll, parent and the two
+# use_connect/use_deform flags.
+_SNAPSHOT_BONE_KEYS = ("use_inherit_rotation", "use_local_location", "use_envelope_multiply",
+                       "envelope_distance", "envelope_weight", "head_radius", "tail_radius")
+# Pose bone constraint fields that are kept (the basics around the target).
+_SNAPSHOT_CONSTRAINT_KEYS = ("name", "type", "influence", "mute", "target", "subtarget",
+                             "owner_space", "target_space")
 # Fields of curve data that are kept.
 _SNAPSHOT_CURVE_KEYS = ("dimensions", "resolution_u", "render_resolution_u", "bevel_depth",
                         "bevel_resolution", "bevel_mode", "extrude", "offset", "fill_mode",
@@ -449,7 +459,117 @@ def _snap_camera(data):
     return info
 
 
-def _snap_object(ob, master=None):
+def _snap_armature(data):
+    """Armature data: its bones sorted by name with rest head, tail, roll, parent and flags."""
+    bones = {}
+    for bone in sorted(data.bones, key=lambda item: item.name):
+        roll = 0.0
+        if hasattr(bpy.types.Bone, "AxisRollFromMatrix"):
+            try:
+                roll = float(bpy.types.Bone.AxisRollFromMatrix(
+                    bone.matrix_local.to_3x3())[1])
+            except (AttributeError, TypeError, ValueError):
+                roll = 0.0
+        entry = {
+            "head": _snap_vec(bone.head_local),
+            "tail": _snap_vec(bone.tail_local),
+            "roll": _snap_round(roll),
+            "parent": bone.parent.name if bone.parent is not None else None,
+            "use_connect": bool(getattr(bone, "use_connect", False)),
+            "use_deform": bool(getattr(bone, "use_deform", True)),
+        }
+        for key in _SNAPSHOT_BONE_KEYS:
+            if not hasattr(bone, key):
+                continue
+            value = getattr(bone, key)
+            entry[key] = bool(value) if isinstance(value, bool) else _snap_round(value)
+        if hasattr(bone, "inherit_scale"):
+            entry["inherit_scale"] = str(bone.inherit_scale)
+        bones[bone.name] = entry
+    return {"bones": bones}
+
+
+def _snap_pose(ob):
+    """Pose bones that differ from rest or carry constraints, with their transforms and basic
+    constraint fields; animations on pose.bones[...] go through the object's animation."""
+    if ob.pose is None:
+        return None
+    posed = {}
+    for pb in sorted(ob.pose.bones, key=lambda item: item.name):
+        entry = {}
+        location = _snap_vec(pb.location)
+        if location != [0.0, 0.0, 0.0]:
+            entry["location"] = location
+        if pb.rotation_mode != 'QUATERNION':
+            entry["rotation_mode"] = str(pb.rotation_mode)
+        quaternion = _snap_vec(pb.rotation_quaternion)
+        if quaternion != [1.0, 0.0, 0.0, 0.0]:
+            entry["rotation_quaternion"] = quaternion
+        euler = _snap_vec(pb.rotation_euler)
+        if euler != [0.0, 0.0, 0.0]:
+            entry["rotation_euler"] = euler
+        axis_angle = _snap_vec(pb.rotation_axis_angle)
+        if axis_angle != [0.0, 0.0, 1.0, 0.0]:
+            entry["rotation_axis_angle"] = axis_angle
+        scale = _snap_vec(pb.scale)
+        if scale != [1.0, 1.0, 1.0]:
+            entry["scale"] = scale
+        constraints = []
+        for con in pb.constraints:
+            item = {}
+            for key in _SNAPSHOT_CONSTRAINT_KEYS:
+                if key == "type":
+                    item[key] = str(con.type)
+                    continue
+                if not hasattr(con, key):
+                    continue
+                value = getattr(con, key)
+                if key == "target":
+                    item[key] = value.name if value is not None else None
+                elif key == "influence":
+                    item[key] = _snap_round(value)
+                elif key == "mute":
+                    item[key] = bool(value)
+                elif isinstance(value, str):
+                    item[key] = value
+            constraints.append(item)
+        if constraints:
+            entry["constraints"] = constraints
+        if entry:
+            posed[pb.name] = entry
+    return posed
+
+
+def _snap_vertex_groups(ob, geometry):
+    """The object's vertex groups with their weights per vertex in canonical mesh vertex order.
+    with_geometry=False keeps the groups and a weights_sha256 only."""
+    import hashlib
+    import json
+    if ob.type != 'MESH' or ob.data is None or not len(ob.vertex_groups):
+        return None
+    mesh = ob.data
+    coords = [0.0] * (len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", coords)
+    rounded = [_snap_vec(coords[at:at + 3]) for at in range(0, len(coords), 3)]
+    order = sorted(range(len(rounded)), key=lambda at: (rounded[at][0], rounded[at][1],
+                                                       rounded[at][2], at))
+    canonical = {old: new for new, old in enumerate(order)}
+    groups = {}
+    for vg in sorted(ob.vertex_groups, key=lambda item: item.name):
+        weights = []
+        for old in order:
+            for membership in mesh.vertices[old].groups:
+                if membership.group == vg.index:
+                    weights.append([canonical[old], _snap_round(membership.weight)])
+        entry = {"weights_sha256": hashlib.sha256(json.dumps(
+            weights, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()}
+        if geometry:
+            entry["weights"] = weights
+        groups[vg.name] = entry
+    return groups
+
+
+def _snap_object(ob, master=None, geometry=True):
     info = {
         "type": ob.type,
         "data": ob.data.name if ob.type in _SNAPSHOT_DATA_TYPES and ob.data is not None
@@ -474,6 +594,14 @@ def _snap_object(ob, master=None):
         # plenty in a diff.
         info["rotation"] = _snap_vec(
             (math.degrees(angle) for angle in ob.rotation_euler), 4)
+    if ob.type == 'MESH':
+        groups = _snap_vertex_groups(ob, geometry)
+        if groups is not None:
+            info["vertex_groups"] = groups
+    if ob.type == 'ARMATURE':
+        pose = _snap_pose(ob)
+        if pose:
+            info["pose"] = pose
     return info
 
 
@@ -527,11 +655,14 @@ def _scene_snapshot_data(with_geometry=True):
                           if ob.type == 'CURVE' and ob.data is not None})
     font_names = sorted({ob.data.name for ob in objs
                          if ob.type == 'FONT' and ob.data is not None})
+    armature_names = sorted({ob.data.name for ob in objs
+                             if ob.type == 'ARMATURE' and ob.data is not None})
     meshes = {name: _snap_mesh(bpy.data.meshes[name], with_geometry) for name in mesh_names}
     lights = {name: _snap_light(bpy.data.lights[name]) for name in light_names}
     cameras = {name: _snap_camera(bpy.data.cameras[name]) for name in camera_names}
     curves = {name: _snap_curve(bpy.data.curves[name]) for name in curve_names}
     fonts = {name: _snap_font(bpy.data.curves[name]) for name in font_names}
+    armatures = {name: _snap_armature(bpy.data.armatures[name]) for name in armature_names}
     material_names = set()
     for name in mesh_names:
         material_names.update(mat.name for mat in bpy.data.meshes[name].materials
@@ -548,7 +679,7 @@ def _scene_snapshot_data(with_geometry=True):
     scene_info, render_info = _snap_scene(scene)
     objects = {}
     for ob in objs:
-        info = _snap_object(ob, scene.collection)
+        info = _snap_object(ob, scene.collection, with_geometry)
         animation = _snap_curves(ob)
         if animation:
             info["animation"] = animation
@@ -569,35 +700,44 @@ def _scene_snapshot_data(with_geometry=True):
         "curves": curves,
         "objects": objects,
     }
-    # Only present when the scene has text; older format 2 snapshots stay byte-identical.
+    # Only present when the scene has them; older format 2 snapshots stay byte-identical.
     if fonts:
         data["fonts"] = fonts
+    if armatures:
+        data["armatures"] = armatures
     return data
 
 
 def scene_snapshot(with_geometry=True):
     """The whole scene as deterministic text for git, format 2: the render and scene settings,
     world, materials, meshes, lights, cameras, curves, text and objects, sorted by name.
-    Every transform, mesh vertex, face, UV map and shape key, material number, light and
-    camera setting, curve spline, text body and settings, keyframe is in it; the same scene
-    gives the same bytes. with_geometry=False leaves mesh vertices, faces, UV coordinates
-    and shape key deltas out (their counts and hashes stay), for a short file. A snapshot
-    load reads format 1 and 2:
+    Every transform, mesh vertex, face, UV map, shape key and vertex group weight, material
+    number, light and camera setting, curve spline, text body and settings, armature bone,
+    pose and keyframe is in it; the same scene gives the same bytes. with_geometry=False
+    leaves mesh vertices, faces, UV coordinates, shape key deltas and vertex group weights
+    out (their counts and hashes stay), for a short file. A snapshot load reads format 1
+    and 2:
     - format 2 adds UV maps (layers with coordinates, active flags), curve data and splines
-      (POLY, NURBS, BEZIER with handles), keyframe animation of objects and their data
-      (curves of the actions, keys with interpolation and handles), the parameters of the
-      common modifiers (Subsurf, Bevel, Mirror, Array, Solidify, Weld, Triangulate; object
-      pointers like mirror_object by name), shape keys of meshes (reference block, relative
-      keys with value, slider range, vertex group, relative key and vertex deltas, plus
-      keyframe animation of key_blocks[...].value) and text objects (TextCurve body, size,
-      extrude, alignment, spacing, bevel and other shape fields, materials).
-    - format 1 snapshots load as before (without those parts). Snapshots of format 2 from
-      before shape keys and text were added also load: the "fonts" section and each mesh's
-      "shape_keys" are optional.
+      (POLY, NURBS, BEZIER with handles), keyframe animation of objects, their data and
+      pose bones (curves of the actions, keys with interpolation and handles), the
+      parameters of the common modifiers (Subsurf, Bevel, Mirror, Array, Solidify, Weld,
+      Triangulate, Armature; object pointers like mirror_object and armature object by
+      name), shape keys of meshes (reference block, relative keys with value, slider range,
+      vertex group, relative key and vertex deltas, plus keyframe animation of
+      key_blocks[...].value), text objects (TextCurve body, size, extrude, alignment,
+      spacing, bevel and other shape fields, materials), armature data (bones sorted by
+      name with head, tail, roll, parent chain and flags) and objects of type ARMATURE
+      (pose bone transforms and rotation modes, basic pose bone constraints: name, type,
+      influence, mute, target object, subtarget and spaces; mesh objects keep their vertex
+      groups and weights in canonical vertex order).
+    - format 1 snapshots load as before (without those parts). Older format 2 snapshots
+      also load: "fonts", "armatures", each mesh's "shape_keys" and each object's
+      "vertex_groups"/"pose" are optional.
     Not in either: node graphs beyond Principled/Emission (only nodes/images/linked are
-    listed), UV maps other than the mesh's own, material/node/socket animation, armatures,
-    custom font datablocks (text loads with the default font), drivers and modifiers of
-    other types than the ones named (type and show flags are kept)."""
+    listed), UV maps other than the mesh's own, material/node/socket animation, custom
+    font datablocks (text loads with the default font), drivers, constraint settings
+    beyond the basic fields named above, and modifiers of other types than the ones named
+    (type and show flags are kept)."""
     return _snap_write(_scene_snapshot_data(with_geometry)) + "\n"
 
 
@@ -721,6 +861,137 @@ def _snap_load_font(name, info, materials):
     for mat_name in info.get("materials") or []:
         data.materials.append(materials.get(mat_name) if mat_name else None)
     return data
+
+
+def _snap_load_armature_bones(ob, info):
+    """Create the edit bones of an armature object: rest geometry, roll, parent chains and
+    the bone flags, in one edit-mode pass (ctx restores the mode and selection)."""
+    bones = info.get("bones") or {}
+    if ob.type != 'ARMATURE' or ob.data is None or not bones:
+        return
+    with ctx(ob, "EDIT"):
+        edit = ob.data.edit_bones
+        for name in sorted(bones):
+            entry = bones[name]
+            bone = edit.get(name) or edit.new(name)
+            head = tuple(float(value) for value in (entry.get("head") or (0.0, 0.0, 0.0)))
+            tail = tuple(float(value) for value in (entry.get("tail") or (0.0, 0.0, 1.0)))
+            if tail == head:
+                tail = (head[0], head[1], head[2] + 1.0)
+            bone.head = head
+            bone.tail = tail
+            if "roll" in entry:
+                try:
+                    bone.roll = float(entry["roll"])
+                except (AttributeError, TypeError, ValueError):
+                    pass
+            for key in _SNAPSHOT_BONE_KEYS:
+                if key not in entry or not hasattr(bone, key):
+                    continue
+                try:
+                    setattr(bone, key, bool(entry[key]) if isinstance(entry[key], bool)
+                            else float(entry[key]))
+                except (AttributeError, TypeError, ValueError):
+                    pass
+            if "inherit_scale" in entry and hasattr(bone, "inherit_scale"):
+                try:
+                    bone.inherit_scale = entry["inherit_scale"]
+                except (AttributeError, TypeError, ValueError):
+                    pass
+        for name in sorted(bones):
+            entry = bones[name]
+            bone = edit.get(name)
+            if bone is None:
+                continue
+            parent = entry.get("parent")
+            if parent and edit.get(parent) is not None:
+                try:
+                    bone.parent = edit[parent]
+                except (AttributeError, TypeError, ValueError, RuntimeError):
+                    pass
+            for key in ("use_connect", "use_deform"):
+                if key in entry:
+                    try:
+                        setattr(bone, key, bool(entry[key]))
+                    except (AttributeError, TypeError, ValueError):
+                        pass
+
+
+def _snap_load_vertex_groups(ob, info):
+    """Add the vertex groups of a mesh object and their weights (canonical vertex indices)."""
+    groups_info = info.get("vertex_groups")
+    if ob.type != 'MESH' or not groups_info:
+        return
+    for name in sorted(groups_info):
+        weights = groups_info[name].get("weights")
+        if weights is None:
+            continue
+        vg = ob.vertex_groups.new(name=name)
+        for pair in weights:
+            try:
+                index = int(pair[0])
+                weight = float(pair[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            try:
+                vg.add([index], weight, 'REPLACE')
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                pass
+
+
+def _snap_load_pose(ob, pose_info, objects):
+    """Set the stored pose bone transforms, rotation modes and basic constraints."""
+    if ob.type != 'ARMATURE' or ob.pose is None or not pose_info:
+        return
+    for name in sorted(pose_info):
+        pb = ob.pose.bones.get(name)
+        if pb is None:
+            continue
+        entry = pose_info[name]
+        if "rotation_mode" in entry:
+            try:
+                pb.rotation_mode = entry["rotation_mode"]
+            except (AttributeError, TypeError, ValueError):
+                pass
+        for key in ("location", "rotation_quaternion", "rotation_euler",
+                    "rotation_axis_angle", "scale"):
+            if key not in entry:
+                continue
+            try:
+                setattr(pb, key, tuple(float(value) for value in entry[key]))
+            except (AttributeError, TypeError, ValueError):
+                pass
+        for con_info in entry.get("constraints") or []:
+            kind = con_info.get("type")
+            if not kind:
+                continue
+            try:
+                con = pb.constraints.new(kind)
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                continue
+            for key in _SNAPSHOT_CONSTRAINT_KEYS:
+                if key == "type" or key not in con_info:
+                    continue
+                value = con_info[key]
+                if key == "target":
+                    target = objects.get(value) if value else None
+                    if target is not None:
+                        try:
+                            con.target = target
+                        except (AttributeError, TypeError):
+                            pass
+                    continue
+                if not hasattr(con, key):
+                    continue
+                try:
+                    if key == "influence":
+                        setattr(con, key, float(value))
+                    elif key == "mute":
+                        setattr(con, key, bool(value))
+                    else:
+                        setattr(con, key, str(value))
+                except (AttributeError, TypeError, ValueError):
+                    pass
 
 
 def _snap_load_shape_keys(ob, info):
@@ -1016,6 +1287,10 @@ def _snapshot_apply(data):
     fonts = {}
     for name in sorted(data.get("fonts") or {}):
         fonts[name] = _snap_load_font(name, data["fonts"][name], materials)
+    snapshot_armatures = data.get("armatures") or {}
+    armatures = {}
+    for name in sorted(snapshot_armatures):
+        armatures[name] = bpy.data.armatures.new(name)
     object_info = data.get("objects") or {}
     collections = {}
     for name in sorted({coll for info in object_info.values()
@@ -1039,6 +1314,8 @@ def _snapshot_apply(data):
             block = curves.get(reference) if reference else None
         elif kind == 'FONT':
             block = fonts.get(reference) if reference else None
+        elif kind == 'ARMATURE':
+            block = armatures.get(reference) if reference else None
         ob = bpy.data.objects.new(name, block)
         ob.location = tuple(info.get("location") or [0.0, 0.0, 0.0])
         ob.rotation_mode = info.get("rotation_mode", "XYZ")
@@ -1064,6 +1341,16 @@ def _snapshot_apply(data):
             inverse = object_info[name].get("parent_inverse")
             if inverse:
                 objects[name].matrix_parent_inverse = Matrix([list(row) for row in inverse])
+    for name in sorted(object_info):
+        if objects[name].type == 'ARMATURE':
+            reference = object_info[name].get("data")
+            armature_info = snapshot_armatures.get(reference) if reference else None
+            if armature_info:
+                _snap_load_armature_bones(objects[name], armature_info)
+    if any(objects[name].type == 'ARMATURE' for name in object_info):
+        bpy.context.view_layer.update()
+    for name in sorted(object_info):
+        _snap_load_vertex_groups(objects[name], object_info[name])
     snapshot_meshes = data.get("meshes") or {}
     for name in sorted(object_info):
         if objects[name].type == 'MESH':
@@ -1071,6 +1358,9 @@ def _snapshot_apply(data):
             mesh_info = snapshot_meshes.get(reference) if reference else None
             if mesh_info:
                 _snap_load_shape_keys(objects[name], mesh_info)
+    for name in sorted(object_info):
+        if objects[name].type == 'ARMATURE':
+            _snap_load_pose(objects[name], object_info[name].get("pose") or {}, objects)
     for name in sorted(object_info):
         for mod_info in object_info[name].get("modifiers") or []:
             _snap_load_modifier(objects[name], mod_info, objects)
@@ -1089,9 +1379,11 @@ def _snapshot_apply(data):
         line += ", {:d} curves".format(len(curves))
     if fonts:
         line += ", {:d} fonts".format(len(fonts))
+    if armatures:
+        line += ", {:d} armatures".format(len(armatures))
     unsupported = sorted(name for name, info in object_info.items()
                          if info.get("type") not in
-                         ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT", "EMPTY"))
+                         ("MESH", "LIGHT", "CAMERA", "CURVE", "FONT", "ARMATURE", "EMPTY"))
     if unsupported:
         line += "; {:d} of another type, loaded as empty: {:s}".format(
             len(unsupported), ", ".join(unsupported[:4]) +

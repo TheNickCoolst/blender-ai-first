@@ -709,6 +709,196 @@ def test_format2(directory):
           values == ["FONT", "Hello\nWorld", 1.3, 0.08, 0.01, 2, "CENTER", "TOP", 1.2, 1.1,
                      "Ink", "Note", 0.5, "RIGHT", 0.02], show(result))
 
+    # --- Armatures: bones, pose, constraint, vertex groups, ARMATURE modifier, pose keys ---
+    build([
+        "pbr('Skin', '#d8a878')",
+        "arm = bpy.data.armatures.new('RigData')",
+        "rig = bpy.data.objects.new('Rig', arm)",
+        "bpy.context.scene.collection.objects.link(rig)",
+        "bpy.context.view_layer.objects.active = rig",
+        "rig.select_set(True)",
+        "bpy.ops.object.mode_set(mode='EDIT')",
+        "root_bone = arm.edit_bones.new('Root')",
+        "root_bone.head = (0, 0, 0)",
+        "root_bone.tail = (0, 0, 1)",
+        "root_bone.roll = 0.2",
+        "arm_bone = arm.edit_bones.new('Arm')",
+        "arm_bone.head = (0, 0, 1)",
+        "arm_bone.tail = (0, 1, 1)",
+        "arm_bone.roll = -0.3",
+        "arm_bone.parent = root_bone",
+        "arm_bone.use_connect = True",
+        "arm_bone.use_deform = False",
+        "bpy.ops.object.mode_set(mode='OBJECT')",
+        "body = add('cube', 'Skin', 'Body')",
+        "vg_root = body.vertex_groups.new(name='Root')",
+        "vg_root.add([0, 1], 1.0, 'REPLACE')",
+        "vg_arm = body.vertex_groups.new(name='Arm')",
+        "vg_arm.add([2, 3], 0.5, 'REPLACE')",
+        "mod = body.modifiers.new('Rig', 'ARMATURE')",
+        "mod.object = rig",
+        "mod.use_vertex_groups = True",
+        "mod.use_bone_envelopes = False",
+        "mod.use_deform_preserve_volume = True",
+        "mod.use_multi_modifier = True",
+        "mod.vertex_group = 'Root'",
+        "pb_root = rig.pose.bones['Root']",
+        "pb_root.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)",
+        "pb_root.keyframe_insert('rotation_quaternion', frame=1)",
+        "pb_root.rotation_quaternion = (0.9238795, 0.3826834, 0.0, 0.0)",
+        "pb_root.keyframe_insert('rotation_quaternion', frame=13)",
+        "for fc in fcurves(rig, 'pose.bones[\"Root\"].rotation_quaternion'):",
+        "    for kp in fc.keyframe_points:",
+        "        kp.interpolation = 'LINEAR'",
+        "con = pb_root.constraints.new('COPY_ROTATION')",
+        "con.name = 'Copy'",
+        "con.target = rig",
+        "con.subtarget = 'Arm'",
+        "con.influence = 0.5",
+        "pb_arm = rig.pose.bones['Arm']",
+        "pb_arm.rotation_mode = 'XYZ'",
+        "pb_arm.rotation_euler = (0.0, 0.4, 0.0)",
+        "pb_arm.location = (0.0, 0.0, 0.0)",
+        "pb_arm.keyframe_insert('location', frame=1)",
+        "pb_arm.location = (0.2, 0.0, 0.0)",
+        "pb_arm.keyframe_insert('location', frame=13)",
+        "for fc in fcurves(rig, 'pose.bones[\"Arm\"].location'):",
+        "    for kp in fc.keyframe_points:",
+        "        kp.interpolation = 'LINEAR'",
+        "bpy.context.scene.frame_set(7)",
+    ])
+    result = cli("snapshot", "out/arm.json")
+    text = text_of("out/arm.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    arm_data = (data.get("armatures") or {}).get("RigData", {})
+    bones = arm_data.get("bones") or {}
+    root = bones.get("Root", {})
+    arm_bone = bones.get("Arm", {})
+    rig_info = data.get("objects", {}).get("Rig", {})
+    pose = rig_info.get("pose") or {}
+    root_pose = pose.get("Root") or {}
+    arm_pose = pose.get("Arm") or {}
+    constraints = root_pose.get("constraints") or []
+    body_info = data.get("objects", {}).get("Body", {})
+    groups = body_info.get("vertex_groups") or {}
+    mods = {item.get("name"): item.get("params", {}) for item in
+            body_info.get("modifiers", [])}
+    rig_curves = rig_info.get("animation") or []
+    root_quat_y = next((item for item in rig_curves
+                        if item.get("path") == 'pose.bones["Root"].rotation_quaternion' and
+                        item.get("index") == 1), {})
+    arm_loc_x = next((item for item in rig_curves
+                      if item.get("path") == 'pose.bones["Arm"].location' and
+                      item.get("index") == 0), {})
+    check("armature: bones sorted with head/tail/roll, parent, connect and deform flags",
+          result[0] == 0 and list(bones) == ["Arm", "Root"] and
+          data.get("objects", {}).get("Rig", {}).get("type") == "ARMATURE" and
+          root.get("head") == [0.0, 0.0, 0.0] and root.get("tail") == [0.0, 0.0, 1.0] and
+          near([root.get("roll")], [0.2], 1e-4) and root.get("parent") is None and
+          root.get("use_connect") is False and root.get("use_deform") is True and
+          arm_bone.get("head") == [0.0, 0.0, 1.0] and
+          arm_bone.get("tail") == [0.0, 1.0, 1.0] and
+          near([arm_bone.get("roll")], [-0.3], 1e-4) and
+          arm_bone.get("parent") == "Root" and arm_bone.get("use_connect") is True and
+          arm_bone.get("use_deform") is False, repr(bones)[:700])
+    check("armature pose: transforms, rotation mode, constraints and pose animation curves",
+          near(root_pose.get("rotation_quaternion") or [], [0.96194, 0.191342, 0.0, 0.0],
+               2e-5) and
+          root_pose.get("rotation_mode", "QUATERNION") == "QUATERNION" and
+          arm_pose.get("rotation_mode") == "XYZ" and
+          near(arm_pose.get("rotation_euler") or [], [0.0, 0.4, 0.0], 2e-5) and
+          near(arm_pose.get("location") or [], [0.1, 0.0, 0.0], 2e-5) and
+          len(constraints) == 1 and constraints[0].get("name") == "Copy" and
+          constraints[0].get("type") == "COPY_ROTATION" and
+          constraints[0].get("target") == "Rig" and
+          constraints[0].get("subtarget") == "Arm" and
+          constraints[0].get("influence") == 0.5 and
+          [key.get("frame") for key in (root_quat_y.get("keys") or [])] == [1.0, 13.0] and
+          near([key.get("value") for key in (root_quat_y.get("keys") or [])],
+               [0.0, 0.382683], 2e-5) and
+          all(key.get("interpolation") == "LINEAR"
+              for key in (root_quat_y.get("keys") or [])) and
+          [key.get("frame") for key in (arm_loc_x.get("keys") or [])] == [1.0, 13.0] and
+          near([key.get("value") for key in (arm_loc_x.get("keys") or [])],
+               [0.0, 0.2], 2e-5),
+          repr((pose, rig_curves))[:800])
+    check("armature mesh: vertex groups sorted with canonical weights and ARMATURE modifier",
+          list(groups) == ["Arm", "Root"] and
+          len(groups.get("Root", {}).get("weights") or []) == 2 and
+          all(item[1] == 1.0 for item in
+              groups.get("Root", {}).get("weights") or []) and
+          len(groups.get("Arm", {}).get("weights") or []) == 2 and
+          all(item[1] == 0.5 for item in groups.get("Arm", {}).get("weights") or []) and
+          len(groups.get("Root", {}).get("weights_sha256", "")) == 64 and
+          mods.get("Rig", {}).get("object") == "Rig" and
+          mods.get("Rig", {}).get("use_vertex_groups") is True and
+          mods.get("Rig", {}).get("use_bone_envelopes") is False and
+          mods.get("Rig", {}).get("use_deform_preserve_volume") is True and
+          mods.get("Rig", {}).get("use_multi_modifier") is True and
+          mods.get("Rig", {}).get("vertex_group") == "Root",
+          repr((groups, mods))[:700])
+    again = cli("snapshot", "out/arm2.json")
+    check("armatures: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/arm2.json") == text, show(again))
+    short = cli("snapshot", "out/arm-short.json", "--no-geometry")
+    short_data = json.loads(text_of("out/arm-short.json")) if short[0] == 0 else {}
+    short_groups = short_data.get("objects", {}).get("Body", {}).get("vertex_groups", {})
+    short_root = short_groups.get("Root", {})
+    check("--no-geometry: vertex group weights left out, weights_sha256, bones and pose stay",
+          short[0] == 0 and "weights" not in short_root and
+          short_root.get("weights_sha256") == groups.get("Root", {}).get("weights_sha256") and
+          "bones" in (short_data.get("armatures") or {}).get("RigData", {}) and
+          "pose" in short_data.get("objects", {}).get("Rig", {}),
+          show(short))
+    loaded = cli("snapshot", "--load", "out/arm.json")
+    back = cli("snapshot", "out/arm-back.json")
+    check("loading armatures: the same text, byte for byte, armature in the summary",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/arm-back.json") == text and
+          loaded[1] == "2 objects, 1 meshes, 1 materials, 1 armatures\n",
+          show(loaded) + show(back))
+    expected_root = [[item[0], round(item[1], 4)] for item in
+                     groups.get("Root", {}).get("weights") or []]
+    expected_arm = [[item[0], round(item[1], 4)] for item in
+                    groups.get("Arm", {}).get("weights") or []]
+    result = cli("run", "-c",
+                 "rig = bpy.data.objects['Rig']\n"
+                 "body = bpy.data.objects['Body']\n"
+                 "mesh = body.data\n"
+                 "groups = body.vertex_groups\n"
+                 "def weights(group):\n"
+                 "    return [[v.index, round(next(m.weight for m in v.groups "
+                 "if m.group == group.index), 4)] for v in mesh.vertices "
+                 "if any(m.group == group.index for m in v.groups)]\n"
+                 "bpy.context.scene.frame_set(13)\n"
+                 "pb_root = rig.pose.bones['Root']\n"
+                 "pb_arm = rig.pose.bones['Arm']\n"
+                 "con = pb_root.constraints[0]\n"
+                 "mod = body.modifiers['Rig']\n"
+                 "result = [list(rig.data.bones['Root'].head_local), "
+                 "list(rig.data.bones['Root'].tail_local), "
+                 "round(bpy.types.Bone.AxisRollFromMatrix("
+                 "rig.data.bones['Root'].matrix_local.to_3x3())[1], 4), "
+                 "rig.data.bones['Arm'].parent.name, rig.data.bones['Arm'].use_connect, "
+                 "rig.data.bones['Arm'].use_deform, "
+                 "round(bpy.types.Bone.AxisRollFromMatrix("
+                 "rig.data.bones['Arm'].matrix_local.to_3x3())[1], 4), "
+                 "[round(v, 4) for v in pb_root.rotation_quaternion], "
+                 "pb_arm.rotation_mode, round(pb_arm.rotation_euler[1], 4), "
+                 "round(pb_arm.location[0], 4), [con.name, con.type, con.target.name, "
+                 "con.subtarget, round(con.influence, 4)], mod.object.name, "
+                 "mod.use_vertex_groups, mod.use_bone_envelopes, "
+                 "mod.use_deform_preserve_volume, mod.use_multi_modifier, "
+                 "mod.vertex_group, [g.name for g in groups], weights(groups['Root']), "
+                 "weights(groups['Arm'])]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("the loaded armature has bones, roll, pose, constraint, modifier and weights; "
+          "pose animation plays at frame 13",
+          values == [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.2, "Root", True, False, -0.3,
+                     [0.9239, 0.3827, 0.0, 0.0], "XYZ", 0.4, 0.2,
+                     ["Copy", "COPY_ROTATION", "Rig", "Arm", 0.5], "Rig", True, False,
+                     True, True, "Root", ["Arm", "Root"], expected_root, expected_arm],
+          show(result))
+
     # --- Format 1 snapshots still load ---
     fixture = {
         "format": "blender-ai-first snapshot 1",
