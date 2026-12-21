@@ -15,16 +15,20 @@ streng nacheinander.
 - **Idee 208 (Cloud-Rendering mit Kaggle-T4):** wartet auf einen Kaggle-API-Schlüssel
   (siehe „Braucht deine Entscheidung“).
 - **Idee 210 (Snapshot):** gebaut als `snapshot [FILE]` / `snapshot --load FILE`
-  (`kit_93_snapshot.py`). Format 2 schreibt Meshes mit UV-Maps und Shape Keys (Referenz,
+  (`kit_93_snapshot.py`). Format 2 schreibt Meshes mit UV-Maps, Shape Keys (Referenz,
   relative Keys mit Value/Range/Vertex-Gruppe und Vertex-Deltas, Keyframe-Animation auf
-  `key_blocks[...].value`), Materialien (Principled/Emission), Lichter, Kameras, Kurven
-  (POLY/NURBS/BEZIER), Text-Objekte (Textkörper, Extrude, Size, Align, Spacing, Bevel,
-  Materialien), Keyframe-Animationen von Objekten und ihren Daten, Parameter von
-  Subsurf/Bevel/Mirror/Array/Solidify/Weld/Triangulate, Transforms, Welt und
+  `key_blocks[...].value`) und Vertex-Gruppen mit Gewichten, Materialien
+  (Principled/Emission), Lichter, Kameras, Kurven (POLY/NURBS/BEZIER), Text-Objekte
+  (Textkörper, Extrude, Size, Align, Spacing, Bevel, Materialien), Armaturen (Bones mit
+  Head/Tail/Roll, Parent und Flags, Pose-Bones mit Transforms/Rotation-Mode und einfachen
+  Constraints, `ARMATURE`-Modifier mit Objekt-Zeiger, Keyframe-Animation auf
+  `pose.bones[...]`-Pfaden), Keyframe-Animationen von Objekten und ihren Daten, Parameter
+  von Subsurf/Bevel/Mirror/Array/Solidify/Weld/Triangulate, Transforms, Welt und
   Render-Einstellungen; `--load` liest weiter Format-1- und ältere Format-2-Snapshots ohne
-  die optionalen Felder `fonts` und `shape_keys`. Grenzen: Node-Graphen über
-  Principled/Emission, Material-/Socket-Animation, Armaturen, eigene Font-Dateien (Text
-  lädt mit der Standard-Schrift), Driver, andere Modifier-Typen (Docstring von
+  die optionalen Felder `fonts`, `armatures`, `shape_keys`, `vertex_groups` und `pose`.
+  Grenzen: Node-Graphen über Principled/Emission, Material-/Socket-Animation, eigene
+  Font-Dateien (Text lädt mit der Standard-Schrift), Driver, Constraint-Details über die
+  gespeicherten Grundfelder hinaus, andere Modifier-Typen (Docstring von
   `scene_snapshot()`).
 - **`kit.py` ist geteilt:** `kit.py` lädt die Teile `kit_00_reference.py` bis `kit_95_api.py`
   (ohne Blender in eigenem Namespace, in Blender schickt `clientlib.py` die Teile). PR #8
