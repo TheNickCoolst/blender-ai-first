@@ -579,10 +579,11 @@ Rain, snow, clouds: help outdoors.
       or a --text FILE; --text: a line per object and material, for git
   snapshot [FILE] [--load FILE] [--no-geometry]   the whole scene as deterministic text for
       git: sorted objects, transforms, meshes (UV maps, shape keys, vertex groups and
-      weights), materials, lights, cameras, curves, text, armatures (bones, pose and basic
-      constraints), keyframes, modifiers, world, render settings; --load: replace the scene
-      with a snapshot (format 1 or 2); --no-geometry: mesh counts and hashes, no vertices,
-      faces, UVs, shape key deltas or vertex group weights
+      weights), materials (with shader node graphs), lights, cameras, curves, text,
+      armatures (bones, pose and constraints), keyframes and drivers, modifiers, world,
+      render settings; --load: replace the scene with a snapshot (format 1 or 2);
+      --no-geometry: mesh counts and hashes, no vertices, faces, UVs, shape key deltas
+      or vertex group weights
   diff-tokens A B [--context N] [--max-tokens N] [--json]   two files as text, unified, with
       what the change costs in tokens (-taken +added; a token is a character here); a file or -
       for stdin; --context: lines around each change (3); --json: the numbers alone

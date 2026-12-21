@@ -26,10 +26,16 @@ streng nacheinander.
   von Subsurf/Bevel/Mirror/Array/Solidify/Weld/Triangulate, Transforms, Welt und
   Render-Einstellungen; `--load` liest weiter Format-1- und ältere Format-2-Snapshots ohne
   die optionalen Felder `fonts`, `armatures`, `shape_keys`, `vertex_groups` und `pose`.
-  Grenzen: Node-Graphen über Principled/Emission, Material-/Socket-Animation, eigene
-  Font-Dateien (Text lädt mit der Standard-Schrift), Driver, Constraint-Details über die
-  gespeicherten Grundfelder hinaus, andere Modifier-Typen (Docstring von
-  `scene_snapshot()`).
+  Format 2 speichert jetzt zusätzlich vollständige Material-Shader-Node-Graphen (Nodes,
+  Parameter, Socket-Defaults, Links), Material-/Socket-Animation, Animation und Driver auf
+  Materialien, Objekten, Daten, Pose-Bones und Shape Keys, erweiterte Constraint-Details
+  (alle RNA-Felder, Objekt-Constraints) sowie die Modifier BOOLEAN, DISPLACE, CAST,
+  DECIMATE, REMESH und SIMPLE_DEFORM. `--load` liest weiter Format-1- und ältere
+  Format-2-Snapshots ohne die optionalen Felder `fonts`, `armatures`, `shape_keys`,
+  `vertex_groups`, `pose`, `constraints`, `drivers`, `node_graph`, `animation`.
+  Grenzen: eigene Font-Dateien (Text lädt mit der Standard-Schrift), Texture-Datablocks und
+  Node-Groups in Material-Node-Graphen nur als Referenz, Collection-Operanden von
+  BOOLEAN nur best-effort (Docstring von `scene_snapshot()`).
 - **`kit.py` ist geteilt:** `kit.py` lädt die Teile `kit_00_reference.py` bis `kit_95_api.py`
   (ohne Blender in eigenem Namespace, in Blender schickt `clientlib.py` die Teile). PR #8
   (alter Draft) ist damit erledigt und kann geschlossen werden.
