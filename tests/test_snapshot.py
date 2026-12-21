@@ -1204,6 +1204,47 @@ def test_format2_compat(directory):
           show(loaded) + show(back))
 
 
+def test_format2_armature_pose(directory):
+    # --- Armature pose smoke test: bone transforms and a pose constraint (IK) ---
+    build([
+        "arm = bpy.data.armatures.new('PoseRig')",
+        "rig = bpy.data.objects.new('Rig', arm)",
+        "bpy.context.scene.collection.objects.link(rig)",
+        "bpy.context.view_layer.objects.active = rig",
+        "rig.select_set(True)",
+        "bpy.ops.object.mode_set(mode='EDIT')",
+        "root = arm.edit_bones.new('Root')",
+        "root.head = (0, 0, 0)",
+        "root.tail = (0, 0, 1)",
+        "tip = arm.edit_bones.new('Tip')",
+        "tip.head = (0, 0, 1)",
+        "tip.tail = (0, 0, 2)",
+        "tip.parent = root",
+        "bpy.ops.object.mode_set(mode='OBJECT')",
+        "iktarget = bpy.data.objects.new('IKTarget', None)",
+        "bpy.context.scene.collection.objects.link(iktarget)",
+        "iktarget.location = (0.3, 0.4, 1.0)",
+        "pb = rig.pose.bones['Tip']",
+        "pb.rotation_mode = 'XYZ'",
+        "pb.location = (0.0, 0.0, 0.1)",
+        "pb.rotation_euler = (0.1, 0.2, 0.3)",
+        "con = pb.constraints.new('IK')",
+        "con.name = 'IKCon'",
+        "con.target = iktarget",
+        "con.chain_count = 1",
+    ])
+    result = cli("snapshot", "out/pose.json")
+    text = text_of("out/pose.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    check("armature pose: export works on this Blender",
+          result[0] == 0 and "PoseRig" in (data.get("armatures") or {}), show(result))
+    loaded = cli("snapshot", "--load", "out/pose.json")
+    back = cli("snapshot", "out/pose-back.json")
+    check("armature pose: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/pose-back.json") == text,
+          show(loaded) + show(back))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1217,7 +1258,8 @@ def main():
         process, _session = harness.start(blender, directory)
         try:
             for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
-                         test_format2_armature_hierarchy, test_format2_compat):
+                         test_format2_armature_hierarchy, test_format2_compat,
+                         test_format2_armature_pose):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
