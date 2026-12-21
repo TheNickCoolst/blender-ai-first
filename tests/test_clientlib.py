@@ -61,15 +61,17 @@ GOOD = ("@command('greet', help='say hi', arguments=[('who', dict(nargs='?', def
 def test_dirs_and_files(loader):
     # The folder of the tool comes first, then those of the environment variable, in order. An
     # empty one (spaces) is dropped; the others are taken as they are written.
+    installed = os.path.join(clientlib.session_dir(), "extensions")
     os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = (
         "/tmp/aaa" + os.pathsep + "   " + os.pathsep + "/tmp/bbb")
     dirs = clientlib.extension_dirs()
-    check("extension_dirs: this folder's extensions/ first, then the ones of the env var",
-          dirs[0] == os.path.join(ROOT, "extensions") and dirs[1:] == ["/tmp/aaa", "/tmp/bbb"],
-          dirs)
+    check("extension_dirs: this folder's extensions/ first, the installed ones, then the env "
+          "var",
+          dirs[0] == os.path.join(ROOT, "extensions") and dirs[1] == installed
+          and dirs[2:] == ["/tmp/aaa", "/tmp/bbb"], dirs)
     os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = ""
-    check("extension_dirs without the env var: only this folder's", 
-          clientlib.extension_dirs() == [os.path.join(ROOT, "extensions")],
+    check("extension_dirs without the env var: this folder's and the installed ones",
+          clientlib.extension_dirs() == [os.path.join(ROOT, "extensions"), installed],
           clientlib.extension_dirs())
     os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = loader.directory
 
