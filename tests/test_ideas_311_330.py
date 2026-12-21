@@ -159,6 +159,33 @@ def test_lineage(directory):
           code != 0 and "lineage" in text, "%d %r" % (code, text[:120]))
 
 
+MATERIAL_SCENE = '''
+clear(1)
+pbr("Red", "#c0392b", roughness=0.25, metallic=0.5)
+flat("Glow", "#22aaff", strength=2.0)
+bare = bpy.data.materials.new("NoTex")
+bare.use_nodes = True
+bare.use_fake_user = True
+bare.node_tree.nodes.new("ShaderNodeTexImage")
+result = materials_in_scene()
+'''
+
+
+def test_materials(directory):
+    run(NEW_FILE + "\n" + MATERIAL_SCENE)
+    data = value("result = materials_in_scene()")
+    by_name = {row["name"]: row for row in data}
+    red = by_name.get("Red", {})
+    bare = by_name.get("NoTex", {})
+    check("idea 314 materials_in_scene: Principled values, textures and missing images",
+          [row["name"] for row in data] == sorted(by_name)
+          and red.get("base_color") == [0.5271, 0.0409, 0.0242]
+          and red.get("roughness") == 0.25 and red.get("metallic") == 0.5
+          and red.get("users") == 0
+          and len(bare.get("missing_textures", [])) == 1 and bare.get("users") == 1,
+          repr(data)[:400])
+
+
 def main():
     saved = {key: os.environ.get(key) for key in ("BLENDER_AI_FIRST_DIR",
                                                   "BLENDER_AI_FIRST_PORT")}
@@ -183,6 +210,7 @@ def main():
                     test_discovery(directory)
                     test_census(directory)
                     test_lineage(directory)
+                    test_materials(directory)
                 finally:
                     stop(process)
             finally:

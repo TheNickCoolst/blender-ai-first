@@ -97,3 +97,35 @@ def lineage(ob):
     return {"name": target.name, "type": target.type, "parents": parents,
             "collections": sorted(coll.name for coll in target.users_collection),
             "modifiers": modifiers, "constraints": constraints}
+
+
+def materials_in_scene():
+    """Idea 314: every material of the file sorted by name with user count, base colour,
+    roughness and metallic from its Principled BSDF, the image textures it uses and image
+    nodes without an image."""
+    result = []
+    for material in sorted(bpy.data.materials, key=lambda item: item.name):
+        entry = {"name": material.name, "users": material.users,
+                 "use_nodes": bool(material.use_nodes)}
+        nodes = list(material.node_tree.nodes) if material.use_nodes and material.node_tree else []
+        shader = next((node for node in nodes if node.type == 'BSDF_PRINCIPLED'), None)
+        if shader is not None:
+            base = shader.inputs.get("Base Color")
+            if base is not None:
+                entry["base_color"] = [round(float(value), 4) for value in base.default_value[:3]]
+                entry["base_linked"] = bool(base.is_linked)
+            for key, label in (("roughness", "Roughness"), ("metallic", "Metallic")):
+                socket = shader.inputs.get(label)
+                if socket is not None:
+                    entry[key] = round(float(socket.default_value), 4)
+        textures, missing = [], []
+        for node in nodes:
+            if node.type == 'TEX_IMAGE':
+                if node.image is None:
+                    missing.append(node.name)
+                else:
+                    textures.append(node.image.name)
+        entry["textures"] = sorted(textures)
+        entry["missing_textures"] = sorted(missing)
+        result.append(entry)
+    return result
