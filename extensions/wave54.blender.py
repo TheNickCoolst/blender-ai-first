@@ -29,3 +29,33 @@ def card(ob, detail=1):
             data["triangles"] = sum(max(0, len(poly.vertices) - 2)
                                     for poly in target.data.polygons)
     return data
+
+
+def census(kind=None):
+    """Idea 312: counts and triangle sums of the scene's objects by type, the materials in
+    use and the datablocks with no users. `kind` (a Blender object type such as MESH or
+    LIGHT) limits the objects counted."""
+    scene = bpy.context.scene
+    wanted = kind.upper() if isinstance(kind, str) else kind
+    objects = [ob for ob in scene.objects if wanted is None or ob.type == wanted]
+    types = {}
+    triangles = 0
+    materials = set()
+    for ob in objects:
+        row = types.setdefault(ob.type, {"objects": 0, "triangles": 0})
+        row["objects"] += 1
+        if ob.type == 'MESH':
+            for slot in ob.material_slots:
+                if slot.material is not None:
+                    materials.add(slot.material.name)
+            if ob.data is not None:
+                count = sum(max(0, len(poly.vertices) - 2) for poly in ob.data.polygons)
+                row["triangles"] += count
+                triangles += count
+    unused = {}
+    for pool in ("meshes", "materials", "images", "cameras", "lights"):
+        names = sorted(item.name for item in getattr(bpy.data, pool) if item.users == 0)
+        if names:
+            unused[pool] = names
+    return {"objects": len(objects), "types": types, "triangles": triangles,
+            "materials": sorted(materials), "unused": unused}
