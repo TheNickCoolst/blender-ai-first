@@ -4,7 +4,9 @@ Stand: 21. Dezember 2026. `main` hat die Wellen 1 bis 43, die Film-Findings und 
 211 bis 310 (Wellen 44 bis 53, als Extensions in `extensions/`, siehe
 [docs/ideas-211-310.md](docs/ideas-211-310.md)). GitHub Actions (`tests` und `lint`) laufen
 grün auf `main`. Was jede Welle bringt, steht in [ROADMAP.md](ROADMAP.md).
-Alle 310 Ideen mit Nummer, Welle und Stand: [IDEAS.md](IDEAS.md).
+Alle 310 Ideen mit Nummer, Welle und Stand: [IDEAS.md](IDEAS.md). Die nächsten 100 Ideen,
+311 bis 410 (Wellen 54 bis 63), sind geplant und stehen in [docs/ideas-311-410.md](docs/ideas-311-410.md);
+sie kommen einzeln, jede als eigener Commit mit PR und Test.
 
 Regel für jede Welle: Sie kommt erst auf den Branch, wenn die vorige gepusht ist und die volle
 Suite (`tests/run_all.py`) auf Blender 5.3, 5.2, 4.5, 4.4 und 4.2 grün ist. Die Wellen laufen
