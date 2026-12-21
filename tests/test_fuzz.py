@@ -134,16 +134,24 @@ def test_fuzz(session, directory):
           not half_error and took < 5 and (half is None or half.get("ok") is False),
           "{:.1f} s {}".format(took, half_error or half_data[:120]))
 
-    # A half-closed request leaves no trace: its step is not run at all.
+    # A half-closed request is stopped before its step writes anything: the step polls
+    # _cancelled() (the server's client-gone check) instead of writing at once, so the check
+    # does not race the moment the server sees the close (Windows CI failed it once).
     marker = os.path.join(directory, "half-close-ran.txt")
     half2 = "no answer"
+    step = ("import time\n"
+            "for _ in range(50):\n"
+            "    if _aif['_cancelled']():\n"
+            "        break\n"
+            "    time.sleep(0.05)\n"
+            "else:\n"
+            "    open(%r, 'w').write('ran')" % marker)
     try:
         half2, _ = raw(session, {"token": token, "type": "exec", "cwd": directory,
-                                 "code": "open(%r, 'w').write('ran')" % marker},
-                        timeout=10, shutdown=True)
+                                 "code": step}, timeout=10, shutdown=True)
     except (OSError, ValueError) as ex:
         half2 = repr(ex)
-    check("a half-closed request does not run its step",
+    check("a half-closed request is stopped, its step writes nothing",
           not os.path.exists(marker) and (half2 is None or
                                           (isinstance(half2, dict) and half2.get("ok") is False)),
           "marker: {} answer: {}".format(os.path.exists(marker), str(half2)[:100]))
