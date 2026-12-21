@@ -68,7 +68,7 @@ def abuse(name, session, make):
     check("{:s}: Blender still answers a ping".format(name), alive(session)[0], str(detail)[:160])
 
 
-def test_fuzz(session):
+def test_fuzz(session, directory):
     token = session["token"]
 
     abuse("a length field of more than 16 MB", session, lambda: raw(
@@ -134,6 +134,20 @@ def test_fuzz(session):
           not half_error and took < 5 and (half is None or half.get("ok") is False),
           "{:.1f} s {}".format(took, half_error or half_data[:120]))
 
+    # A half-closed request leaves no trace: its step is not run at all.
+    marker = os.path.join(directory, "half-close-ran.txt")
+    half2 = "no answer"
+    try:
+        half2, _ = raw(session, {"token": token, "type": "exec", "cwd": directory,
+                                 "code": "open(%r, 'w').write('ran')" % marker},
+                        timeout=10, shutdown=True)
+    except (OSError, ValueError) as ex:
+        half2 = repr(ex)
+    check("a half-closed request does not run its step",
+          not os.path.exists(marker) and (half2 is None or
+                                          (isinstance(half2, dict) and half2.get("ok") is False)),
+          "marker: {} answer: {}".format(os.path.exists(marker), str(half2)[:100]))
+
     # After all of it one real request still runs and returns its value.
     answer, _data = raw(session, {"token": token, "type": "exec", "code": "result = 6 * 7"})
     check("after all the abuse, a normal step still runs",
@@ -148,7 +162,7 @@ def main():
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, session = start(blender, directory)
         try:
-            test_fuzz(session)
+            test_fuzz(session, directory)
         except (RuntimeError, OSError, ValueError, KeyError, IndexError) as ex:
             check("the fuzz test got its answers", False, repr(ex))
         finally:

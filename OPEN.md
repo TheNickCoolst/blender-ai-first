@@ -1,47 +1,31 @@
 # Offene Punkte
 
-Stand: 10. Dezember 2026. `main` hat die Wellen 21 bis 39 sowie die ersten Film-Findings
-(PR #140 und #141). GitHub Actions (`tests` und `lint`) laufen wieder grün auf `main`.
-Was jede Welle bringt, steht in [ROADMAP.md](ROADMAP.md).
-Alle 210 Ideen mit Nummer, Welle und Stand: [IDEAS.md](IDEAS.md).
+Stand: 21. Dezember 2026. `main` hat die Wellen 1 bis 43, die Film-Findings und die Ideen
+211 bis 310 (Wellen 44 bis 53, als Extensions in `extensions/`, siehe
+[docs/ideas-211-310.md](docs/ideas-211-310.md)). GitHub Actions (`tests` und `lint`) laufen
+grün auf `main`. Was jede Welle bringt, steht in [ROADMAP.md](ROADMAP.md).
+Alle 310 Ideen mit Nummer, Welle und Stand: [IDEAS.md](IDEAS.md).
 
 Regel für jede Welle: Sie kommt erst auf den Branch, wenn die vorige gepusht ist und die volle
 Suite (`tests/run_all.py`) auf Blender 5.3, 5.2, 4.5, 4.4 und 4.2 grün ist. Die Wellen laufen
 streng nacheinander.
 
-## Offene Pull Requests (Auswahl)
+## Offene Punkte im Code
 
-- **#143** (`claude/blender-in-tree`): Blender 5.2.5 Source direkt im Repo (`blender/`)
-- **#142** (`film-findings-2`): weitere Fixes aus der Filmproduktion
-- **#137–#139**: `W motion-cut`, `frame()` ohne Kamera, `imgstats --at X Y`
-- **#18**: Fix für flaky Wrong-Token-Check in `test_server`
-- **#8** (Draft, veraltet): `kit.py`-Split auf altem `wave22`-Branch (sollte neu auf `main` aufgesetzt werden)
-
-## Fertig, aber noch nicht vollständig gemergt
-
-| Welle | Ideen | Inhalt | Stand |
-|---|---|---|---|
-| 40 | 168 bis 177 | Das Bild beurteilt: `relief()`, `reference()`, `silhouette()`, `match_camera()`; `critique` findet Clipping, eine Farbe, leeres Bild, Rauschen; `imgstats` misst Rauschen; `check` findet `W flicker-region`; `angle A B [C]`; Ziel einer Lampe oder Kamera auch als Name | teilweise über PRs/Branches auf GitHub; Rest noch lokal |
-| 41 | 178 bis 187 | Zahlen, die vergleichen, und weniger Tokens: `imgstats --at`, `scene --diff`, `--terse`, Beispiele unter `help NAME`, `explain`, Fehler mit korrigierter Zeile (`fix:`), `vars`, `stats --budget`, `try`/`if`/`unless`/`\|\|` in `do` | teilweise als PR (#139) offen; Rest lokal |
-| 42 | 188 bis 197 | Erst probieren, dann tun: `run --dry`, `look --gray`, Jobs mit `--low`, `jobs --cancel all`, abgestürzte Jobs starten selbst neu, Fortschritt beim Baken, `checkpoint --prune`; Benchmark mit 24 Aufträgen nach Schwierigkeit und Verlauf | lokal auf `wave42` |
-
-## Geplant
-
-- **Welle 43 (Ideen 198 bis 207):**
-  - Fuzzing des Kanals
-  - `run_all.py` parallel
-  - Coverage
-  - wackelige Tests finden (jeden dreimal laufen lassen)
-  - Tests unter CPU-Drosselung
-  - CLAUDE.md-Varianten für andere Agenten
-  - kurzes englisches README
-  - Changelog aus den Commits
-  - MCP-Server mit denselben Befehlen
-  - GitHub Action: Prompt rein, Video raus
-- **Danach (Ideen 208 bis 210):**
-  - 208: Cloud-Rendering auf Kaggle-T4 (siehe unten)
-  - 209: Webhook für fertige Videos
-  - 210: die Szene als git-freundliches Textformat
+- **Idee 208 (Cloud-Rendering mit Kaggle-T4):** wartet auf einen Kaggle-API-Schlüssel
+  (siehe „Braucht deine Entscheidung“).
+- **Idee 210 (die Szene als git-freundliches Textformat):** noch nicht gebaut; `scene.yaml`
+  und `build` decken Szenen-Rezepte ab, ein vollständiger Text-Export der Szene fehlt.
+- **`kit.py`-Split:** nach den Merges von #137 bis #143 auf `main` neu aufsetzen (PR #8 ist
+  ein alter Draft).
+- **Grenzen der Ideen 211 bis 310:** jede Grenze steht bei ihrer Idee in
+  [docs/ideas-211-310.md](docs/ideas-211-310.md), zum Beispiel: der C++-Socket-Loop
+  (`source-build/native/ai_socket_loop.cpp`) und der Slim-Build (`build.sh --slim`) sind
+  nicht kompiliert, `s3_upload` ist nicht gegen einen echten Bucket gelaufen (Signieren ist
+  getestet), `import_cad` ist mit OBJ getestet, nicht mit STEP, `cost_report` schätzt.
+- **Kanal, Half-Close:** ein Client, der seine Schreibseite nach der Anfrage schließt
+  (halbe Verbindung), gilt als gegangen: der Schritt läuft nicht, und eine Antwort an einen
+  inzwischen gegangenen Client wird verworfen (`server.py`, `tests/test_fuzz.py`).
 
 ## Braucht deine Entscheidung
 
@@ -58,11 +42,9 @@ streng nacheinander.
      bei Kaggle und erzeuge neue.
 3. **PR #143 (`blender/` im Repo) & `kit.py`-Split:**
    - Entscheiden, ob der volle Blender-Source direkt im Repo liegt oder als Submodul/eigenes Repo.
-   - Nach dem Merge von #137–#142 den `kit.py`-Split sauber auf `main` neu aufsetzen (PR #8 schließen).
-4. **Sicherung verbliebener lokaler Commits (`wave40`–`wave42`):**
-   - Prüfen, welche Commits noch nicht über PRs auf GitHub sind, und ggf. auf einen Backup-Branch pushen.
+   - Nach dem Merge von #137 bis #143 den `kit.py`-Split sauber auf `main` neu aufsetzen (PR #8 schließen).
 
-## Bekannte Grenzen der neuen Prüfungen
+## Bekannte Grenzen der Prüfungen
 
 - **Rauschmessung (`imgstats`, `critique`):**
   - Sie misst das Korn dort, wo es am stärksten ist.
@@ -76,3 +58,6 @@ streng nacheinander.
   - Es dreht nur eine ruhende Kamera.
   - Die Brennweite bleibt.
   - Die Umrisse brauchen Alpha oder einen gleichmäßigen Hintergrund.
+- **`audit` (Ideen 281 bis 290):** die Prüfungen geben `W code`-Zeilen aus und ändern
+  `qc.py` nicht; `audio_lufs` nutzt mittlere Lautheit statt voller K-Wichtung,
+  `check_light_leak` ist geometrisch und simuliert kein Licht.

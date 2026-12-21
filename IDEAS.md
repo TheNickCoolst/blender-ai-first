@@ -1,14 +1,15 @@
 # Ideenliste
 
-Stand: 8. Dezember 2026. Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
-reichen bis 210). Diese Liste selbst liegt nicht im Repo. Die Tabelle unten ist **keine Kopie
+Stand: 21. Dezember 2026. Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
+reichen bis 310). Diese Liste selbst liegt nicht im Repo. Die Tabelle unten ist **keine Kopie
 davon**, sondern aus dem rekonstruiert, was im Repo steht:
 
 - [ROADMAP.md](ROADMAP.md): welche Nummern zu welcher Welle gehören (1 bis 10 Welle 22,
   11 bis 135 die Wellen 24 bis 36) und was jede Welle gebracht hat.
-- [OPEN.md](OPEN.md): die Nummern 136 bis 210 (Wellen 37 bis 43, danach, Entscheidungen).
-- Commit-Nachrichten: Welle 26 nennt ihre Ideen einzeln (29 bis 35), die Wellen 37 und 38
-  stehen auf dem Branch `claude/wave22-179667258415320`.
+- [OPEN.md](OPEN.md): offene Punkte und Entscheidungen.
+- [docs/ideas-211-310.md](docs/ideas-211-310.md): die Ideen 211 bis 310 (Wellen 44 bis 53),
+  umgesetzt in `extensions/`.
+- Commit-Nachrichten und die Branch `claude/ideas-211-310`: Wellen 37 bis 53.
 
 Wo eine Nummer keinem einzelnen Punkt eindeutig zuzuordnen ist, steht beim Kurztitel „?“.
 Was die Welle als Ganzes enthält, steht dann unter [Inhalt je Welle](#inhalt-je-welle). Die
@@ -18,10 +19,7 @@ passt. Wer die Originalliste hat, kann die „?“ ersetzen.
 **Stand:**
 
 - **erledigt:** in `main`.
-- **lokal fertig:** gebaut, aber nicht in `main`. 136 bis 155 (Wellen 37, 38) liegen auf
-  `claude/wave22-179667258415320`; 156 bis 187 (Wellen 39 bis 41) nur als lokale Commits im
-  Cloud-Container des Wellen-Agenten (siehe OPEN.md).
-- **geplant:** in OPEN.md beschrieben, noch nicht gebaut.
+- **geplant:** beschrieben, noch nicht gebaut.
 - **wartet auf Entscheidung:** braucht Nicks Freigabe (OPEN.md, „Braucht deine Entscheidung“).
 
 ¹ Downloads von Poly Haven und ambientCG brauchen eine ausdrückliche Freigabe; welche der
@@ -191,56 +189,156 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 158 | ? | 39 | erledigt |
 | 159 | ? | 39 | erledigt |
 | 160 | ? | 39 | erledigt |
-| 161 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
-| 162 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
+| 161 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | erledigt |
+| 162 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | erledigt |
 | 163 | ? | 39 | erledigt |
 | 164 | ? | 39 | erledigt |
 | 165 | ? | 39 | erledigt |
 | 166 | ? | 39 | erledigt |
 | 167 | ? | 39 | erledigt |
-| 168 | ? | 40 | lokal fertig |
-| 169 | ? | 40 | lokal fertig |
-| 170 | ? | 40 | lokal fertig |
-| 171 | ? | 40 | lokal fertig |
-| 172 | ? | 40 | lokal fertig |
-| 173 | ? | 40 | lokal fertig |
-| 174 | ? | 40 | lokal fertig |
-| 175 | ? | 40 | lokal fertig |
-| 176 | ? | 40 | lokal fertig |
-| 177 | ? | 40 | lokal fertig |
-| 178 | ? | 41 | lokal fertig |
-| 179 | ? | 41 | lokal fertig |
-| 180 | ? | 41 | lokal fertig |
-| 181 | ? | 41 | lokal fertig |
-| 182 | ? | 41 | lokal fertig |
-| 183 | ? | 41 | lokal fertig |
-| 184 | ? | 41 | lokal fertig |
-| 185 | ? | 41 | lokal fertig |
-| 186 | ? | 41 | lokal fertig |
-| 187 | ? | 41 | lokal fertig |
-| 188 | ? | 42 | geplant |
-| 189 | ? | 42 | geplant |
-| 190 | ? | 42 | geplant |
-| 191 | ? | 42 | geplant |
-| 192 | ? | 42 | geplant |
-| 193 | ? | 42 | geplant |
-| 194 | ? | 42 | geplant |
-| 195 | ? | 42 | geplant |
-| 196 | ? | 42 | geplant |
-| 197 | ? | 42 | geplant |
-| 198 | ? | 43 | geplant |
-| 199 | ? | 43 | geplant |
-| 200 | ? | 43 | geplant |
-| 201 | ? | 43 | geplant |
-| 202 | ? | 43 | geplant |
-| 203 | ? | 43 | geplant |
-| 204 | ? | 43 | geplant |
-| 205 | ? | 43 | geplant |
-| 206 | ? | 43 | geplant |
-| 207 | ? | 43 | geplant |
+| 168 | ? | 40 | erledigt |
+| 169 | ? | 40 | erledigt |
+| 170 | ? | 40 | erledigt |
+| 171 | ? | 40 | erledigt |
+| 172 | ? | 40 | erledigt |
+| 173 | ? | 40 | erledigt |
+| 174 | ? | 40 | erledigt |
+| 175 | ? | 40 | erledigt |
+| 176 | ? | 40 | erledigt |
+| 177 | ? | 40 | erledigt |
+| 178 | ? | 41 | erledigt |
+| 179 | ? | 41 | erledigt |
+| 180 | ? | 41 | erledigt |
+| 181 | ? | 41 | erledigt |
+| 182 | ? | 41 | erledigt |
+| 183 | ? | 41 | erledigt |
+| 184 | ? | 41 | erledigt |
+| 185 | ? | 41 | erledigt |
+| 186 | ? | 41 | erledigt |
+| 187 | ? | 41 | erledigt |
+| 188 | ? | 42 | erledigt |
+| 189 | ? | 42 | erledigt |
+| 190 | ? | 42 | erledigt |
+| 191 | ? | 42 | erledigt |
+| 192 | ? | 42 | erledigt |
+| 193 | ? | 42 | erledigt |
+| 194 | ? | 42 | erledigt |
+| 195 | ? | 42 | erledigt |
+| 196 | ? | 42 | erledigt |
+| 197 | ? | 42 | erledigt |
+| 198 | ? | 43 | erledigt |
+| 199 | ? | 43 | erledigt |
+| 200 | ? | 43 | erledigt |
+| 201 | ? | 43 | erledigt |
+| 202 | ? | 43 | erledigt |
+| 203 | ? | 43 | erledigt |
+| 204 | ? | 43 | erledigt |
+| 205 | ? | 43 | erledigt |
+| 206 | ? | 43 | erledigt |
+| 207 | ? | 43 | erledigt |
 | 208 | Cloud-Rendering auf Kaggle-T4 | nach 43 | wartet auf Entscheidung |
-| 209 | Webhook für fertige Videos | nach 43 | geplant |
+| 209 | Webhook für fertige Videos | nach 43 | erledigt |
 | 210 | die Szene als git-freundliches Textformat | nach 43 | geplant |
+| 211 | Zero-Copy Shared-Memory Framebuffer (`look`, `gui/live.py`) | 44 | erledigt |
+| 212 | Nativer C++-Socket-Loop (`blender --command ai`) | 44 | erledigt |
+| 213 | C++-Batch-Raycast & Sichtbarkeits-API (`visible`, `pick`) | 44 | erledigt |
+| 214 | Inkrementeller C++-Depsgraph-Diff als JSON | 44 | erledigt |
+| 215 | Headless Metal/Vulkan Offscreen-Context ohne WindowServer | 44 | erledigt |
+| 216 | Unterbrechbare C-Render-Calls (Hard Timeout in Cycles/EEVEE) | 44 | erledigt |
+| 217 | Komprimierte In-Memory Undo-Snapshots (zstd) | 44 | erledigt |
+| 218 | Deterministischer Global-Seed in C++ (`--deterministic`) | 44 | erledigt |
+| 219 | Minimal-Build-Profil (`source-build/build.sh --slim`) | 44 | erledigt |
+| 220 | Upstream-Patch-Automatisierung in `source-build/upstream.py` | 44 | erledigt |
+| 221 | Sauberer `kit/`-Modul-Split mit Lazy-Imports | 45 | erledigt |
+| 222 | Automatische `.pyi`-Type-Stubs aus `kit/` | 45 | erledigt |
+| 223 | AST-basierter Pre-Flight-Validator (`run --check`) | 45 | erledigt |
+| 224 | Binäres IPC-Protokoll (MsgPack/CBOR) | 45 | erledigt |
+| 225 | Persistenter Shader- & Kernel-Cache (`shader-cache/`) | 45 | erledigt |
+| 226 | Multi-Scene-Tabs in einer Blender-Instanz | 45 | erledigt |
+| 227 | Speicher- & Geometrie-Profiler pro Objekt (`mem --top` / `mem_top()`) | 45 | erledigt |
+| 228 | Transaktionale Makros (`with atomic():`) | 45 | erledigt |
+| 229 | Automatisches Asset-Deduplizieren (`dedup()`) | 45 | erledigt |
+| 230 | Hot-Reload für `extensions/` ohne Neustart | 45 | erledigt |
+| 231 | Semantische Raum-Abfragen (`spatial()` / `spatial`) | 46 | erledigt |
+| 232 | Annotierte Vision-Overlays (`look --annotate`) | 46 | erledigt |
+| 233 | Visueller A/B-Diff für VLMs (`look --diff-prev`) | 46 | erledigt |
+| 234 | Multi-Agenten-Szenen-Locking (`--role lighting\|props\|cam`) | 46 | erledigt |
+| 235 | Selbstheilender Critique-Loop (`auto_fix --max-iter 3`) | 46 | erledigt |
+| 236 | Kontext-kompakte JSON-Schemas (`--json-schema`) | 46 | erledigt |
+| 237 | Semantisches Szenen-Gedächtnis (`note()` / `note`) | 46 | erledigt |
+| 238 | Benchmark-Leaderboard nach Modell & Prompt-Stil (`agent_bench.py`) | 46 | erledigt |
+| 239 | Fehlermuster-Lernbuch (`lessons.jsonl`) in `help` | 46 | erledigt |
+| 240 | Prompt-to-YAML-Compiler (`plan "Prompt"`) | 46 | erledigt |
+| 241 | Mehrstöckige Gebäude aus Grundriss-DSL (`building()`) | 47 | erledigt |
+| 242 | Prozedurale Straßen & Stadtblöcke (`road()`, `city_block()`) | 47 | erledigt |
+| 243 | Parametrische Fahrzeuge (`vehicle()`) | 47 | erledigt |
+| 244 | Schnittmuster-Kleidung um `figure()` (`garment()`) | 47 | erledigt |
+| 245 | Kabel, Seile & Schläuche als Kettenlinien (`cable()`) | 47 | erledigt |
+| 246 | Quad-Retopology-Helper (`retopo()`) | 47 | erledigt |
+| 247 | Automatische LOD-Ketten (`lod(levels=3)`) | 47 | erledigt |
+| 248 | Socket-basiertes Kitbashing (`snap_socket()`) | 47 | erledigt |
+| 249 | UDIM-Multi-Tile-UV-Packing (`uv_udim()`) | 47 | erledigt |
+| 250 | Zerstörungsfreies Hard-Surface-Kitbashing (`cut_panel()`) | 47 | erledigt |
+| 251 | 180-Grad-Regel-Prüfung (`W axis-cross`) | 48 | erledigt |
+| 252 | Automatische Dialog-Auflösung (`dialogue_shots(A, B)`) | 48 | erledigt |
+| 253 | Echter Phonem-/Visem-Lipsync (`lipsync --phonemes`) | 48 | erledigt |
+| 254 | 3D-Spatial-Audio & Foley-Trigger (`foley()`) | 48 | erledigt |
+| 255 | Dolly-Zoom / Vertigo-Effekt (`dolly_zoom()`) | 48 | erledigt |
+| 256 | Match-Cut-Generator (`match_cut(objA, objB)`) | 48 | erledigt |
+| 257 | Kollisionsfreie Kamera-Pfade (`cam_path()`) | 48 | erledigt |
+| 258 | Beat-synchronisierte Schnitt- & Licht-Cues (`cut_on_beat()`, `pulse_on_beat()`) | 48 | erledigt |
+| 259 | Drehbuch-zu-Animatic-Timing (`animatic()`) | 48 | erledigt |
+| 260 | Dynamischer Negativraum- & Blickrichtungs-Check (`W lead-room`) | 48 | erledigt |
+| 261 | Augen-Tracking & Mikro-Bewegungen (`eye_track()`, `idle_life()`) | 49 | erledigt |
+| 262 | Hand- & Finger-Posen (`hand_pose()`) | 49 | erledigt |
+| 263 | IK-Foot-Locking gegen Foot Sliding (`foot_lock()`) | 49 | erledigt |
+| 264 | Sekundärbewegung automatisch (`secondary_motion()`) | 49 | erledigt |
+| 265 | Ragdoll-Übergang ab Frame (`to_ragdoll(frame=)`) | 49 | erledigt |
+| 266 | Crowd-Simulation mit Wegfindung (`crowd()`) | 49 | erledigt |
+| 267 | ARKit-52-Blendshape-Standard (`arkit_rig()`) | 49 | erledigt |
+| 268 | Wetter-System für Regen, Schnee und Wind (`weather()`) | 49 | erledigt |
+| 269 | FLIP-Flüssigkeits-Presets (`pour()`, `splash()`) | 49 | erledigt |
+| 270 | Wiederverwendbare Posen-Bibliothek (`pose_lib()`) | 49 | erledigt |
+| 271 | Prozedurale Abnutzung & Schmutz (`wear()`) | 50 | erledigt |
+| 272 | UV-freie Triplanar-Projektion (`triplanar()`) | 50 | erledigt |
+| 273 | Physikalisches prozedurales Studio-HDRI (`studio_hdri()`) | 50 | erledigt |
+| 274 | Spezial-Shader (`iridescent()`, `hologram()`, `neon()`, `wet()`, `x_ray()`) | 50 | erledigt |
+| 275 | Globaler Stil-Transfer (`style_override()`) | 50 | erledigt |
+| 276 | Automatisches Cycles-Caustics-Setup (`caustics()`) | 50 | erledigt |
+| 277 | EEVEE Light-Probe-Automatik (`probes_auto()`) | 50 | erledigt |
+| 278 | Macbeth ColorChecker-Kalibrierung (`color_chart()`) | 50 | erledigt |
+| 279 | PBR-Plausibilitäts-Check (`W pbr-invalid`) | 50 | erledigt |
+| 280 | Licht-Setup aus Referenzbild (`match_light(ref.jpg)`) | 50 | erledigt |
+| 281 | Silhouetten-Lesbarkeit (`W silhouette-muddy`) | 51 | erledigt |
+| 282 | Tangenten-Detektor (`W visual-tangent`) | 51 | erledigt |
+| 283 | Maßstabs-Plausibilität (`W scale-mismatch`) | 51 | erledigt |
+| 284 | Shadow-Terminator-Check (`W shadow-acne`) | 51 | erledigt |
+| 285 | Audio-Loudness-Check & Normalisierung (`W audio-lufs`) | 51 | erledigt |
+| 286 | Farbenblindheits-Prüfung (`W colorblind-clash`) | 51 | erledigt |
+| 287 | Topologie-Pinch-Check (`W topo-pinch`) | 51 | erledigt |
+| 288 | 360°/VR-Motion-Sickness-Check (`W vr-horizon`) | 51 | erledigt |
+| 289 | Licht-Lecks in Innenräumen (`W light-leak`) | 51 | erledigt |
+| 290 | Sichere Auto-Reparatur (`qc --fix-safe`) | 51 | erledigt |
+| 291 | Click-to-Prompt in `gui/` (Objekt + 3D-Koordinate in den Chat) | 52 | erledigt |
+| 292 | Interaktiver Timeline- & Shot-Scrubber in `gui/live.py` | 52 | erledigt |
+| 293 | Browser-Diff-Slider zwischen Checkpoints (`diff --web`) | 52 | erledigt |
+| 294 | Live-Node-Graph-Viewer im Browser | 52 | erledigt |
+| 295 | Low-Latency MJPEG/WebRTC-Stream in `gui/live.py` | 52 | erledigt |
+| 296 | MCP Resources & Prompt-Templates (`mcp_server.py`) | 52 | erledigt |
+| 297 | Extension-Installer (`client.py ext install <git-url>`) | 52 | erledigt |
+| 298 | Making-of-Timelapse (`replay --timelapse out.mp4`) | 52 | erledigt |
+| 299 | 3D-Review-Pins (`pin(x, y, z, "Kommentar")`) | 52 | erledigt |
+| 300 | VS Code / Cursor Live-Preview für `scene.yaml` | 52 | erledigt |
+| 301 | Web-Ready-Export (`export --for web`: Draco/KTX2 + Three.js-Snippet) | 53 | erledigt |
+| 302 | Interaktiver 360°-Produkt-Viewer (`product_viewer()`) | 53 | erledigt |
+| 303 | CSV-Varianten-Generator (`batch_variants data.csv`) | 53 | erledigt |
+| 304 | Brand-Kit-Profil (`brand.yaml`) | 53 | erledigt |
+| 305 | Multi-View-Export für 3D Gaussian Splatting (`splat_rig()`) | 53 | erledigt |
+| 306 | CAD-Import-Brücke (`.step`/`.iges` über `import_cad()`) | 53 | erledigt |
+| 307 | S3/R2-Storage für Remote-Render-Worker (`render --detach`) | 53 | erledigt |
+| 308 | Kosten- & Effizienz-Report (`cost_report()`) | 53 | erledigt |
+| 309 | Non-Destructive USD-Layering (`usd_layer()`) | 53 | erledigt |
+| 310 | Deterministisches Repro-Archiv (`deliver --repro`) | 53 | erledigt |
 
 ## Inhalt je Welle
 
@@ -271,3 +369,4 @@ Kurzfassung; die vollständige Beschreibung steht in ROADMAP.md (Wellen 22 bis 3
 | 42 | 188 bis 197 | Graustufenbilder für die Layoutprüfung, `run --dry`, Jobs (Prioritäten, alle abbrechen, Fortschritt beim Baken, Meldung am Ende), abgestürzte Jobs mit `--missing` neu starten, `checkpoint --prune`, Benchmark mit 20 bis 50 Aufträgen und sein Verlauf über die Commits |
 | 43 | 198 bis 207 | Fuzzing des Kanals, `run_all.py` parallel, Coverage, wackelige Tests finden, Tests unter CPU-Drosselung, CLAUDE.md-Varianten für andere Agenten, kurzes englisches README, Changelog aus den Commits, MCP-Server, GitHub Action „Prompt rein, Video raus“ |
 | nach 43 | 208 bis 210 | einzeln in der Tabelle |
+| 44 bis 53 | 211 bis 310 | Einzelne Hilfen und Befehle als Extensions: Laufzeit, Werkzeuge, Agent-Schleife, Assets, Film, Animation, Look, Prüfungen, Review/Streaming, Pipeline; jede Idee mit ihrem Helfer und ihren Grenzen in [docs/ideas-211-310.md](docs/ideas-211-310.md) |

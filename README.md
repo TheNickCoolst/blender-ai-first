@@ -78,7 +78,8 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
 | `extensions/` | eigene Befehle und Hilfsfunktionen, ohne die Dateien oben zu ändern ([docs/extensions.md](docs/extensions.md)) |
-| `ROADMAP.md` | was in welcher Welle dazukam |
+| `ROADMAP.md`, `IDEAS.md`, `OPEN.md` | was in welcher Welle dazukam, alle Ideen mit Stand, offene Punkte |
+| `docs/ideas-211-310.md` | die Ideen 211 bis 310 (Wellen 44 bis 53) mit Helfer, Befehl und Grenzen |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Änderungen je Welle; wie man an diesem Ordner mitarbeitet |
 | `pyproject.toml`, `Dockerfile` | Paket und Container |
 | `CLAUDE.md`, `.claude/settings.json` | Anweisungen und Rechte für Claude Code |
