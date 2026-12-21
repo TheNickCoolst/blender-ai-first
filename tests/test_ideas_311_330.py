@@ -83,6 +83,41 @@ def test_discovery(directory):
           code != 0 and "card" in text, "%d %r" % (code, text[:120]))
 
 
+CENSUS_SCENE = '''
+clear(1)
+add("cube", pbr("Red", "#c0392b"), "Crate", loc=(0, 0, 0.5))
+add("sphere", pbr("Blue", "#2e6fd8"), "Ball", loc=(3, 0, 0.5))
+light("SUN", "Sun", 3.0)
+bpy.data.materials.new("UnusedM")
+bpy.data.meshes.new("UnusedMesh")
+result = census()
+'''
+
+
+def test_census(directory):
+    run(NEW_FILE + "\n" + CENSUS_SCENE)
+    data = value("result = census()")
+    check("idea 312 census: counts objects by type and sums mesh triangles",
+          data["objects"] == 3 and data["types"]["MESH"]["objects"] == 2
+          and data["types"]["LIGHT"]["objects"] == 1
+          and data["triangles"] == data["types"]["MESH"]["triangles"] > 0
+          and data["materials"] == ["Blue", "Red"]
+          and data["unused"].get("materials") == ["UnusedM"]
+          and data["unused"].get("meshes") == ["UnusedMesh"], repr(data))
+    only = value("result = census('LIGHT')")
+    check("idea 312 census: kind limits the objects counted",
+          only["objects"] == 1 and list(only["types"]) == ["LIGHT"] and only["triangles"] == 0,
+          repr(only))
+    code, text = cli("census")
+    check("idea 312 census command: table with types, totals and unused data",
+          code == 0 and "MESH" in text and "2 objects" in text and "triangles" in text
+          and "unused materials: UnusedM" in text, "%d %r" % (code, text[:200]))
+    code, text = cli("census", "--type", "LIGHT")
+    check("idea 312 census command: --type keeps only that type",
+          code == 0 and "LIGHT" in text and "MESH" not in text and "1 objects" in text,
+          "%d %r" % (code, text[:200]))
+
+
 def main():
     saved = {key: os.environ.get(key) for key in ("BLENDER_AI_FIRST_DIR",
                                                   "BLENDER_AI_FIRST_PORT")}
@@ -105,6 +140,7 @@ def main():
                 os.chdir(directory)
                 try:
                     test_discovery(directory)
+                    test_census(directory)
                 finally:
                     stop(process)
             finally:
