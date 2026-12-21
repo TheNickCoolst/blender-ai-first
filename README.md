@@ -75,7 +75,7 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `client.py` | das Werkzeug der KI, ein Aufruf ist ein Schritt; nur ein Starter, damit Python den Code nicht bei jedem Aufruf neu übersetzt |
 | `clientlib.py` | der Code des Clients |
 | `server.py` | der Kanal in Blender (`blender -b --python server.py` oder `python3 server.py` mit `bpy`) |
-| `kit.py` | Hilfsfunktionen, die der Client einmal in Blender lädt |
+| `kit.py`, `kit_*.py` | Hilfsfunktionen, die der Client einmal in Blender lädt; `kit.py` ist der Einstieg, die Teile `kit_00_reference.py` bis `kit_95_api.py` liegen nach Bereichen daneben |
 | `qc.py` | Qualitätsprüfung für Szene, Bilder und Video |
 | `extensions/` | eigene Befehle und Hilfsfunktionen, ohne die Dateien oben zu ändern ([docs/extensions.md](docs/extensions.md)) |
 | `ROADMAP.md`, `IDEAS.md`, `OPEN.md` | was in welcher Welle dazukam, alle Ideen mit Stand, offene Punkte |

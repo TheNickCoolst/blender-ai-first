@@ -75,7 +75,7 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `client.py` | the AI's tool, one call is one step; only a launcher, so that Python does not compile the code again on every call |
 | `clientlib.py` | the client's code |
 | `server.py` | the channel inside Blender (`blender -b --python server.py` or `python3 server.py` with `bpy`) |
-| `kit.py` | helper functions the client loads into Blender once |
+| `kit.py`, `kit_*.py` | helper functions the client loads into Blender once; `kit.py` is the entry point, the parts `kit_00_reference.py` to `kit_95_api.py` lie next to it by area |
 | `qc.py` | quality check for scene, pictures and video |
 | `extensions/` | your own commands and helpers, without editing the files above ([docs/extensions.md](docs/extensions.md)) |
 | `ROADMAP.md`, `IDEAS.md`, `OPEN.md` | what came in which wave, all ideas with their state, open points |

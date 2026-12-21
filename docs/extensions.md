@@ -58,7 +58,8 @@ def hello_text(who="you"):
 ```
 
 It runs where kit.py runs: `bpy`, `math`, `Vector` and every helper (`add`, `pbr`, `_aif`,
-...) are there. Names starting with `_` stay private, the rest the agent can call in `run`. An
+...; the kit itself is split into `kit_00_reference.py` to `kit_95_api.py`, loaded as one
+namespace) are there. Names starting with `_` stay private, the rest the agent can call in `run`. An
 error in it names its file and line, as for kit.py: `line 8 of extensions/hello.blender.py`.
 The compiled kit is cached by the text of all files: a change in an extension is picked up at
 the next command.
