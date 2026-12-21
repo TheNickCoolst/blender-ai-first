@@ -1306,6 +1306,39 @@ def test_format2_object_quaternion(directory):
           values == ["QUATERNION", 0.92388, 0.382683], show(result))
 
 
+def test_format2_collection_membership(directory):
+    # --- Named collection membership round trip ---
+    build([
+        "pbr('A', '#ffffff')",
+        "props = bpy.data.collections.new('Props')",
+        "bpy.context.scene.collection.children.link(props)",
+        "box = add('cube', 'A', 'Crate')",
+        "for coll in list(box.users_collection):",
+        "    coll.objects.unlink(box)",
+        "props.objects.link(box)",
+    ])
+    result = cli("snapshot", "out/coll.json")
+    text = text_of("out/coll.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    crate = data.get("objects", {}).get("Crate", {})
+    check("collection: export stores named collection membership",
+          result[0] == 0 and crate.get("collections") == ["Props"],
+          repr(crate)[:300])
+    again = cli("snapshot", "out/coll2.json")
+    check("collection: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/coll2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/coll.json")
+    back = cli("snapshot", "out/coll-back.json")
+    check("collection: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/coll-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "box = bpy.data.objects['Crate']\n"
+                 "result = sorted(coll.name for coll in box.users_collection)")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("collection: loaded object is in the named collection",
+          values == ["Props"], show(result))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1321,7 +1354,7 @@ def main():
             for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
                          test_format2_armature_hierarchy, test_format2_compat,
                          test_format2_armature_pose, test_format2_object_parent,
-                         test_format2_object_quaternion):
+                         test_format2_object_quaternion, test_format2_collection_membership):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
