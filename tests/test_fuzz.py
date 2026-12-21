@@ -109,10 +109,17 @@ def test_fuzz(session, directory):
                  for _ in range(40)]
         try:
             time.sleep(0.3)
-            return "{:d} connections at once".format(len(socks))
+            detail = "{:d} connections at once".format(len(socks))
         finally:
             for sock in socks:
                 sock.close()
+        # The server needs a moment to reap the connections just closed (32 open, the rest
+        # refused); on a slow machine a ping right after the close hits "Too many
+        # connections". Poll until it answers again, at most 5 s.
+        end = time.monotonic() + 5.0
+        while not alive(session)[0] and time.monotonic() < end:
+            time.sleep(0.05)
+        return detail
     abuse("40 connections at once", session, many)
 
     # The server needs a moment to reap the connections just closed; pinging too soon can hit
