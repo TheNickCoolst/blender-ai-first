@@ -3220,6 +3220,12 @@ def build_parser():
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
     scene.add_argument("--text", metavar="FILE", help="the scene as text for git: a line each")
+    snap = commands.add_parser("snapshot", help="the whole scene as deterministic text for git, "
+                               "or load one (idea 210)")
+    snap.add_argument("file", nargs="?", help="write the scene's snapshot text to FILE")
+    snap.add_argument("--load", metavar="FILE", help="replace the scene with the snapshot in FILE")
+    snap.add_argument("--no-geometry", action="store_true", help="leave mesh vertices and "
+                      "faces out (counts and geometry_sha256 stay)")
     diff_tokens = commands.add_parser("diff-tokens", help="what differs between two files, and "
                                        "what it costs the agent to read")
     diff_tokens.add_argument("left", metavar="A", help="a file, or - for stdin")
@@ -3854,6 +3860,20 @@ def command(args, blender, out, stdin):
                                                          .format(target(args.text)), kit=True)))
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
+    elif name == "snapshot":
+        if args.file and args.load:
+            out("snapshot: FILE or --load FILE, not both", sys.stderr)
+            return 2, 0
+        if args.load:
+            out(blender.run("result = _aif['scene_snapshot_load']({!r})"
+                            .format(os.path.abspath(args.load)), kit=True))
+        elif args.file:
+            out("{:s}: {:s}".format(args.file, blender.run(
+                "result = _aif['aif_scene_snapshot']({!r}, {!r})".format(
+                    target(args.file), not args.no_geometry), kit=True)))
+        else:
+            out(blender.run("result = _aif['scene_snapshot']({!r})".format(
+                not args.no_geometry), kit=True))
     elif name == "vars":
         out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":

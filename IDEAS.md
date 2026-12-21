@@ -238,7 +238,7 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 207 | ? | 43 | erledigt |
 | 208 | Cloud-Rendering auf Kaggle-T4 | nach 43 | wartet auf Entscheidung |
 | 209 | Webhook für fertige Videos | nach 43 | erledigt |
-| 210 | die Szene als git-freundliches Textformat | nach 43 | geplant |
+| 210 | die Szene als git-freundliches Textformat | nach 43 | erledigt |
 | 211 | Zero-Copy Shared-Memory Framebuffer (`look`, `gui/live.py`) | 44 | erledigt |
 | 212 | Nativer C++-Socket-Loop (`blender --command ai`) | 44 | erledigt |
 | 213 | C++-Batch-Raycast & Sichtbarkeits-API (`visible`, `pick`) | 44 | erledigt |
