@@ -1,0 +1,122 @@
+"""Ideas 311 to 330 (waves 54 and 55): discovery and inspection, input robustness.
+
+    python3 tests/test_ideas_311_330.py /path/to/blender
+
+One headless Blender drives the helpers of extensions/wave54..55.blender.py through
+client.py, the way an agent does.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from harness import blender_path, check, finish, plain, start, stop  # noqa: E402
+import client  # noqa: E402
+
+NEW_FILE = "bpy.ops.wm.read_homefile(use_factory_startup=True)"
+SCENE = '''
+clear(1)
+add("cube", pbr("Red", "#c0392b"), "Crate", loc=(2, 0, 0.5))
+'''
+
+CARD_SCENE = '''
+clear(1)
+pbr("Red", "#c0392b")
+add("cube", "Red", "Crate", loc=(2, 3, 0.5))
+box = bpy.data.objects["Crate"]
+props = bpy.data.collections.new("Props")
+bpy.context.scene.collection.children.link(props)
+for coll in list(box.users_collection):
+    coll.objects.unlink(box)
+props.objects.link(box)
+parent = bpy.data.objects.new("Holder", None)
+bpy.context.scene.collection.objects.link(parent)
+box.parent = parent
+bevel = box.modifiers.new("Edge", "BEVEL")
+result = card(box)
+'''
+
+
+def cli(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = client.main(list(argv))
+    return code, plain(out.getvalue() + err.getvalue())
+
+
+def run(code):
+    exit_code, text = cli("run", "--quiet", "-c", code)
+    if exit_code:
+        raise RuntimeError(text)
+    return text
+
+
+def value(code):
+    lines = [line for line in run(code).splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line[:1] in '{"[0123456789-tfn':
+            try:
+                return json.loads(line)
+            except ValueError:
+                continue
+    raise ValueError("no JSON value in %r" % "\n".join(lines[-3:])[:300])
+
+
+def test_discovery(directory):
+    run(NEW_FILE + "\n" + CARD_SCENE)
+    data = value("result = card('Crate')")
+    check("idea 311 card: type, world location, size, materials, modifiers, parent, collection",
+          data["name"] == "Crate" and data["type"] == "MESH"
+          and data["location"] == [2.0, 3.0, 0.5] and data["size"] == [2.0, 2.0, 2.0]
+          and data["materials"] == ["Red"] and data["modifiers"] == ["BEVEL"]
+          and data["parent"] == "Holder" and data["collections"] == ["Props"]
+          and data["triangles"] > 0, repr(data))
+    brief = value("result = card('Crate', detail=0)")
+    check("idea 311 card: detail=0 keeps name, type and location only",
+          sorted(brief) == ["location", "name", "type"], repr(brief))
+    code, text = cli("run", "--quiet", "-c", "result = card('Missing')")
+    check("idea 311 card: a name that is no object is an error",
+          code != 0 and "card" in text, "%d %r" % (code, text[:120]))
+
+
+def main():
+    saved = {key: os.environ.get(key) for key in ("BLENDER_AI_FIRST_DIR",
+                                                  "BLENDER_AI_FIRST_PORT")}
+    try:
+        blender = blender_path()
+    except SystemExit:
+        from harness import skip
+        skip("ideas 311 to 330", "no Blender path and none on the PATH")
+        return finish()
+    if not os.path.exists(blender):
+        from harness import skip
+        skip("ideas 311 to 330", "no Blender at " + blender)
+        return finish()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+        os.chmod(directory, 0o700)
+        os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
+        try:
+            process, _session = start(blender, directory)
+            try:
+                os.chdir(directory)
+                try:
+                    test_discovery(directory)
+                finally:
+                    stop(process)
+            finally:
+                pass
+        finally:
+            for key, old in saved.items():
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
+    return finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
