@@ -341,10 +341,10 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 309 | Non-Destructive USD-Layering (`usd_layer()`) | 53 | erledigt |
 | 310 | Deterministisches Repro-Archiv (`deliver --repro`) | 53 | erledigt |
 
-| 311 | `card(ob, detail)` | 54 | geplant |
-| 312 | `census [--type TYPE]` | 54 | geplant |
-| 313 | `lineage(ob)` | 54 | geplant |
-| 314 | `materials_in_scene()` | 54 | geplant |
+| 311 | `card(ob, detail)` | 54 | erledigt |
+| 312 | `census [--type TYPE]` | 54 | erledigt |
+| 313 | `lineage(ob)` | 54 | erledigt |
+| 314 | `materials_in_scene()` | 54 | erledigt |
 | 315 | `deps [OBJECT]` | 54 | geplant |
 | 316 | `unused_data()` | 54 | geplant |
 | 317 | `bounds_objects(objects=None)` | 54 | geplant |
