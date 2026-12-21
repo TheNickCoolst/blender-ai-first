@@ -1176,6 +1176,34 @@ def test_format2_armature_hierarchy(directory):
           values == [["Leaf", "Mid"], ["Mid", "Root"], ["Root", None]], show(result))
 
 
+def test_format2_compat(directory):
+    # --- Compatibility smoke test: node graph and constraint round trip on this Blender ---
+    build([
+        "pbr('Compat', '#4488cc')",
+        "box = add('cube', 'Compat', 'Box')",
+        "target = add('cube', 'Compat', 'Target', loc=(2, 0, 0))",
+        "mat = bpy.data.materials['Compat']",
+        "tree = mat.node_tree",
+        "mix = tree.nodes.new('ShaderNodeMixRGB')",
+        "bsdf = tree.nodes['Principled BSDF']",
+        "tree.links.new(mix.outputs['Color'], bsdf.inputs['Base Color'])",
+        "mix.inputs[0].default_value = 0.25 if len(mix.inputs) else 0.0",
+        "con = box.constraints.new('COPY_LOCATION')",
+        "con.name = 'CompatCon'",
+        "con.target = target",
+    ])
+    result = cli("snapshot", "out/compat.json")
+    text = text_of("out/compat.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    check("compat: export works on this Blender",
+          result[0] == 0 and "Compat" in (data.get("materials") or {}), show(result))
+    loaded = cli("snapshot", "--load", "out/compat.json")
+    back = cli("snapshot", "out/compat-back.json")
+    check("compat: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/compat-back.json") == text,
+          show(loaded) + show(back))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -1189,7 +1217,7 @@ def main():
         process, _session = harness.start(blender, directory)
         try:
             for test in (test_snapshot, test_format2, test_format2_nodes_drivers,
-                         test_format2_armature_hierarchy):
+                         test_format2_armature_hierarchy, test_format2_compat):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:
