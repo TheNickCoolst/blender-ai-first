@@ -1048,7 +1048,8 @@ def test_format2_nodes_drivers(directory):
     mix_node = next((n for n in nodes if "Mix" in n.get("name", "")), {})
     check("material node graph: nodes, links and socket values",
           result[0] == 0 and len(nodes) >= 4 and len(links) == 3 and
-          mix_node.get("inputs", {}).get("Factor") == 0.35 and
+          (mix_node.get("inputs", {}).get("Factor") == 0.35 or
+           mix_node.get("inputs", {}).get("Fac") == 0.35) and
           mat_info.get("node_tree_animation") and
           mat_info.get("drivers"), repr(graph)[:400])
     again = cli("snapshot", "out/nodes2.json")
