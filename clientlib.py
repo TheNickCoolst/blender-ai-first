@@ -3028,6 +3028,8 @@ def extension_dirs():
     """The folders extensions come from: extensions/ next to this file, then those of
     BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts."""
     dirs = [os.path.join(HERE, "extensions")]
+    # Extensions installed with `client.py ext install` (idea 297).
+    dirs.append(os.path.join(session_dir(), "extensions"))
     dirs += [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
              if path.strip()]
     return dirs
