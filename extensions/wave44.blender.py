@@ -170,14 +170,16 @@ def render_interruptible(timeout=5.0, code="pass"):
     """Idea 216: run a code snippet in a second headless Blender (a render, a bake) and end
     that process when `timeout` seconds pass. Returns {ok, killed, seconds, exit}."""
     import subprocess
+    import sys
     import time
     executable = bpy.app.binary_path
-    if not executable or not os.path.exists(executable):
-        return {"ok": False, "killed": False, "seconds": 0.0, "exit": None,
-                "note": "bpy module: no Blender program to start; use run --timeout instead"}
+    if executable and os.path.exists(executable):
+        command = [executable, "-b", "--factory-startup", "--python-expr", code]
+    else:
+        # No Blender program (the bpy module from PyPI): a second Python with bpy works.
+        command = [sys.executable, "-c", "import bpy\n" + code]
     began = time.monotonic()
-    process = subprocess.Popen([executable, "-b", "--factory-startup", "--python-expr", code],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     killed = False
     try:
         exit_code = process.wait(timeout=float(timeout))

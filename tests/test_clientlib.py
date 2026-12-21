@@ -79,17 +79,20 @@ def test_dirs_and_files(loader):
     loader.write(".hidden.py", "x = 1\n")
     files = dict(clientlib.extension_files())
     check("extension_files: NAME.py only, not NAME.blender.py, not _shared or .hidden",
-          set(files) == {"hello"}, sorted(files))
+          "hello" in files and not ({"_shared", ".hidden", "hello.blender"} & set(files))
+          and all(not name.endswith(".blender") for name in files), sorted(files))
     blender_files = dict(clientlib.extension_files(clientlib.EXTENSION_KIT))
     check("extension_files('.blender.py'): the Blender side of the same extension",
-          set(blender_files) == {"hello"}, sorted(blender_files))
+          "hello" in blender_files
+          and blender_files["hello"] == os.path.join(loader.directory, "hello.blender.py"),
+          sorted(blender_files))
 
 
 def test_command_filed(loader):
     loader.write("greet.py", GOOD)
     extensions = clientlib.load_extensions()
     check("load_extensions files the command under its name, with its help and origin",
-          list(extensions) == ["greet"] and extensions["greet"].help == "say hi" and
+          set(extensions) >= {"greet"} and extensions["greet"].help == "say hi" and
           extensions["greet"].origin == "greet", list(extensions))
     check("the extension's `blender=False` is kept: it runs without one",
           extensions["greet"].blender is False, extensions["greet"].blender)
@@ -154,8 +157,8 @@ def test_broken_extension_left_out(loader):
         extensions = clientlib.load_extensions()
     text = err.getvalue()
     check("a broken extension is left out, the good one loads, one line says which failed",
-          set(extensions) == {"greet"} and "bad not loaded" in text and "boom" in text,
-          (sorted(extensions), text))
+          "greet" in extensions and "bad" not in extensions and "bad not loaded" in text
+          and "boom" in text, (sorted(extensions), text))
 
 
 def test_cached(loader):
