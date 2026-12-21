@@ -1,6 +1,7 @@
 # Ideenliste
 
-Stand: 21. Dezember 2026. Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
+Stand: 21. Dezember 2026. Die Ideen 311 bis 410 sind neu geplant und stehen mit Kurztitel in
+[docs/ideas-311-410.md](docs/ideas-311-410.md) (Wellen 54 bis 63). Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
 reichen bis 310). Diese Liste selbst liegt nicht im Repo. Die Tabelle unten ist **keine Kopie
 davon**, sondern aus dem rekonstruiert, was im Repo steht:
 
@@ -340,6 +341,107 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 309 | Non-Destructive USD-Layering (`usd_layer()`) | 53 | erledigt |
 | 310 | Deterministisches Repro-Archiv (`deliver --repro`) | 53 | erledigt |
 
+| 311 | `card(ob, detail)` | 54 | geplant |
+| 312 | `census [--type TYPE]` | 54 | geplant |
+| 313 | `lineage(ob)` | 54 | geplant |
+| 314 | `materials_in_scene()` | 54 | geplant |
+| 315 | `deps [OBJECT]` | 54 | geplant |
+| 316 | `unused_data()` | 54 | geplant |
+| 317 | `bounds_objects(objects=None)` | 54 | geplant |
+| 318 | `scene_fingerprint()` | 54 | geplant |
+| 319 | `findobj PATTERN [--type T] [--near X,Y,Z]` | 54 | geplant |
+| 320 | `world_info()` | 54 | geplant |
+| 321 | `safe_eval(expr)` | 55 | geplant |
+| 322 | `set_or_hint(ob, attr, value)` | 55 | geplant |
+| 323 | `try_set(ob, **props)` | 55 | geplant |
+| 324 | `vars --where NAME` | 55 | geplant |
+| 325 | `check_name(name)` | 55 | geplant |
+| 326 | `temp_ob(ob)` | 55 | geplant |
+| 327 | `only(objs)` | 55 | geplant |
+| 328 | `batch FILE` | 55 | geplant |
+| 329 | `retry(fn, tries, wait)` | 55 | geplant |
+| 330 | `explain_error(ex)` | 55 | geplant |
+| 331 | `film_frame(frame, path)` | 56 | geplant |
+| 332 | `render --range A-B` | 56 | geplant |
+| 333 | `render_cost()` | 56 | geplant |
+| 334 | `denoise_once()` | 56 | geplant |
+| 335 | `border(x0, y0, x1, y1)` | 56 | geplant |
+| 336 | `render --samples N` | 56 | geplant |
+| 337 | `gpu_list()` | 56 | geplant |
+| 338 | `render_threads(n=None)` | 56 | geplant |
+| 339 | `exposure_probe(frames=(0, -1, 1))` | 56 | geplant |
+| 340 | `stills NAME ...` | 56 | geplant |
+| 341 | `snap_to(obj, other, side)` | 57 | geplant |
+| 342 | `place_between(fill, a, b)` | 57 | geplant |
+| 343 | `stack(objs, axis, gap)` | 57 | geplant |
+| 344 | `ring(objs, radius, axis)` | 57 | geplant |
+| 345 | `mirror_dup(ob, axis)` | 57 | geplant |
+| 346 | `grid_dup(ob, nx, ny, spacing)` | 57 | geplant |
+| 347 | `scatter_on(ob, count, seed)` | 57 | geplant |
+| 348 | `drop_to(ob, z=0.0)` | 57 | geplant |
+| 349 | `collider_for(ob, kind)` | 57 | geplant |
+| 350 | `select --where EXPR` | 57 | geplant |
+| 351 | `contrast_ratio(a, b)` | 58 | geplant |
+| 352 | `palette_of(ob)` | 58 | geplant |
+| 353 | `sky_match()` | 58 | geplant |
+| 354 | `emissive_total()` | 58 | geplant |
+| 355 | `sun_angle_for(penumbra, distance)` | 58 | geplant |
+| 356 | `film_look(name)` | 58 | geplant |
+| 357 | `tint(objs, color, amount)` | 58 | geplant |
+| 358 | `look --histogram` | 58 | geplant |
+| 359 | `palette_from_image(path)` | 58 | geplant |
+| 360 | `grade --still FILE --cube FILE` | 58 | geplant |
+| 361 | `hold(ob, frames)` | 59 | geplant |
+| 362 | `stagger(objs, frames)` | 59 | geplant |
+| 363 | `pingpong(ob, frames)` | 59 | geplant |
+| 364 | `wobble(ob, amount, speed)` | 59 | geplant |
+| 365 | `float_idle(ob, height, frames)` | 59 | geplant |
+| 366 | `squash(ob, frame, amount)` | 59 | geplant |
+| 367 | `camera_push(amount, frames)` | 59 | geplant |
+| 368 | `timing_report()` | 59 | geplant |
+| 369 | `timeline --gaps` | 59 | geplant |
+| 370 | `retime_group(objs, start, end)` | 59 | geplant |
+| 371 | `blink(rig, every)` | 60 | geplant |
+| 372 | `look_at_head(rig, target)` | 60 | geplant |
+| 373 | `breath(rig, rate)` | 60 | geplant |
+| 374 | `footstep_markers(rig, frames)` | 60 | geplant |
+| 375 | `grip(prop, hand)` | 60 | geplant |
+| 376 | `morph_mix(ob, name, keys)` | 60 | geplant |
+| 377 | `skeleton_report(rig)` | 60 | geplant |
+| 378 | `rig_scale(rig, factor)` | 60 | geplant |
+| 379 | `pose_apply(rig, poses, frame)` | 60 | geplant |
+| 380 | `rig --audit` | 60 | geplant |
+| 381 | `contact DIR --cols N` | 61 | geplant |
+| 382 | `audio_trim(src, start, end, out)` | 61 | geplant |
+| 383 | `audio_mix(out, a, b, gain_a, gain_b)` | 61 | geplant |
+| 384 | `metadata_write(path, tags)` | 61 | geplant |
+| 385 | `video --target-mb N` | 61 | geplant |
+| 386 | `caption_csv(dir, out)` | 61 | geplant |
+| 387 | `frame_convert(dir, format, quality)` | 61 | geplant |
+| 388 | `pack_check()` | 61 | geplant |
+| 389 | `path_safe(name)` | 61 | geplant |
+| 390 | `export --list` | 61 | geplant |
+| 391 | `snapshot --diff A B` | 62 | geplant |
+| 392 | `snapshot --summary FILE` | 62 | geplant |
+| 393 | `guard_path(path, roots)` | 62 | geplant |
+| 394 | `timed(label)` | 62 | geplant |
+| 395 | `run --timing FILE` | 62 | geplant |
+| 396 | `scratch()` | 62 | geplant |
+| 397 | `backup(ob)` | 62 | geplant |
+| 398 | `notes export FILE` | 62 | geplant |
+| 399 | `gitignore_hints()` | 62 | geplant |
+| 400 | `report --json` | 62 | geplant |
+| 401 | `ci --list` | 63 | geplant |
+| 402 | `ci --local` | 63 | geplant |
+| 403 | `test_shard(n, k)` | 63 | geplant |
+| 404 | `test_plan FILE ...` | 63 | geplant |
+| 405 | `doctor --json` | 63 | geplant |
+| 406 | `help --json NAME` | 63 | geplant |
+| 407 | `recipe --search TEXT` | 63 | geplant |
+| 408 | `assets_manifest(folder)` | 63 | geplant |
+| 409 | `scene_budget(limits)` | 63 | geplant |
+| 410 | `build --strict` | 63 | geplant |
+
 ## Inhalt je Welle
 
 Kurzfassung; die vollständige Beschreibung steht in ROADMAP.md (Wellen 22 bis 36) und OPEN.md
@@ -369,4 +471,5 @@ Kurzfassung; die vollständige Beschreibung steht in ROADMAP.md (Wellen 22 bis 3
 | 42 | 188 bis 197 | Graustufenbilder für die Layoutprüfung, `run --dry`, Jobs (Prioritäten, alle abbrechen, Fortschritt beim Baken, Meldung am Ende), abgestürzte Jobs mit `--missing` neu starten, `checkpoint --prune`, Benchmark mit 20 bis 50 Aufträgen und sein Verlauf über die Commits |
 | 43 | 198 bis 207 | Fuzzing des Kanals, `run_all.py` parallel, Coverage, wackelige Tests finden, Tests unter CPU-Drosselung, CLAUDE.md-Varianten für andere Agenten, kurzes englisches README, Changelog aus den Commits, MCP-Server, GitHub Action „Prompt rein, Video raus“ |
 | nach 43 | 208 bis 210 | einzeln in der Tabelle |
+| 54 bis 63 | 311 bis 410 | geplant: `docs/ideas-311-410.md`; jede Idee als eigener Commit und PR mit Test |
 | 44 bis 53 | 211 bis 310 | Einzelne Hilfen und Befehle als Extensions: Laufzeit, Werkzeuge, Agent-Schleife, Assets, Film, Animation, Look, Prüfungen, Review/Streaming, Pipeline; jede Idee mit ihrem Helfer und ihren Grenzen in [docs/ideas-211-310.md](docs/ideas-211-310.md) |
