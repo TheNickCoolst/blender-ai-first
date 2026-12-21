@@ -24,7 +24,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # The client-side Python: the modules a person runs, not tests/ or extensions/.
-DEFAULT_SOURCE = ["clientlib.py", "client.py", "kit.py", "server.py", "qc.py", "mcp_server.py"]
+DEFAULT_SOURCE = (["clientlib.py", "client.py", "kit.py", "server.py", "qc.py", "mcp_server.py"] +
+                  sorted(name for name in os.listdir(ROOT)
+                         if name.startswith("kit_") and name.endswith(".py")))
 
 # The rc for the child processes: same interpreter, one data file each, combined later.
 RC = """[run]

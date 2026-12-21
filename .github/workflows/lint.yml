@@ -1,4 +1,4 @@
-# ruff with the rules of ruff.toml (syntax errors and pyflakes; kit.py left out for now).
+# ruff with the rules of ruff.toml (syntax errors and pyflakes; kit.py and kit_*.py left out).
 # Annotations on the changed lines; a few seconds, no Blender needed.
 # A branch of this repository is tested on its push; the checks of that commit show on its pull
 # request as well. pull_request runs only for a pull request from a fork: before, every commit of

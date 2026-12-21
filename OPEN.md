@@ -16,8 +16,9 @@ streng nacheinander.
   (siehe „Braucht deine Entscheidung“).
 - **Idee 210 (die Szene als git-freundliches Textformat):** noch nicht gebaut; `scene.yaml`
   und `build` decken Szenen-Rezepte ab, ein vollständiger Text-Export der Szene fehlt.
-- **`kit.py`-Split:** nach den Merges von #137 bis #143 auf `main` neu aufsetzen (PR #8 ist
-  ein alter Draft).
+- **`kit.py` ist geteilt:** `kit.py` lädt die Teile `kit_00_reference.py` bis `kit_95_api.py`
+  (ohne Blender in eigenem Namespace, in Blender schickt `clientlib.py` die Teile). PR #8
+  (alter Draft) ist damit erledigt und kann geschlossen werden.
 - **Grenzen der Ideen 211 bis 310:** jede Grenze steht bei ihrer Idee in
   [docs/ideas-211-310.md](docs/ideas-211-310.md), zum Beispiel: der C++-Socket-Loop
   (`source-build/native/ai_socket_loop.cpp`) und der Slim-Build (`build.sh --slim`) sind
@@ -40,9 +41,8 @@ streng nacheinander.
      Chat oder eine Datei.
    - Die drei Kaggle-Tokens aus den Screenshots gelten als offengelegt. Bitte widerrufe sie
      bei Kaggle und erzeuge neue.
-3. **PR #143 (`blender/` im Repo) & `kit.py`-Split:**
+3. **PR #143 (`blender/` im Repo):**
    - Entscheiden, ob der volle Blender-Source direkt im Repo liegt oder als Submodul/eigenes Repo.
-   - Nach dem Merge von #137 bis #143 den `kit.py`-Split sauber auf `main` neu aufsetzen (PR #8 schließen).
 
 ## Bekannte Grenzen der Prüfungen
 
