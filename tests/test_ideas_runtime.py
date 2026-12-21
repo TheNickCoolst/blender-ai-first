@@ -287,7 +287,7 @@ result = [nothing, box]
 def main():
     saved = {key: os.environ.get(key) for key in ("BLENDER_AI_FIRST_DIR",
                                                   "BLENDER_AI_FIRST_PORT")}
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         os.chmod(directory, 0o700)
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         try:
