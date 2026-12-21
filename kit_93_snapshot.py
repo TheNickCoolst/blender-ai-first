@@ -3,11 +3,37 @@
 snapshot: the whole scene as deterministic text for git, and loading it back (idea 210).
 """
 
-_SNAPSHOT_FORMAT = "blender-ai-first snapshot 1"
+_SNAPSHOT_FORMAT = "blender-ai-first snapshot 2"
+# The formats `snapshot --load` reads: 1 (no UVs, curves, animation, modifier parameters)
+# and 2 (this writer).
+_SNAPSHOT_FORMATS = ("blender-ai-first snapshot 1", "blender-ai-first snapshot 2")
 # What a snapshot entry keeps of an object, by its type; other types are listed as empty.
-_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA")
-# Modifier fields that are kept; the parameters of a modifier are not in format 1.
+_SNAPSHOT_DATA_TYPES = ("MESH", "LIGHT", "CAMERA", "CURVE")
+# Modifier fields that are kept, and the parameters format 2 keeps of the common modifiers.
 _SNAPSHOT_MODIFIER_KEYS = ("name", "type", "show_render", "show_viewport")
+_SNAPSHOT_MODIFIER_PROPS = {
+    "SUBSURF": ("levels", "render_levels", "subdivision_type", "quality", "uv_smooth",
+                "boundary_smooth", "use_creases", "use_custom_normals"),
+    "BEVEL": ("width", "segments", "profile", "limit_method", "affect", "offset_type",
+              "use_clamp_overlap", "angle_limit", "miter_outer", "miter_inner", "spread",
+              "loop_slide", "harden_normals"),
+    "MIRROR": ("use_axis", "use_bisect_axis", "use_bisect_flip_axis", "use_mirror_merge",
+               "merge_threshold", "mirror_object", "use_clip", "use_bisect_edges"),
+    "ARRAY": ("count", "use_relative_offset", "relative_offset_displace",
+              "use_constant_offset", "constant_offset_displace", "use_object_offset",
+              "offset_object", "fit_type", "curve", "fit_length"),
+    "SOLIDIFY": ("thickness", "offset", "use_rim", "use_rim_only", "use_even_offset",
+                 "use_quality_normals", "material_offset", "material_offset_rim",
+                 "use_flat_faces", "thickness_clamp"),
+    "WELD": ("merge_threshold", "mode"),
+    "TRIANGULATE": ("quad_method", "ngon_method", "min_vertices", "keep_custom_normals"),
+}
+# Modifier parameters that point to an object, by that object's name in the snapshot.
+_SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve")
+# Fields of curve data that are kept.
+_SNAPSHOT_CURVE_KEYS = ("dimensions", "resolution_u", "render_resolution_u", "bevel_depth",
+                        "bevel_resolution", "bevel_mode", "extrude", "offset", "fill_mode",
+                        "use_fill_caps", "use_path", "bevel_factor_start", "bevel_factor_end")
 # Material node types that are shown in a snapshot as a fact of the file.
 _SNAPSHOT_LIGHT_KEYS = ("energy", "color", "use_shadow", "angle", "shadow_soft_size",
                         "spot_size", "spot_blend", "shape", "size", "size_y")
@@ -115,8 +141,8 @@ def _snap_material(mat):
 
 
 def _snap_mesh(mesh, geometry):
-    """A mesh for the text: materials, counts, a hash of its shape and, with geometry, every
-    vertex and face one a line."""
+    """A mesh for the text: materials, counts, hashes of its shape and UV maps, and with
+    geometry every vertex, face and UV coordinate one a line."""
     import hashlib
     import json
     coords = [0.0] * (len(mesh.vertices) * 3)
@@ -129,20 +155,46 @@ def _snap_mesh(mesh, geometry):
                                                        rounded[at][2], at))
     remap = {old: new for new, old in enumerate(order)}
     vertices = [rounded[old] for old in order]
-    polygons = []
+    layers = []
+    if len(mesh.uv_layers):
+        active = getattr(getattr(mesh.uv_layers, "active", None), "name", None)
+        active_render = getattr(getattr(mesh.uv_layers, "active_render", None), "name", None)
+        for layer in sorted(list(mesh.uv_layers), key=lambda item: item.name):
+            flat = [0.0] * (len(mesh.loops) * 2)
+            layer.data.foreach_get("uv", flat)
+            layers.append((layer, flat, layer.name == active,
+                           layer.name == active_render))
+    records = []
     for poly in mesh.polygons:
         corners = [remap[index] for index in poly.vertices]
+        start = 0
         if corners:
             start = corners.index(min(corners))
             corners = corners[start:] + corners[:start]
-        polygons.append((tuple(corners), int(poly.material_index), bool(poly.use_smooth)))
-    polygons.sort(key=lambda item: item[0])
-    faces = [list(item[0]) for item in polygons]
-    indices = [item[1] for item in polygons]
-    smooth = [item[2] for item in polygons]
+        loops = list(range(poly.loop_start, poly.loop_start + poly.loop_total))
+        if start and loops:
+            loops = loops[start:] + loops[:start]
+        uvs = tuple(tuple((_snap_round(flat[at * 2]), _snap_round(flat[at * 2 + 1]))
+                          for at in loops) for _layer, flat, _a, _r in layers)
+        records.append((tuple(corners), int(poly.material_index),
+                        bool(poly.use_smooth), uvs))
+    records.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    faces = [list(item[0]) for item in records]
+    indices = [item[1] for item in records]
+    smooth = [item[2] for item in records]
     digest = hashlib.sha256(json.dumps(
         {"vertices": vertices, "faces": faces, "material_indices": indices, "smooth": smooth},
         sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    uv_info = {}
+    for position, (layer, _flat, active, active_render) in enumerate(layers):
+        rows = [[list(uv) for uv in item[3][position]] for item in records]
+        uv_digest = hashlib.sha256(json.dumps(
+            rows, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        entry = {"active": bool(active), "active_render": bool(active_render),
+                 "uv_sha256": uv_digest}
+        if geometry:
+            entry["uvs"] = rows
+        uv_info[layer.name] = entry
     info = {
         "materials": [mat.name if mat is not None else None for mat in mesh.materials],
         "vertex_count": len(vertices),
@@ -150,10 +202,147 @@ def _snap_mesh(mesh, geometry):
         "geometry_sha256": digest,
         "material_indices": indices if any(indices) else [],
         "smooth": smooth if any(smooth) else [],
+        "uv_layers": uv_info,
     }
     if geometry:
         info["vertices"] = vertices
         info["faces"] = faces
+    return info
+
+
+def _snap_modifier(mod):
+    """A modifier for the text: name, type, show flags and the parameters of the common types
+    (object pointers by name)."""
+    info = {"name": mod.name, "type": mod.type,
+            "show_render": bool(mod.show_render),
+            "show_viewport": bool(mod.show_viewport)}
+    params = {}
+    properties = mod.bl_rna.properties
+    for key in _SNAPSHOT_MODIFIER_PROPS.get(mod.type, ()):
+        prop = properties.get(key)
+        if prop is None:
+            continue
+        value = getattr(mod, key, None)
+        if prop.type == 'POINTER':
+            params[key] = value.name if value is not None and \
+                getattr(value, "name", None) else None
+        elif getattr(prop, "is_array", False):
+            if prop.type == 'BOOLEAN':
+                params[key] = [bool(item) for item in value]
+            elif prop.type == 'INT':
+                params[key] = [int(item) for item in value]
+            else:
+                params[key] = _snap_vec(value)
+        elif prop.type == 'BOOLEAN':
+            params[key] = bool(value)
+        elif prop.type == 'INT':
+            params[key] = int(value)
+        elif prop.type == 'FLOAT':
+            params[key] = _snap_round(value)
+        elif isinstance(value, str):
+            params[key] = value
+    info["params"] = params
+    return info
+
+
+def _snap_point(point):
+    """A keyframe: frame, value, interpolation and its handles (what a curve stores)."""
+    info = {"frame": _snap_round(point.co.x, 4), "value": _snap_round(point.co.y),
+            "interpolation": point.interpolation, "easing": point.easing}
+    for key in ("handle_left_type", "handle_right_type"):
+        if hasattr(point, key):
+            info[key] = getattr(point, key)
+    for key in ("handle_left", "handle_right"):
+        if hasattr(point, key):
+            info[key] = _snap_vec(getattr(point, key))
+    for key in ("type", "amplitude", "back", "period"):
+        if hasattr(point, key):
+            value = getattr(point, key)
+            info[key] = value if isinstance(value, str) else _snap_round(value)
+    return info
+
+
+def _snap_curves(owner):
+    """The keyframe animation of an ID (object, light, camera, curve data) as curves sorted
+    by path and index."""
+    curves = []
+    try:
+        found = list(_fcurves(owner)) if getattr(owner, "animation_data", None) else []
+    except (AttributeError, TypeError):
+        found = []
+    for curve in found:
+        keys = [_snap_point(point) for point in curve.keyframe_points]
+        if not keys:
+            continue
+        keys.sort(key=lambda item: item["frame"])
+        curves.append({"path": curve.data_path, "index": int(curve.array_index),
+                       "extrapolation": curve.extrapolation, "keys": keys})
+    curves.sort(key=lambda item: (item["path"], item["index"]))
+    return curves
+
+
+def _snap_spline(spline):
+    """A spline for the text; a cyclic one starts at its first point by coordinates."""
+    kind = spline.type
+    info = {"type": kind, "use_cyclic_u": bool(getattr(spline, "use_cyclic_u", False)),
+            "resolution_u": int(getattr(spline, "resolution_u", 12)),
+            "material_index": int(getattr(spline, "material_index", 0))}
+    if kind == 'NURBS':
+        # Only NURBS uses these; on a Bezier, setting order_u clamps it to the point count.
+        info["order_u"] = int(getattr(spline, "order_u", 4))
+        info["use_endpoint_u"] = bool(getattr(spline, "use_endpoint_u", True))
+    if kind == 'BEZIER':
+        points = []
+        for point in spline.bezier_points:
+            points.append({"co": _snap_vec(point.co),
+                           "handle_left": _snap_vec(point.handle_left),
+                           "handle_right": _snap_vec(point.handle_right),
+                           "handle_left_type": point.handle_left_type,
+                           "handle_right_type": point.handle_right_type,
+                           "tilt": _snap_round(getattr(point, "tilt", 0.0)),
+                           "radius": _snap_round(getattr(point, "radius", 1.0))})
+        if info["use_cyclic_u"] and points:
+            start = min(range(len(points)), key=lambda at: (
+                points[at]["co"], points[at]["handle_left"], points[at]["handle_right"], at))
+            points = points[start:] + points[:start]
+        info["points"] = points
+    else:
+        points = []
+        for point in spline.points:
+            co = list(point.co)
+            while len(co) < 4:
+                co.append(1.0)
+            points.append({"co": _snap_vec(co[:4]),
+                           "tilt": _snap_round(getattr(point, "tilt", 0.0)),
+                           "radius": _snap_round(getattr(point, "radius", 1.0)),
+                           "weight": _snap_round(getattr(point, "weight", 1.0))})
+        if info["use_cyclic_u"] and points:
+            start = min(range(len(points)), key=lambda at: (points[at]["co"], at))
+            points = points[start:] + points[:start]
+        info["points"] = points
+    return info
+
+
+def _snap_curve(data):
+    """Curve data for the text: shape settings, materials and its splines."""
+    info = {"materials": [mat.name if mat is not None else None for mat in data.materials]}
+    for key in _SNAPSHOT_CURVE_KEYS:
+        if not hasattr(data, key):
+            continue
+        value = getattr(data, key)
+        if isinstance(value, bool):
+            info[key] = bool(value)
+        elif isinstance(value, int):
+            info[key] = int(value)
+        elif isinstance(value, float):
+            info[key] = _snap_round(value)
+        elif isinstance(value, str):
+            info[key] = value
+    splines = [_snap_spline(spline) for spline in data.splines]
+    splines.sort(key=lambda item: (item["type"], item["use_cyclic_u"], item["material_index"],
+                                   [(point["co"], point.get("handle_left"),
+                                     point.get("handle_right")) for point in item["points"]]))
+    info["splines"] = splines
     return info
 
 
@@ -200,9 +389,7 @@ def _snap_object(ob, master=None):
                               if coll is not master),
         "hide_render": bool(ob.hide_render),
         "hide_viewport": bool(ob.hide_viewport),
-        "modifiers": [{key: getattr(mod, key) if key in ("name", "type")
-                       else bool(getattr(mod, key)) for key in _SNAPSHOT_MODIFIER_KEYS}
-                      for mod in ob.modifiers],
+        "modifiers": [_snap_modifier(mod) for mod in ob.modifiers],
     }
     if ob.rotation_mode == 'QUATERNION':
         info["rotation_quaternion"] = _snap_vec(ob.rotation_quaternion)
@@ -260,12 +447,18 @@ def _scene_snapshot_data(with_geometry=True):
                           if ob.type == 'LIGHT' and ob.data is not None})
     camera_names = sorted({ob.data.name for ob in objs
                            if ob.type == 'CAMERA' and ob.data is not None})
+    curve_names = sorted({ob.data.name for ob in objs
+                          if ob.type == 'CURVE' and ob.data is not None})
     meshes = {name: _snap_mesh(bpy.data.meshes[name], with_geometry) for name in mesh_names}
     lights = {name: _snap_light(bpy.data.lights[name]) for name in light_names}
     cameras = {name: _snap_camera(bpy.data.cameras[name]) for name in camera_names}
+    curves = {name: _snap_curve(bpy.data.curves[name]) for name in curve_names}
     material_names = set()
     for name in mesh_names:
         material_names.update(mat.name for mat in bpy.data.meshes[name].materials
+                              if mat is not None)
+    for name in curve_names:
+        material_names.update(mat.name for mat in bpy.data.curves[name].materials
                               if mat is not None)
     for ob in objs:
         if ob.type != 'MESH':
@@ -274,6 +467,17 @@ def _scene_snapshot_data(with_geometry=True):
     materials = {name: _snap_material(bpy.data.materials[name])
                  for name in sorted(material_names)}
     scene_info, render_info = _snap_scene(scene)
+    objects = {}
+    for ob in objs:
+        info = _snap_object(ob, scene.collection)
+        animation = _snap_curves(ob)
+        if animation:
+            info["animation"] = animation
+        if ob.data is not None:
+            data_animation = _snap_curves(ob.data)
+            if data_animation:
+                info["data_animation"] = data_animation
+        objects[ob.name] = info
     return {
         "format": _SNAPSHOT_FORMAT,
         "scene": scene_info,
@@ -283,21 +487,28 @@ def _scene_snapshot_data(with_geometry=True):
         "meshes": meshes,
         "lights": lights,
         "cameras": cameras,
-        "objects": {ob.name: _snap_object(ob, scene.collection) for ob in objs},
+        "curves": curves,
+        "objects": objects,
     }
 
 
 def scene_snapshot(with_geometry=True):
-    """The whole scene as deterministic text for git: the render and scene settings, world,
-    materials, meshes, lights, cameras and objects, sorted by name. Every transform, mesh
-    vertex and face, material number, light and camera setting is in it; the same scene gives
-    the same bytes. with_geometry=False leaves mesh vertices and faces out (their counts and
-    geometry_sha256 stay), for a short file. A snapshot load reads format 1: mesh coordinates
-    and faces, Principled and Emission material numbers, lights, cameras, transforms, parents,
-    collections, hidden flags, world and render settings. Not in format 1: node graphs beyond
-    those shaders (only listed as nodes/images/linked), UV maps, modifiers and modifiers'
-    parameters (type and show flags are kept), animation, armatures and curves (listed by
-    type; loaded as an empty)."""
+    """The whole scene as deterministic text for git, format 2: the render and scene settings,
+    world, materials, meshes, lights, cameras, curves and objects, sorted by name. Every
+    transform, mesh vertex, face and UV map, material number, light and camera setting, curve
+    spline and keyframe is in it; the same scene gives the same bytes. with_geometry=False
+    leaves mesh vertices, faces and UV coordinates out (their counts and hashes stay), for a
+    short file. A snapshot load reads format 1 and 2:
+    - format 2 adds UV maps (layers with coordinates, active flags), curve data and splines
+      (POLY, NURBS, BEZIER with handles), keyframe animation of objects and their data
+      (curves of the actions, keys with interpolation and handles) and the parameters of the
+      common modifiers (Subsurf, Bevel, Mirror, Array, Solidify, Weld, Triangulate; object
+      pointers like mirror_object by name).
+    - format 1 snapshots load as before (without those parts).
+    Not in either: node graphs beyond Principled/Emission (only nodes/images/linked are
+    listed), UV maps other than the mesh's own, material/node/socket animation, shape keys,
+    armatures, fonts, and modifiers of other types than the ones named (type and show flags
+    are kept)."""
     return _snap_write(_scene_snapshot_data(with_geometry)) + "\n"
 
 
@@ -341,6 +552,143 @@ def _snap_make_material(name, info):
     mat.roughness = float(info.get("roughness", 0.5))
     mat.metallic = float(info.get("metallic", 0.0))
     return mat
+
+
+def _snap_load_curve(name, info, materials):
+    """Curve data from its snapshot entry: shape settings, materials and splines."""
+    data = bpy.data.curves.new(name, 'CURVE')
+    for key in _SNAPSHOT_CURVE_KEYS:
+        if key not in info or not hasattr(data, key):
+            continue
+        try:
+            setattr(data, key, info[key])
+        except (AttributeError, TypeError, ValueError):
+            pass
+    for mat_name in info.get("materials") or []:
+        data.materials.append(materials.get(mat_name) if mat_name else None)
+    for spline_info in info.get("splines") or []:
+        kind = spline_info.get("type", "POLY")
+        if kind not in ("POLY", "NURBS", "BEZIER"):
+            kind = "POLY"
+        spline = data.splines.new(kind)
+        points = spline_info.get("points") or []
+        if kind == 'BEZIER':
+            if points:
+                spline.bezier_points.add(len(points) - 1)
+            for point, values in zip(spline.bezier_points, points):
+                point.co = tuple(values.get("co") or [0.0, 0.0, 0.0])
+                point.handle_left = tuple(values.get("handle_left") or point.co)
+                point.handle_right = tuple(values.get("handle_right") or point.co)
+                for key in ("handle_left_type", "handle_right_type"):
+                    if key in values:
+                        try:
+                            setattr(point, key, values[key])
+                        except (AttributeError, TypeError, ValueError):
+                            pass
+                for key in ("tilt", "radius"):
+                    if key in values:
+                        try:
+                            setattr(point, key, float(values[key]))
+                        except (AttributeError, TypeError, ValueError):
+                            pass
+        else:
+            if points:
+                spline.points.add(len(points) - 1)
+            for point, values in zip(spline.points, points):
+                co = list(values.get("co") or [0.0, 0.0, 0.0, 1.0])
+                while len(co) < 4:
+                    co.append(1.0)
+                point.co = tuple(co[:4])
+                for key in ("tilt", "radius", "weight"):
+                    if key in values:
+                        try:
+                            setattr(point, key, float(values[key]))
+                        except (AttributeError, TypeError, ValueError):
+                            pass
+        for key in ("use_cyclic_u", "order_u", "resolution_u", "use_endpoint_u",
+                    "material_index"):
+            if key in spline_info:
+                try:
+                    setattr(spline, key, spline_info[key])
+                except (AttributeError, TypeError, ValueError):
+                    pass
+    return data
+
+
+def _snap_load_modifier(ob, info, objects):
+    """A modifier from its snapshot entry: type, show flags and parameters (format 2)."""
+    try:
+        mod = ob.modifiers.new(info.get("name") or info.get("type"), info.get("type"))
+    except (TypeError, RuntimeError):
+        return None
+    mod.show_render = bool(info.get("show_render", True))
+    mod.show_viewport = bool(info.get("show_viewport", True))
+    for key, value in (info.get("params") or {}).items():
+        if key in _SNAPSHOT_MODIFIER_OBJECTS:
+            target = objects.get(value) if value else None
+            if target is not None:
+                try:
+                    setattr(mod, key, target)
+                except (AttributeError, TypeError):
+                    pass
+            continue
+        try:
+            setattr(mod, key, tuple(value) if isinstance(value, list) else value)
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return mod
+
+
+def _snap_apply_curves(owner, entries):
+    """Insert the keyframes of snapshot curves on owner (object or its data)."""
+    for entry in entries:
+        path = entry.get("path")
+        index = int(entry.get("index", 0))
+        keys = sorted(entry.get("keys") or [], key=lambda item: item.get("frame", 0.0))
+        if not path or not keys:
+            continue
+        try:
+            owner.keyframe_insert(data_path=path, index=index,
+                                  frame=keys[0].get("frame", 0.0))
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            try:
+                # A scalar property (light energy, camera lens) takes index -1, not 0.
+                owner.keyframe_insert(data_path=path, index=-1,
+                                      frame=keys[0].get("frame", 0.0))
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                continue
+        curve = next((item for item in _fcurves(owner)
+                      if item.data_path == path and int(item.array_index) == index), None)
+        if curve is None:
+            continue
+        if entry.get("extrapolation"):
+            try:
+                curve.extrapolation = entry["extrapolation"]
+            except (AttributeError, TypeError, ValueError):
+                pass
+        points = curve.keyframe_points
+        points.clear()
+        for key in keys:
+            point = points.insert(key.get("frame", 0.0), key.get("value", 0.0))
+            for attr in ("interpolation", "easing", "handle_left_type", "handle_right_type",
+                         "type"):
+                if attr in key:
+                    try:
+                        setattr(point, attr, key[attr])
+                    except (AttributeError, TypeError, ValueError):
+                        pass
+            for attr in ("handle_left", "handle_right"):
+                if attr in key:
+                    try:
+                        setattr(point, attr, tuple(key[attr]))
+                    except (AttributeError, TypeError, ValueError):
+                        pass
+            for attr in ("amplitude", "back", "period"):
+                if attr in key:
+                    try:
+                        setattr(point, attr, float(key[attr]))
+                    except (AttributeError, TypeError, ValueError):
+                        pass
 
 
 def _snapshot_apply(data):
@@ -418,6 +766,29 @@ def _snapshot_apply(data):
                 poly.material_index = int(indices[index])
             if index < len(smooth):
                 poly.use_smooth = bool(smooth[index])
+        active_uv = active_render_uv = None
+        for layer_name in sorted(info.get("uv_layers") or {}):
+            layer_info = info["uv_layers"][layer_name]
+            rows = layer_info.get("uvs")
+            if rows is None:
+                continue
+            layer = mesh.uv_layers.new(name=layer_name)
+            flat = []
+            for row in rows:
+                for uv in row:
+                    flat.extend((float(uv[0]), float(uv[1])))
+            if len(flat) == len(layer.data) * 2:
+                layer.data.foreach_set("uv", flat)
+            if layer_info.get("active"):
+                active_uv = layer
+            if layer_info.get("active_render"):
+                active_render_uv = layer
+        for attr, layer in (("active", active_uv), ("active_render", active_render_uv)):
+            if layer is not None:
+                try:
+                    setattr(mesh.uv_layers, attr, layer)
+                except (AttributeError, TypeError, ValueError):
+                    pass
         meshes[name] = mesh
     lights = {}
     for name in sorted(data.get("lights") or {}):
@@ -443,6 +814,9 @@ def _snapshot_apply(data):
                 except (AttributeError, TypeError, ValueError):
                     pass
         cameras[name] = cam_data
+    curves = {}
+    for name in sorted(data.get("curves") or {}):
+        curves[name] = _snap_load_curve(name, data["curves"][name], materials)
     object_info = data.get("objects") or {}
     collections = {}
     for name in sorted({coll for info in object_info.values()
@@ -462,6 +836,8 @@ def _snapshot_apply(data):
             block = lights.get(reference) if reference else None
         elif kind == 'CAMERA':
             block = cameras.get(reference) if reference else None
+        elif kind == 'CURVE':
+            block = curves.get(reference) if reference else None
         ob = bpy.data.objects.new(name, block)
         ob.location = tuple(info.get("location") or [0.0, 0.0, 0.0])
         ob.rotation_mode = info.get("rotation_mode", "XYZ")
@@ -479,14 +855,6 @@ def _snapshot_apply(data):
                 collections[coll_name].objects.link(ob)
         if not ob.users_collection:
             scene.collection.objects.link(ob)
-        for mod_info in info.get("modifiers") or []:
-            try:
-                mod = ob.modifiers.new(mod_info.get("name") or mod_info.get("type"),
-                                       mod_info.get("type"))
-                mod.show_render = bool(mod_info.get("show_render", True))
-                mod.show_viewport = bool(mod_info.get("show_viewport", True))
-            except (TypeError, RuntimeError):
-                pass
         objects[name] = ob
     for name in sorted(object_info):
         parent_name = object_info[name].get("parent")
@@ -495,13 +863,25 @@ def _snapshot_apply(data):
             inverse = object_info[name].get("parent_inverse")
             if inverse:
                 objects[name].matrix_parent_inverse = Matrix([list(row) for row in inverse])
+    for name in sorted(object_info):
+        for mod_info in object_info[name].get("modifiers") or []:
+            _snap_load_modifier(objects[name], mod_info, objects)
+    for name in sorted(object_info):
+        ob = objects[name]
+        _snap_apply_curves(ob, object_info[name].get("animation") or [])
+        if ob.data is not None:
+            _snap_apply_curves(ob.data, object_info[name].get("data_animation") or [])
     camera_name = scene_info.get("camera")
     scene.camera = objects.get(camera_name) if camera_name else None
+    scene.frame_set(int(scene_info.get("current", scene.frame_start)))
     bpy.context.view_layer.update()
     line = "{:d} objects, {:d} meshes, {:d} materials".format(
         len(objects), len(meshes), len(materials))
+    if curves:
+        line += ", {:d} curves".format(len(curves))
     unsupported = sorted(name for name, info in object_info.items()
-                         if info.get("type") not in ("MESH", "LIGHT", "CAMERA", "EMPTY"))
+                         if info.get("type") not in
+                         ("MESH", "LIGHT", "CAMERA", "CURVE", "EMPTY"))
     if unsupported:
         line += "; {:d} of another type, loaded as empty: {:s}".format(
             len(unsupported), ", ".join(unsupported[:4]) +
@@ -510,8 +890,9 @@ def _snapshot_apply(data):
 
 
 def scene_snapshot_load(path):
-    """snapshot --load FILE: replace the scene with the snapshot in path (format 1 as
-    scene_snapshot writes it). Returns one line on what was built."""
+    """snapshot --load FILE: replace the scene with the snapshot in path. Reads format 2 (as
+    scene_snapshot writes it) and format 1 snapshots written earlier. Returns one line on
+    what was built."""
     import json
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -520,8 +901,10 @@ def scene_snapshot_load(path):
     except ValueError as ex:
         raise ValueError("{:s}: not a JSON snapshot ({:s})".format(
             os.path.basename(path), str(ex)))
-    if not isinstance(data, dict) or data.get("format") != _SNAPSHOT_FORMAT:
-        raise ValueError("{:s}: not a snapshot (need format \"{:s}\", not {!r})".format(
-            os.path.basename(path), _SNAPSHOT_FORMAT,
-            data.get("format") if isinstance(data, dict) else type(data).__name__))
+    if not isinstance(data, dict) or data.get("format") not in _SNAPSHOT_FORMATS:
+        raise ValueError("{:s}: not a snapshot (need format \"{:s}\" or \"{:s}\", not {!r})"
+                         .format(os.path.basename(path), _SNAPSHOT_FORMATS[0],
+                                 _SNAPSHOT_FORMATS[1],
+                                 data.get("format") if isinstance(data, dict)
+                                 else type(data).__name__))
     return _snapshot_apply(data)

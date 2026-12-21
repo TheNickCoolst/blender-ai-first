@@ -15,10 +15,12 @@ streng nacheinander.
 - **Idee 208 (Cloud-Rendering mit Kaggle-T4):** wartet auf einen Kaggle-API-Schlüssel
   (siehe „Braucht deine Entscheidung“).
 - **Idee 210 (Snapshot):** gebaut als `snapshot [FILE]` / `snapshot --load FILE`
-  (`kit_93_snapshot.py`). Format 1 hat Meshes, Materialien (Principled/Emission), Lichter,
-  Kameras, Transforms, Welt und Render-Einstellungen; Node-Graphen darüber hinaus, UVs,
-  Modifier-Parameter, Animation, Armaturen und Kurven stehen nur als Hinweis darin (Grenzen
-  im Docstring von `scene_snapshot()`).
+  (`kit_93_snapshot.py`). Format 2 schreibt Meshes mit UV-Maps, Materialien
+  (Principled/Emission), Lichter, Kameras, Kurven (POLY/NURBS/BEZIER), Keyframe-Animationen
+  von Objekten und ihren Daten, Parameter von Subsurf/Bevel/Mirror/Array/Solidify/Weld/
+  Triangulate, Transforms, Welt und Render-Einstellungen; Format-1-Snapshots lädt `--load`
+  weiter. Grenzen: Node-Graphen über Principled/Emission, Material-/Socket-Animation, Shape
+  Keys, Armaturen, Schriften, andere Modifier-Typen (Docstring von `scene_snapshot()`).
 - **`kit.py` ist geteilt:** `kit.py` lädt die Teile `kit_00_reference.py` bis `kit_95_api.py`
   (ohne Blender in eigenem Namespace, in Blender schickt `clientlib.py` die Teile). PR #8
   (alter Draft) ist damit erledigt und kann geschlossen werden.

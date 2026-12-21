@@ -578,8 +578,9 @@ Rain, snow, clouds: help outdoors.
   scene [--diff NAME] [--text FILE]   the scene in short; --diff: changes since checkpoint NAME
       or a --text FILE; --text: a line per object and material, for git
   snapshot [FILE] [--load FILE] [--no-geometry]   the whole scene as deterministic text for
-      git: sorted objects, transforms, meshes, materials, lights, cameras, world, render
-      settings; --load: replace the scene with a snapshot; --no-geometry: mesh hash only
+      git: sorted objects, transforms, meshes (UV maps too), materials, lights, cameras,
+      curves, keyframes, modifiers, world, render settings; --load: replace the scene with a
+      snapshot (format 1 or 2); --no-geometry: mesh counts and hashes, no vertices or faces
   diff-tokens A B [--context N] [--max-tokens N] [--json]   two files as text, unified, with
       what the change costs in tokens (-taken +added; a token is a character here); a file or -
       for stdin; --context: lines around each change (3); --json: the numbers alone
