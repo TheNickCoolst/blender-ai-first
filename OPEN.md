@@ -14,8 +14,11 @@ streng nacheinander.
 
 - **Idee 208 (Cloud-Rendering mit Kaggle-T4):** wartet auf einen Kaggle-API-Schlüssel
   (siehe „Braucht deine Entscheidung“).
-- **Idee 210 (die Szene als git-freundliches Textformat):** noch nicht gebaut; `scene.yaml`
-  und `build` decken Szenen-Rezepte ab, ein vollständiger Text-Export der Szene fehlt.
+- **Idee 210 (Snapshot):** gebaut als `snapshot [FILE]` / `snapshot --load FILE`
+  (`kit_93_snapshot.py`). Format 1 hat Meshes, Materialien (Principled/Emission), Lichter,
+  Kameras, Transforms, Welt und Render-Einstellungen; Node-Graphen darüber hinaus, UVs,
+  Modifier-Parameter, Animation, Armaturen und Kurven stehen nur als Hinweis darin (Grenzen
+  im Docstring von `scene_snapshot()`).
 - **`kit.py` ist geteilt:** `kit.py` lädt die Teile `kit_00_reference.py` bis `kit_95_api.py`
   (ohne Blender in eigenem Namespace, in Blender schickt `clientlib.py` die Teile). PR #8
   (alter Draft) ist damit erledigt und kann geschlossen werden.
