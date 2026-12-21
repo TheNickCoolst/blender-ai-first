@@ -939,6 +939,189 @@ def test_format2(directory):
           show(loaded) + show(exported))
 
 
+def test_format2_nodes_drivers(directory):
+    # --- More modifiers: BOOLEAN, DISPLACE, CAST, DECIMATE, REMESH, SIMPLE_DEFORM ---
+    build([
+        "pbr('A', '#88ccff')",
+        "box = add('cube', 'A', 'Box')",
+        "target = add('cube', 'A', 'Target', loc=(3, 0, 0))",
+        "bm = box.modifiers.new('Bool', 'BOOLEAN')",
+        "bm.operation = 'DIFFERENCE'",
+        "bm.object = target",
+        "bm.solver = 'EXACT'",
+        "bm.use_hole_tolerant = True",
+        "bm.double_threshold = 0.001",
+        "dm = box.modifiers.new('Disp', 'DISPLACE')",
+        "dm.strength = 0.5",
+        "dm.mid_level = 0.25",
+        "dm.direction = 'Z'",
+        "dm.space = 'LOCAL'",
+        "cm = box.modifiers.new('Cast', 'CAST')",
+        "cm.cast_type = 'SPHERE'",
+        "cm.factor = 0.7",
+        "cm.radius = 1.2",
+        "cm.size = 2.0",
+        "cm.use_x = True",
+        "cm.use_y = False",
+        "cm.use_z = True",
+        "cm.object = target",
+        "dec = box.modifiers.new('Dec', 'DECIMATE')",
+        "dec.decimate_type = 'COLLAPSE'",
+        "dec.ratio = 0.3",
+        "dec.iterations = 2",
+        "dec.use_symmetry = True",
+        "dec.symmetry_axis = 'X'",
+        "dec.angle_limit = 0.5",
+        "rem = box.modifiers.new('Rem', 'REMESH')",
+        "rem.mode = 'SMOOTH'",
+        "rem.octree_depth = 4",
+        "rem.scale = 0.9",
+        "rem.threshold = 0.3",
+        "rem.use_remove_disconnected = True",
+        "rem.use_smooth_shade = True",
+        "sd = box.modifiers.new('Simple', 'SIMPLE_DEFORM')",
+        "sd.deform_method = 'BEND'",
+        "sd.deform_axis = 'Z'",
+        "sd.angle = 0.5",
+        "sd.factor = 0.25",
+        "sd.limits = [0.0, 1.0]",
+        "sd.origin = target",
+        "sd.lock_x = True",
+    ])
+    result = cli("snapshot", "out/moremods.json")
+    text = text_of("out/moremods.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    mods = {mod.get("name"): mod.get("params", {}) for mod in
+            data.get("objects", {}).get("Box", {}).get("modifiers", [])}
+    check("more modifiers: export params",
+          result[0] == 0 and mods.get("Bool", {}).get("operation") == "DIFFERENCE" and
+          mods.get("Bool", {}).get("solver") == "EXACT" and
+          mods.get("Bool", {}).get("use_hole_tolerant") is True and
+          mods.get("Disp", {}).get("strength") == 0.5 and
+          mods.get("Disp", {}).get("mid_level") == 0.25 and
+          mods.get("Disp", {}).get("direction") == "Z" and
+          mods.get("Cast", {}).get("cast_type") == "SPHERE" and
+          mods.get("Cast", {}).get("factor") == 0.7 and
+          mods.get("Cast", {}).get("object") == "Target" and
+          mods.get("Dec", {}).get("decimate_type") == "COLLAPSE" and
+          mods.get("Dec", {}).get("ratio") == 0.3 and
+          mods.get("Rem", {}).get("mode") == "SMOOTH" and
+          mods.get("Rem", {}).get("octree_depth") == 4 and
+          mods.get("Simple", {}).get("deform_method") == "BEND" and
+          mods.get("Simple", {}).get("origin") == "Target", repr(mods)[:500])
+    again = cli("snapshot", "out/moremods2.json")
+    check("more modifiers: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/moremods2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/moremods.json")
+    back = cli("snapshot", "out/moremods-back.json")
+    check("more modifiers: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/moremods-back.json") == text,
+          show(loaded) + show(back))
+
+    # --- Material node graph, socket animation, material driver ---
+    build([
+        "pbr('Paint', '#cc3344')",
+        "box = add('cube', 'Paint', 'Box')",
+        "mat = bpy.data.materials['Paint']",
+        "tree = mat.node_tree",
+        "ramp = tree.nodes.new('ShaderNodeValToRGB')",
+        "ramp.location = (-200, 0)",
+        "mix = tree.nodes.new('ShaderNodeMixRGB')",
+        "mix.location = (-100, 0)",
+        "bsdf = tree.nodes['Principled BSDF']",
+        "tree.links.new(ramp.outputs['Color'], mix.inputs['Color1'])",
+        "tree.links.new(mix.outputs['Color'], bsdf.inputs['Base Color'])",
+        "ramp.color_ramp.elements[1].color = (0, 1, 0, 1)",
+        "mix.inputs['Fac'].default_value = 0.35",
+        "bsdf.inputs['Roughness'].default_value = 0.1",
+        "tree.keyframe_insert(data_path='nodes[\"Principled BSDF\"].inputs[2].default_value', frame=1)",
+        "fc = mat.driver_add('diffuse_color', 0)",
+        "fc.driver.expression = '0.5'",
+    ])
+    result = cli("snapshot", "out/nodes.json")
+    text = text_of("out/nodes.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    mat_info = data.get("materials", {}).get("Paint", {})
+    graph = mat_info.get("node_graph") or {}
+    nodes = graph.get("nodes") or []
+    links = graph.get("links") or []
+    mix_node = next((n for n in nodes if "Mix" in n.get("name", "")), {})
+    check("material node graph: nodes, links and socket values",
+          result[0] == 0 and len(nodes) >= 4 and len(links) == 3 and
+          (mix_node.get("inputs", {}).get("Factor") == 0.35 or
+           mix_node.get("inputs", {}).get("Fac") == 0.35) and
+          mat_info.get("node_tree_animation") and
+          mat_info.get("drivers"), repr(graph)[:400])
+    again = cli("snapshot", "out/nodes2.json")
+    check("material node graph: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/nodes2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/nodes.json")
+    back = cli("snapshot", "out/nodes-back.json")
+    check("material node graph: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/nodes-back.json") == text,
+          show(loaded) + show(back))
+
+    # --- Constraints, drivers and shape key drivers ---
+    build([
+        "pbr('A', '#88ccff')",
+        "box = add('cube', 'A', 'Box')",
+        "target = add('cube', 'A', 'Target', loc=(3, 0, 0))",
+        "con = box.constraints.new('COPY_LOCATION')",
+        "con.name = 'CopyLoc'",
+        "con.target = target",
+        "con.use_offset = True",
+        "con.target_space = 'WORLD'",
+        "con.owner_space = 'LOCAL'",
+        "con.head_tail = 0.5",
+        "fc = box.driver_add('constraints[\"CopyLoc\"].influence')",
+        "fc.driver.expression = '0.75'",
+        "box.shape_key_add(name='Basis', from_mix=False)",
+        "smile = box.shape_key_add(name='Smile', from_mix=False)",
+        "skfc = smile.driver_add('value')",
+        "skfc.driver.expression = '0.5'",
+    ])
+    result = cli("snapshot", "out/drivers.json")
+    text = text_of("out/drivers.json") if result[0] == 0 else ""
+    data = json.loads(text) if text else {}
+    box_info = data.get("objects", {}).get("Box", {})
+    cons = box_info.get("constraints") or []
+    drivers = box_info.get("drivers") or []
+    # shape key drivers are stored under the mesh's shape_keys.animation? Actually _snap_drivers(keys) stores under shape_keys["drivers"].
+    check("constraints and drivers: export",
+          result[0] == 0 and cons and cons[0].get("use_offset") is True and
+          cons[0].get("target") == "Target" and cons[0].get("target_space") == "WORLD" and
+          cons[0].get("head_tail") == 0.5 and
+          drivers and drivers[0].get("expression") == "0.75", repr(cons)[:300])
+    again = cli("snapshot", "out/drivers2.json")
+    check("constraints and drivers: the same scene gives the same bytes",
+          again[0] == 0 and text_of("out/drivers2.json") == text, show(again))
+    loaded = cli("snapshot", "--load", "out/drivers.json")
+    back = cli("snapshot", "out/drivers-back.json")
+    check("constraints and drivers: round trip, byte for byte",
+          loaded[0] == 0 and back[0] == 0 and text_of("out/drivers-back.json") == text,
+          show(loaded) + show(back))
+    result = cli("run", "-c", "box = bpy.data.objects['Box']\n"
+                 "con = box.constraints['CopyLoc']\n"
+                 "result = [con.use_offset, con.target.name, con.target_space, con.head_tail, "
+                 "box.animation_data.drivers[0].driver.expression, "
+                 "[sk.name for sk in box.data.shape_keys.key_blocks], "
+                 "box.data.shape_keys.key_blocks['Smile'].driver_add('value') is not None]")
+    # the last driver_add would create a duplicate; instead query animation_data of the Key
+    result = cli("run", "-c", "box = bpy.data.objects['Box']\n"
+                 "key = box.data.shape_keys\n"
+                 "result = [box.constraints['CopyLoc'].use_offset, "
+                 "box.constraints['CopyLoc'].target.name, "
+                 "box.constraints['CopyLoc'].target_space, "
+                 "box.constraints['CopyLoc'].head_tail, "
+                 "[d.driver.expression for d in box.animation_data.drivers], "
+                 "[d.driver.expression for d in key.animation_data.drivers]]")
+    values = json.loads(result[1]) if result[0] == 0 and result[1].strip() else None
+    check("constraints and drivers: loaded values",
+          values is not None and values[0] is True and values[1] == "Target" and
+          values[2] == "WORLD" and values[3] == 0.5 and
+          values[4] == ["0.75"] and values[5] == ["0.5"], show(result))
+
+
 def main():
     blender = blender_path()
     here = os.getcwd()
@@ -951,7 +1134,7 @@ def main():
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, _session = harness.start(blender, directory)
         try:
-            for test in (test_snapshot, test_format2):
+            for test in (test_snapshot, test_format2, test_format2_nodes_drivers):
                 try:
                     test(directory)
                 except (RuntimeError, OSError, ValueError, KeyError, TypeError) as ex:

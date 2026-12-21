@@ -30,9 +30,28 @@ _SNAPSHOT_MODIFIER_PROPS = {
     "ARMATURE": ("object", "use_vertex_groups", "use_bone_envelopes",
                  "use_deform_preserve_volume", "use_multi_modifier", "vertex_group",
                  "invert_vertex_group"),
+    "BOOLEAN": ("object", "collection", "operation", "operand_type", "double_threshold",
+                "solver", "use_self", "use_hole_tolerant", "material_mode", "debug_options"),
+    "DISPLACE": ("vertex_group", "invert_vertex_group", "mid_level", "strength", "direction",
+                 "space", "texture_coords", "uv_layer", "texture_coords_object",
+                 "texture_coords_bone"),
+    "CAST": ("cast_type", "object", "invert_vertex_group", "use_x", "use_y", "use_z",
+             "use_radius_as_size", "use_transform", "factor", "radius", "size",
+             "vertex_group"),
+    "DECIMATE": ("decimate_type", "ratio", "iterations", "angle_limit", "vertex_group",
+                 "invert_vertex_group", "use_collapse_triangulate", "use_symmetry",
+                 "symmetry_axis", "vertex_group_factor", "use_dissolve_boundaries",
+                 "delimit", "face_count"),
+    "REMESH": ("mode", "scale", "threshold", "octree_depth", "sharpness", "voxel_size",
+               "adaptivity", "use_remove_disconnected", "use_smooth_shade"),
+    "SIMPLE_DEFORM": ("deform_method", "vertex_group", "deform_axis", "origin", "factor",
+                      "angle", "limits", "lock_x", "lock_y", "lock_z",
+                      "invert_vertex_group"),
 }
 # Modifier parameters that point to an object, by that object's name in the snapshot.
-_SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve", "object")
+_SNAPSHOT_MODIFIER_OBJECTS = ("mirror_object", "offset_object", "curve", "object",
+                             "origin", "texture_coords_object")
+_SNAPSHOT_MODIFIER_COLLECTIONS = ("collection",)
 # Extra fields of an armature bone kept beside head, tail, roll, parent and the two
 # use_connect/use_deform flags.
 _SNAPSHOT_BONE_KEYS = ("use_inherit_rotation", "use_local_location", "use_envelope_multiply",
@@ -112,9 +131,122 @@ def _snap_scalar(value):
     raise TypeError("not a snapshot value: {!r}".format(value))
 
 
+def _snap_socket_value(socket):
+    """The default value of a node socket, rounded, or None when it has none."""
+    try:
+        value = socket.default_value
+    except (AttributeError, TypeError):
+        return None
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, str):
+        return value
+    if hasattr(value, "__len__") and not isinstance(value, (str, bytes)):
+        try:
+            sequence = list(value)
+        except TypeError:
+            sequence = None
+        if sequence is not None and len(sequence) > 1:
+            result = []
+            for item in sequence:
+                if isinstance(item, bool):
+                    result.append(bool(item))
+                elif isinstance(item, float):
+                    result.append(_snap_round(item))
+                elif isinstance(item, int):
+                    result.append(int(item))
+                else:
+                    result.append(item)
+            return result
+    if isinstance(value, (tuple, list)):
+        result = []
+        for item in value:
+            if isinstance(item, bool):
+                result.append(bool(item))
+            elif isinstance(item, float):
+                result.append(_snap_round(item))
+            elif isinstance(item, int):
+                result.append(int(item))
+            else:
+                result.append(item)
+        return result
+    if isinstance(value, float):
+        return _snap_round(value)
+    if isinstance(value, int):
+        return int(value)
+    return None
+
+
+def _snap_node_graph(tree):
+    """A material's node tree: nodes with their type, location, properties and socket
+    default values, plus the links between their sockets."""
+    if tree is None or not len(tree.nodes):
+        return None
+    node_infos = []
+    for node in sorted(tree.nodes, key=lambda item: item.name):
+        info = {"name": node.name, "type": node.type,
+                "bl_idname": node.bl_idname, "label": node.label,
+                "location": [_snap_round(node.location.x), _snap_round(node.location.y)],
+                "mute": bool(node.mute), "hide": bool(node.hide)}
+        inputs = {}
+        for socket in node.inputs:
+            value = _snap_socket_value(socket)
+            if value is not None:
+                inputs[socket.name] = value
+        if inputs:
+            info["inputs"] = inputs
+        properties = {}
+        for prop in node.bl_rna.properties:
+            ident = prop.identifier
+            if ident in ("rna_type",) or getattr(prop, "is_readonly", False):
+                continue
+            if prop.type not in ("BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"):
+                continue
+            try:
+                value = getattr(node, ident)
+            except (AttributeError, TypeError):
+                continue
+            if isinstance(value, (bpy.types.bpy_prop_collection, bpy.types.bpy_prop_array)):
+                continue
+            if isinstance(value, bpy.types.ID) or hasattr(value, "bl_rna") and not isinstance(
+                    value, (bool, int, float, str)):
+                if getattr(value, "name", None) is not None:
+                    properties[ident] = value.name
+                continue
+            if isinstance(value, (tuple, list)):
+                properties[ident] = [_snap_round(item) if isinstance(item, float) else
+                                     (bool(item) if isinstance(item, bool) else item)
+                                     for item in value]
+            elif isinstance(value, float):
+                properties[ident] = _snap_round(value)
+            elif isinstance(value, bool):
+                properties[ident] = bool(value)
+            elif isinstance(value, int):
+                properties[ident] = int(value)
+            elif isinstance(value, str):
+                properties[ident] = value
+        if properties:
+            info["properties"] = properties
+        if hasattr(node, "image") and node.image is not None:
+            info["image"] = (node.image.filepath or node.image.name)
+        if hasattr(node, "node_tree") and node.node_tree is not None:
+            info["node_tree"] = node.node_tree.name
+        node_infos.append(info)
+    links = []
+    for link in tree.links:
+        links.append({"from_node": link.from_node.name,
+                      "from_socket": link.from_socket.name,
+                      "to_node": link.to_node.name,
+                      "to_socket": link.to_socket.name})
+    links.sort(key=lambda item: (item["to_node"], item["to_socket"],
+                                 item["from_node"], item["from_socket"]))
+    return {"nodes": node_infos, "links": links}
+
+
 def _snap_material(mat):
-    """A material for the text: its shader and its numbers, its linked inputs, node types and
-    images. The node graph itself is only summarised (the nodes and links as facts)."""
+    """A material: its shader summary, its full node graph, animations and drivers."""
     import os
     tree = mat.node_tree if bpy.app.version >= (5, 0, 0) or mat.use_nodes else None
     nodes = sorted({node.type for node in tree.nodes}) if tree else []
@@ -126,6 +258,23 @@ def _snap_material(mat):
     emission = next((node for node in tree.nodes if node.type == 'EMISSION'),
                     None) if tree else None
     info = {"nodes": nodes, "images": images}
+    node_graph = _snap_node_graph(tree)
+    if node_graph is not None:
+        info["node_graph"] = node_graph
+    animation = _snap_curves(mat)
+    if animation:
+        info["animation"] = animation
+    if tree is not None:
+        tree_animation = _snap_curves(tree)
+        if tree_animation:
+            info["node_tree_animation"] = tree_animation
+    drivers = _snap_drivers(mat)
+    if drivers:
+        info["drivers"] = drivers
+    if tree is not None:
+        tree_drivers = _snap_drivers(tree)
+        if tree_drivers:
+            info["node_tree_drivers"] = tree_drivers
     if principled is not None:
         def number(name, default=0.0):
             socket = principled.inputs.get(name)
@@ -274,6 +423,9 @@ def _snap_shape_keys(mesh, order, geometry):
     animation = _snap_curves(keys)
     if animation:
         info["animation"] = animation
+    drivers = _snap_drivers(keys)
+    if drivers:
+        info["drivers"] = drivers
     return info
 
 
@@ -346,6 +498,65 @@ def _snap_point(point):
             value = getattr(point, key)
             info[key] = value if isinstance(value, str) else _snap_round(value)
     return info
+
+
+def _snap_constraint(con):
+    """A constraint with its basic and type-specific fields; pointer targets become names."""
+    info = {"type": con.type}
+    for prop in con.bl_rna.properties:
+        ident = prop.identifier
+        if ident == "rna_type" or getattr(prop, "is_readonly", False):
+            continue
+        if prop.type not in ("BOOLEAN", "INT", "FLOAT", "STRING", "ENUM", "POINTER"):
+            continue
+        try:
+            value = getattr(con, ident)
+        except (AttributeError, TypeError):
+            continue
+        if isinstance(value, bpy.types.ID) or (hasattr(value, "bl_rna") and not isinstance(
+                value, (bool, int, float, str))):
+            info[ident] = value.name if getattr(value, "name", None) is not None else None
+            continue
+        if isinstance(value, (tuple, list)):
+            info[ident] = [_snap_round(item) if isinstance(item, float) else
+                           (bool(item) if isinstance(item, bool) else item)
+                           for item in value]
+        elif isinstance(value, float):
+            info[ident] = _snap_round(value)
+        elif isinstance(value, bool):
+            info[ident] = bool(value)
+        elif isinstance(value, int):
+            info[ident] = int(value)
+        elif isinstance(value, str):
+            info[ident] = value
+    if "name" not in info:
+        info["name"] = con.name
+    return info
+
+
+def _snap_drivers(owner):
+    """The drivers of an ID as path, index, expression and variables with their targets."""
+    anim = getattr(owner, "animation_data", None)
+    if anim is None or not getattr(anim, "drivers", None):
+        return []
+    result = []
+    for curve in anim.drivers:
+        driver = curve.driver
+        variables = []
+        for variable in driver.variables:
+            targets = []
+            for target in variable.targets:
+                targets.append({"id_type": target.id_type,
+                                "id": target.id.name if target.id is not None else None,
+                                "data_path": target.data_path,
+                                "bone_target": target.bone_target,
+                                "transform_type": target.transform_type})
+            variables.append({"name": variable.name, "type": variable.type,
+                             "targets": targets})
+        result.append({"path": curve.data_path, "index": int(curve.array_index),
+                       "expression": driver.expression, "variables": variables})
+    result.sort(key=lambda item: (item["path"], item["index"]))
+    return result
 
 
 def _snap_curves(owner):
@@ -514,25 +725,7 @@ def _snap_pose(ob):
         scale = _snap_vec(pb.scale)
         if scale != [1.0, 1.0, 1.0]:
             entry["scale"] = scale
-        constraints = []
-        for con in pb.constraints:
-            item = {}
-            for key in _SNAPSHOT_CONSTRAINT_KEYS:
-                if key == "type":
-                    item[key] = str(con.type)
-                    continue
-                if not hasattr(con, key):
-                    continue
-                value = getattr(con, key)
-                if key == "target":
-                    item[key] = value.name if value is not None else None
-                elif key == "influence":
-                    item[key] = _snap_round(value)
-                elif key == "mute":
-                    item[key] = bool(value)
-                elif isinstance(value, str):
-                    item[key] = value
-            constraints.append(item)
+        constraints = [_snap_constraint(con) for con in pb.constraints]
         if constraints:
             entry["constraints"] = constraints
         if entry:
@@ -602,6 +795,9 @@ def _snap_object(ob, master=None, geometry=True):
         pose = _snap_pose(ob)
         if pose:
             info["pose"] = pose
+    constraints = [_snap_constraint(c) for c in ob.constraints]
+    if constraints:
+        info["constraints"] = constraints
     return info
 
 
@@ -683,10 +879,16 @@ def _scene_snapshot_data(with_geometry=True):
         animation = _snap_curves(ob)
         if animation:
             info["animation"] = animation
+        drivers = _snap_drivers(ob)
+        if drivers:
+            info["drivers"] = drivers
         if ob.data is not None:
             data_animation = _snap_curves(ob.data)
             if data_animation:
                 info["data_animation"] = data_animation
+            data_drivers = _snap_drivers(ob.data)
+            if data_drivers:
+                info["data_drivers"] = data_drivers
         objects[ob.name] = info
     data = {
         "format": _SNAPSHOT_FORMAT,
@@ -752,7 +954,107 @@ def aif_scene_snapshot(path, geometry=True):
         len(text.encode("utf-8")))
 
 
-def _snap_make_material(name, info):
+def _snap_load_node_graph(tree, graph, materials):
+    """Rebuild a material's node tree from its snapshot node graph."""
+    import os
+    if tree is None or not graph:
+        return
+    for node in list(tree.nodes):
+        tree.nodes.remove(node)
+    name_map = {}
+    for node_info in sorted(graph.get("nodes") or [], key=lambda item: item.get("name", "")):
+        bl_idname = node_info.get("bl_idname") or node_info.get("type")
+        if not bl_idname:
+            continue
+        try:
+            node = tree.nodes.new(bl_idname)
+        except (TypeError, RuntimeError, ValueError):
+            continue
+        desired = node_info.get("name")
+        if desired:
+            try:
+                node.name = desired
+            except (AttributeError, TypeError, ValueError):
+                pass
+        name_map[desired or node.name] = node.name
+        if "location" in node_info:
+            try:
+                node.location = tuple(float(value) for value in node_info["location"])
+            except (TypeError, ValueError):
+                pass
+        for key in ("label",):
+            if key in node_info:
+                try:
+                    setattr(node, key, node_info[key])
+                except (AttributeError, TypeError, ValueError):
+                    pass
+        for key in ("mute", "hide"):
+            if key in node_info:
+                try:
+                    setattr(node, key, bool(node_info[key]))
+                except (AttributeError, TypeError, ValueError):
+                    pass
+        for key, value in (node_info.get("properties") or {}).items():
+            if not hasattr(node, key):
+                continue
+            try:
+                if isinstance(value, list):
+                    setattr(node, key, tuple(value))
+                else:
+                    setattr(node, key, value)
+            except (AttributeError, TypeError, ValueError):
+                pass
+        for socket_name, value in (node_info.get("inputs") or {}).items():
+            socket = node.inputs.get(socket_name)
+            if socket is None:
+                continue
+            try:
+                if isinstance(value, list):
+                    socket.default_value = tuple(value)
+                else:
+                    socket.default_value = value
+            except (AttributeError, TypeError, ValueError):
+                pass
+        if "image" in node_info and hasattr(node, "image"):
+            path = node_info["image"]
+            image = bpy.data.images.get(os.path.basename(path)) if path else None
+            if image is None and path:
+                image = bpy.data.images.get(path)
+            if image is None and path and os.path.isfile(path):
+                try:
+                    image = bpy.data.images.load(path, check_existing=True)
+                except (RuntimeError, OSError):
+                    image = None
+            if image is not None:
+                try:
+                    node.image = image
+                except (AttributeError, TypeError):
+                    pass
+        if "node_tree" in node_info and hasattr(node, "node_tree"):
+            node_tree = bpy.data.node_groups.get(node_info["node_tree"])
+            if node_tree is not None:
+                try:
+                    node.node_tree = node_tree
+                except (AttributeError, TypeError):
+                    pass
+    for link_info in graph.get("links") or []:
+        from_node = tree.nodes.get(name_map.get(link_info.get("from_node"),
+                                               link_info.get("from_node")))
+        to_node = tree.nodes.get(name_map.get(link_info.get("to_node"),
+                                             link_info.get("to_node")))
+        if from_node is None or to_node is None:
+            continue
+        from_socket = from_node.outputs.get(link_info.get("from_socket"))
+        to_socket = to_node.inputs.get(link_info.get("to_socket"))
+        if from_socket is None or to_socket is None:
+            continue
+        try:
+            tree.links.new(from_socket, to_socket)
+        except (TypeError, RuntimeError):
+            pass
+
+
+def _snap_make_material(name, info, materials=None):
     """A material from its snapshot entry: Emission or Principled with those numbers."""
     mat, tree = material(name)
     color = info.get("color") or [0.8, 0.8, 0.8, 1.0]
@@ -763,6 +1065,8 @@ def _snap_make_material(name, info):
         output = tree.nodes.new("ShaderNodeOutputMaterial")
         tree.links.new(node.outputs[0], output.inputs[0])
         mat.diffuse_color = tuple(color)
+        if info.get("node_graph"):
+            _snap_load_node_graph(tree, info["node_graph"], materials)
         return mat
     node = tree.nodes.new("ShaderNodeBsdfPrincipled")
     node.inputs["Base Color"].default_value = tuple(color)
@@ -780,6 +1084,8 @@ def _snap_make_material(name, info):
     mat.diffuse_color = tuple(color)
     mat.roughness = float(info.get("roughness", 0.5))
     mat.metallic = float(info.get("metallic", 0.0))
+    if info.get("node_graph"):
+        _snap_load_node_graph(tree, info["node_graph"], materials)
     return mat
 
 
@@ -939,6 +1245,58 @@ def _snap_load_vertex_groups(ob, info):
                 pass
 
 
+def _snap_load_constraints(owner, constraints_info, objects):
+    """Recreate the constraints of an object or pose bone from snapshot entries."""
+    for con_info in constraints_info or []:
+        kind = con_info.get("type")
+        if not kind:
+            continue
+        try:
+            con = owner.constraints.new(kind)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            continue
+        for key, value in con_info.items():
+            if key == "type":
+                continue
+            if key == "name":
+                try:
+                    con.name = value
+                except (AttributeError, TypeError, ValueError):
+                    pass
+                continue
+            if not hasattr(con, key):
+                continue
+            if isinstance(value, str):
+                target = None
+                if objects is not None:
+                    target = objects.get(value)
+                if target is None:
+                    target = bpy.data.collections.get(value)
+                if target is None:
+                    target = bpy.data.textures.get(value)
+                if target is None:
+                    target = bpy.data.armatures.get(value)
+                if target is not None:
+                    try:
+                        setattr(con, key, target)
+                        continue
+                    except (AttributeError, TypeError, ValueError):
+                        pass
+            try:
+                if isinstance(value, list):
+                    setattr(con, key, tuple(value))
+                elif isinstance(value, bool):
+                    setattr(con, key, bool(value))
+                elif isinstance(value, int) and not isinstance(value, bool):
+                    setattr(con, key, int(value))
+                elif isinstance(value, float):
+                    setattr(con, key, float(value))
+                else:
+                    setattr(con, key, value)
+            except (AttributeError, TypeError, ValueError):
+                pass
+
+
 def _snap_load_pose(ob, pose_info, objects):
     """Set the stored pose bone transforms, rotation modes and basic constraints."""
     if ob.type != 'ARMATURE' or ob.pose is None or not pose_info:
@@ -961,40 +1319,10 @@ def _snap_load_pose(ob, pose_info, objects):
                 setattr(pb, key, tuple(float(value) for value in entry[key]))
             except (AttributeError, TypeError, ValueError):
                 pass
-        for con_info in entry.get("constraints") or []:
-            kind = con_info.get("type")
-            if not kind:
-                continue
-            try:
-                con = pb.constraints.new(kind)
-            except (AttributeError, RuntimeError, TypeError, ValueError):
-                continue
-            for key in _SNAPSHOT_CONSTRAINT_KEYS:
-                if key == "type" or key not in con_info:
-                    continue
-                value = con_info[key]
-                if key == "target":
-                    target = objects.get(value) if value else None
-                    if target is not None:
-                        try:
-                            con.target = target
-                        except (AttributeError, TypeError):
-                            pass
-                    continue
-                if not hasattr(con, key):
-                    continue
-                try:
-                    if key == "influence":
-                        setattr(con, key, float(value))
-                    elif key == "mute":
-                        setattr(con, key, bool(value))
-                    else:
-                        setattr(con, key, str(value))
-                except (AttributeError, TypeError, ValueError):
-                    pass
+        _snap_load_constraints(pb, entry.get("constraints") or [], objects)
 
 
-def _snap_load_shape_keys(ob, info):
+def _snap_load_shape_keys(ob, info, objects=None):
     """Add the shape keys of a mesh object: reference block first, then each relative key
     with its deltas applied to the reference coordinates and its settings and animation."""
     sk = info.get("shape_keys")
@@ -1065,6 +1393,7 @@ def _snap_load_shape_keys(ob, info):
             except (AttributeError, TypeError):
                 pass
     _snap_apply_curves(keys, sk.get("animation") or [])
+    _snap_apply_drivers(keys, sk.get("drivers") or [], objects)
     return keys
 
 
@@ -1079,6 +1408,14 @@ def _snap_load_modifier(ob, info, objects):
     for key, value in (info.get("params") or {}).items():
         if key in _SNAPSHOT_MODIFIER_OBJECTS:
             target = objects.get(value) if value else None
+            if target is not None:
+                try:
+                    setattr(mod, key, target)
+                except (AttributeError, TypeError):
+                    pass
+            continue
+        if key in _SNAPSHOT_MODIFIER_COLLECTIONS:
+            target = bpy.data.collections.get(value) if value else None
             if target is not None:
                 try:
                     setattr(mod, key, target)
@@ -1155,6 +1492,112 @@ def _snap_apply_curves(owner, entries):
                     try:
                         setattr(point, attr, float(key[attr]))
                     except (AttributeError, TypeError, ValueError):
+                        pass
+
+
+def _snap_apply_drivers(owner, entries, objects=None):
+    """Recreate the drivers of an ID from snapshot entries."""
+    if not entries:
+        return
+    anim = getattr(owner, "animation_data", None)
+    if anim is None:
+        try:
+            owner.animation_data_create()
+            anim = owner.animation_data
+        except (AttributeError, RuntimeError, TypeError):
+            return
+    for entry in entries:
+        path = entry.get("path")
+        if not path:
+            continue
+        index = int(entry.get("index", 0))
+        try:
+            curve = owner.driver_add(path, index)
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            try:
+                curve = owner.driver_add(path, -1)
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                try:
+                    curve = owner.driver_add(path)
+                except (AttributeError, TypeError, ValueError, RuntimeError):
+                    curve = None
+            if curve is None and anim is not None:
+                for existing in getattr(anim, "drivers", []):
+                    if existing.data_path == path and int(existing.array_index) == index:
+                        curve = existing
+                        break
+        if curve is None:
+            continue
+        driver = curve.driver
+        try:
+            driver.expression = entry.get("expression", "0")
+        except (AttributeError, TypeError):
+            pass
+        for variable in list(driver.variables):
+            try:
+                driver.variables.remove(variable)
+            except (AttributeError, RuntimeError, TypeError):
+                pass
+        for var_info in entry.get("variables") or []:
+            try:
+                variable = driver.variables.new()
+            except (AttributeError, RuntimeError, TypeError):
+                continue
+            try:
+                variable.name = var_info.get("name", "")
+            except (AttributeError, TypeError):
+                pass
+            try:
+                variable.type = var_info.get("type", "SINGLE_PROP")
+            except (AttributeError, TypeError):
+                pass
+            targets = var_info.get("targets") or []
+            for target_index, target_info in enumerate(targets):
+                try:
+                    target = (variable.targets[target_index]
+                              if target_index < len(variable.targets)
+                              else variable.targets.new())
+                except (AttributeError, RuntimeError, TypeError):
+                    try:
+                        target = variable.targets.new()
+                    except (AttributeError, RuntimeError, TypeError):
+                        continue
+                id_type = target_info.get("id_type", "OBJECT")
+                try:
+                    target.id_type = id_type
+                except (AttributeError, TypeError):
+                    pass
+                id_name = target_info.get("id")
+                if id_name is not None:
+                    resolved = None
+                    if objects is not None:
+                        resolved = objects.get(id_name)
+                    if resolved is None and id_type == "OBJECT":
+                        resolved = bpy.data.objects.get(id_name)
+                    if resolved is None:
+                        resolved = (bpy.data.collections.get(id_name)
+                                    or bpy.data.textures.get(id_name)
+                                    or bpy.data.armatures.get(id_name)
+                                    or bpy.data.meshes.get(id_name))
+                    if resolved is not None:
+                        try:
+                            target.id = resolved
+                        except (AttributeError, TypeError):
+                            pass
+                if "data_path" in target_info:
+                    try:
+                        target.data_path = target_info["data_path"] or ""
+                    except (AttributeError, TypeError):
+                        pass
+                if "bone_target" in target_info:
+                    try:
+                        target.bone_target = target_info["bone_target"]
+                    except (AttributeError, TypeError):
+                        pass
+                if "transform_type" in target_info:
+                    try:
+                        target.transform_type = target_info["transform_type"]
+                    except (AttributeError, TypeError):
                         pass
 
 
@@ -1293,8 +1736,12 @@ def _snapshot_apply(data):
         armatures[name] = bpy.data.armatures.new(name)
     object_info = data.get("objects") or {}
     collections = {}
+    modifier_collection_names = {info.get("params", {}).get("collection")
+                                for info in (mod for obj in object_info.values()
+                                             for mod in (obj.get("modifiers") or []))
+                                if isinstance(info.get("params", {}).get("collection"), str)}
     for name in sorted({coll for info in object_info.values()
-                        for coll in (info.get("collections") or [])}):
+                        for coll in (info.get("collections") or [])} | modifier_collection_names):
         coll = bpy.data.collections.new(name)
         scene.collection.children.link(coll)
         collections[name] = coll
@@ -1357,18 +1804,31 @@ def _snapshot_apply(data):
             reference = object_info[name].get("data")
             mesh_info = snapshot_meshes.get(reference) if reference else None
             if mesh_info:
-                _snap_load_shape_keys(objects[name], mesh_info)
+                _snap_load_shape_keys(objects[name], mesh_info, objects)
     for name in sorted(object_info):
         if objects[name].type == 'ARMATURE':
             _snap_load_pose(objects[name], object_info[name].get("pose") or {}, objects)
     for name in sorted(object_info):
+        _snap_load_constraints(objects[name], object_info[name].get("constraints") or [], objects)
+    for name in sorted(object_info):
         for mod_info in object_info[name].get("modifiers") or []:
             _snap_load_modifier(objects[name], mod_info, objects)
+    for name in sorted(materials):
+        mat_info = data.get("materials", {}).get(name, {})
+        mat = materials[name]
+        _snap_apply_curves(mat, mat_info.get("animation") or [])
+        if mat.node_tree is not None:
+            _snap_apply_curves(mat.node_tree, mat_info.get("node_tree_animation") or [])
+        _snap_apply_drivers(mat, mat_info.get("drivers") or [], objects)
+        if mat.node_tree is not None:
+            _snap_apply_drivers(mat.node_tree, mat_info.get("node_tree_drivers") or [], objects)
     for name in sorted(object_info):
         ob = objects[name]
         _snap_apply_curves(ob, object_info[name].get("animation") or [])
+        _snap_apply_drivers(ob, object_info[name].get("drivers") or [], objects)
         if ob.data is not None:
             _snap_apply_curves(ob.data, object_info[name].get("data_animation") or [])
+            _snap_apply_drivers(ob.data, object_info[name].get("data_drivers") or [], objects)
     camera_name = scene_info.get("camera")
     scene.camera = objects.get(camera_name) if camera_name else None
     scene.frame_set(int(scene_info.get("current", scene.frame_start)))
