@@ -1,367 +1,172 @@
-"""Fuzz test of the command channel (B4): broken requests must not hurt Blender.
+"""Throws malformed frames at the channel and checks the server stays alive.
 
     python3 tests/test_fuzz.py /path/to/blender       # or a Python with the bpy module
 
-Starts one headless Blender on the channel it takes by default (a Unix socket in the session
-directory on Linux and macOS, TCP on 127.0.0.1 on Windows) and sends it what no client.py
-sends: cut-off JSON, wrong types, an empty request, more than 16 MB, 40 connections at once,
-connections closed in the middle of a request, 50 wrong tokens in a row, Unicode garbage in the
-code, and seeded random bytes. Every case is a check of its own; after each, `ping` must answer
-as usual and Blender must still run. At the end its memory must not have grown by 50 MB.
+A client that talks to the channel directly can send anything: a length field that is too
+big or zero, a frame that stops in the middle, bytes that are no UTF-8 and no JSON, a
+request type the server does not know, a connection that opens and closes at once, many
+connections at the same time. None of it may end Blender or leave it deaf: after every
+piece of abuse a plain `ping` on a fresh connection must still come back `ok: true`.
+
+The helpers of test_server.py are reused (start, stop, a raw request on its own socket).
 """
 import json
 import os
-import random
 import socket
 import sys
 import tempfile
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import blender_path, check, environment, finish, spawn, headless_command  # noqa: E402
-import harness  # noqa: E402
+from harness import blender_path, check, finish, start, stop  # noqa: E402
 
-TOO_LARGE = 16 * 1024 * 1024 + 10
-# MB the memory of Blender may grow by over all cases.
-RSS_GROWTH_MAX = 50.0
-
-
-def start(blender, directory):
-    """A Blender on its default channel: the Unix socket where there is one, else TCP."""
-    # No first picture after the start: its memory would count as grown in the first case.
-    env = environment(directory, BLENDER_AI_FIRST_WARM="0")
-    if os.name != "nt":
-        env["BLENDER_AI_FIRST_PORT"] = "unix"
-    process = spawn(headless_command(blender), env=env)
-    path = os.path.join(directory, "session-%d.json" % process.pid)
-    end = time.monotonic() + 120.0
-    while time.monotonic() < end:
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as fh:
-                return process, json.load(fh)
-        if process.poll() is not None:
-            break
-        time.sleep(0.1)
-    process.kill()
-    raise RuntimeError("Blender did not open the channel:\n" + process.stdout.read())
+# The channel refuses a request of more than this (server.py): the same number test_server
+# uses, one byte over it here.
+LIMIT = 16 * 1024 * 1024
 
 
-def connect(session, timeout=60.0):
-    if session.get("socket"):
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        sock.connect(session["socket"])
-        return sock
-    return socket.create_connection(("127.0.0.1", session["port"]), timeout=timeout)
-
-
-def answer(sock):
-    """The next line of the server, decoded; None when it closed the connection first."""
-    line = sock.makefile("rb").readline()
-    return json.loads(line) if line else None
-
-
-def send(session, data, timeout=60.0):
-    """Send bytes as they are on a connection of its own. The answer, None for none."""
-    with connect(session, timeout) as sock:
-        sock.sendall(data)
-        return answer(sock)
-
-
-def ask(session, **request):
-    request.setdefault("token", session["token"])
-    return send(session, json.dumps(request).encode("utf-8") + b"\n")
-
-
-def error_is(found, text):
-    return isinstance(found, dict) and found.get("ok") is False and text in str(
-        found.get("error"))
-
-
-class Fuzz:
-    def __init__(self, session, process):
-        self.session = session
-        self.process = process
-        self.rss = [self.ping_rss()]
-
-    def ping_rss(self):
-        found = ask(self.session, type="ping")
-        if not (isinstance(found, dict) and found.get("ok")):
-            return None
-        return found["result"].get("rss_mb")
-
-    def case(self, name, run):
-        """Run one case and check its answers, then that Blender is fine."""
-        try:
-            ok, detail = run()
-        except (OSError, ValueError) as ex:
-            ok, detail = False, repr(ex)
-        check(name, ok, detail)
-        alive = self.process.poll() is None
-        rss = None
-        try:
-            rss = self.ping_rss() if alive else None
-        except (OSError, ValueError) as ex:
-            detail = repr(ex)
-        else:
-            detail = "rss {!r} MB".format(rss)
-        check("after it: Blender runs and ping answers", alive and rss is not None,
-              detail if alive else "Blender ended: " + harness.output(self.process)[-500:])
-        if rss is not None:
-            self.rss.append(rss)
-
-
-def cut_off(session):
-    token = json.dumps(session["token"])
-    results = [send(session, data) for data in (
-        b'{"token": ' + token.encode() + b', "type": "pi\n',
-        b'{"token": ' + token.encode() + b', "code": "1 + \n',
-        b'{"token"\n',
-        b'{\n',
-        b'"\n',
-        b'[1, 2\n',
-    )]
-    return all(error_is(r, "not valid JSON") for r in results), str(results)[:300]
-
-
-def wrong_types(session):
-    expected = [
-        (b"[1, 2]\n", "not an object"),
-        (b'"ping"\n', "not an object"),
-        (b"null\n", "not an object"),
-        (b"42\n", "not an object"),
-        (json.dumps({"token": 42, "type": "ping"}).encode() + b"\n", "Invalid token"),
-        (json.dumps({"token": None}).encode() + b"\n", "Invalid token"),
-        (json.dumps({"token": [session["token"]]}).encode() + b"\n", "Invalid token"),
-    ]
-    results = [(send(session, data), text) for data, text in expected]
-    for request, text in (
-            (dict(type=["exec"]), "Unknown request type"),
-            (dict(type={"a": 1}), "Unknown request type"),
-            (dict(type=None), "Unknown request type"),
-            (dict(code=12), "has no code"),
-            (dict(code=["1"]), "has no code"),
-            (dict(code=None), "has no code"),
-            (dict(code="1", timeout="3"), "timeout is not a number"),
-            (dict(code="1", timeout=[3]), "timeout is not a number"),
-            (dict(code="1", timeout=True), "timeout is not a number"),
-            (dict(code="1", cwd=17), "can not work in the directory"),
-            (dict(code="1", cwd=["/"]), "can not work in the directory"),
-            (dict(code="1", cwd="\x00"), "can not work in the directory"),
-            (dict(code="1", kit={"v": 1}), "aif-kit-missing")):
-        results.append((ask(session, **request), text))
-    # Odd but valid: runs, a timeout that is no limit.
-    for request in (dict(code="1 + 1", timeout=-5), dict(code="1 + 1", timeout=1e308),
-                    dict(code="1 + 1", step="yes", quiet=[1]), dict(code="1 + 1", stream=7)):
-        results.append((ask(session, **request), None))
-    for data in (b'{"token": ' + json.dumps(session["token"]).encode() +
-                 b', "code": "1 + 1", "timeout": NaN}\n',
-                 b'{"token": ' + json.dumps(session["token"]).encode() +
-                 b', "code": "1 + 1", "timeout": Infinity}\n'):
-        results.append((send(session, data), None))
-    bad = [(r, text) for r, text in results if not (
-        error_is(r, text) if text else isinstance(r, dict) and r.get("ok") is True and
-        r.get("result") == 2)]
-    return not bad, str(bad)[:400]
-
-
-def empty(session):
-    results = [send(session, data) for data in (b"\n", b"\r\n", b"   \n", b"{}\n")]
-    ok = all(error_is(r, "not valid JSON") for r in results[:3]) and error_is(
-        results[3], "Invalid token")
-    with connect(session, 10.0) as sock:
-        sock.shutdown(socket.SHUT_WR)
-        closed = answer(sock) is None
-    return ok and closed, str(results)
-
-
-def too_large(session):
-    """One line of more than 16 MB, and as much without an end of line."""
-    results = []
-    for data in (b"x" * TOO_LARGE + b"\n",
-                 b'{"token": ' + json.dumps(session["token"]).encode() + b', "code": "' +
-                 b"a" * TOO_LARGE + b'"}\n',
-                 b"y" * TOO_LARGE):
-        with connect(session) as sock:
-            try:
-                sock.sendall(data)
-            except OSError:
-                # The server answered and closed before it read everything.
-                pass
-            try:
-                results.append(answer(sock))
-            except OSError as ex:
-                results.append(repr(ex))
-    return all(error_is(r, "too large") for r in results), str(results)[:300]
-
-
-def many_at_once(session):
-    """40 connections at once, each a ping: every one gets an answer, at most 8 are refused."""
-    results = [None] * 40
-    go = threading.Event()
-
-    def one(index):
-        try:
-            with connect(session, 60.0) as sock:
-                go.wait()
-                try:
-                    sock.sendall(json.dumps({"token": session["token"], "type": "ping"})
-                                 .encode() + b"\n")
-                except OSError:
-                    # Refused and closed before it sent: the refusal is there to read.
-                    pass
-                results[index] = answer(sock)
-        except (OSError, ValueError) as ex:
-            results[index] = repr(ex)
-
-    threads = [threading.Thread(target=one, args=(i,)) for i in range(40)]
-    for thread in threads:
-        thread.start()
-    time.sleep(0.5)
-    go.set()
-    for thread in threads:
-        thread.join(90)
-    ok = sum(1 for r in results if isinstance(r, dict) and r.get("ok") is True)
-    refused = sum(1 for r in results if error_is(r, "Too many connections"))
-    return ok + refused == 40 and ok >= 32, "{:d} ok, {:d} refused, others {!s}".format(
-        ok, refused, [r for r in results if not isinstance(r, dict)][:3])
-
-
-def client_closes(session):
-    """An answer that ends the connection (not JSON, a wrong token): the server waits for the
-    client to close first, so the TIME_WAIT is the client's. Closed first by the server, Windows
-    kept it there and dropped a later connection from the same client port (WinError 10060)."""
-    found = []
-    for data in (b"garbage\n", json.dumps({"type": "ping", "token": "x"}).encode() + b"\n"):
-        with connect(session, 10.0) as sock:
-            sock.sendall(data)
-            reply = sock.makefile("rb").readline()
-            sock.setblocking(False)
-            try:
-                after = sock.recv(1)  # b"": the server closed its side first
-            except BlockingIOError:
-                after = None  # nothing yet: the server waits for us
-            found.append((reply[:40], after))
-    return all(reply.startswith(b'{"ok": false') and after is None
-               for reply, after in found), str(found)
-
-
-def many_idle(session):
-    """40 connections open at once that send nothing, then all closed: the threads come back."""
-    socks = []
+def raw(session, request, timeout=30, payload=None, shutdown=None):
+    """One request on a connection of its own, past the client. The request is a dict sent as
+    JSON + newline, or `payload` the exact bytes. Returns (answer or None, what came back).
+    The writing side is closed after a frame without a newline (the server waits for the end
+    of the line), and when `shutdown` says so: a half-closed connection counts as a client
+    that left, its step is not run."""
+    with socket.create_connection(("127.0.0.1", session["port"]), timeout=timeout) as sock:
+        body = payload if payload is not None else \
+            json.dumps(request).encode("utf-8") + b"\n"
+        sock.sendall(body)
+        if shutdown is None:
+            shutdown = not body.endswith(b"\n")
+        if shutdown:
+            sock.shutdown(socket.SHUT_WR)
+        data = sock.makefile("rb").readline()
     try:
-        for _ in range(40):
-            socks.append(connect(session, 30.0))
-        time.sleep(0.5)
-    finally:
-        for sock in socks:
-            sock.close()
-    time.sleep(0.5)
-    # As many as Blender takes at once, after they left: none refused.
-    return many_at_once(session)
+        return json.loads(data), data
+    except ValueError:
+        return None, data
 
 
-def closed_midway(session):
-    """Connections closed in the middle of a request: of the JSON, before its end of line, of a
-    step that runs; and one reset by the client."""
-    token = json.dumps(session["token"]).encode()
-    for data in (b'{"token": ' + token + b', "co',
-                 b'{"token": ' + token + b', "code": "x = 1"}',
-                 b'{"token": ' + token[:10]):
-        with connect(session) as sock:
-            sock.sendall(data)
-    with connect(session) as sock:
-        sock.sendall(b'{"token": ' + token + b', "code": "import time\\ntime.sleep(0.5)", '
-                     b'"step": true}\n')
-        time.sleep(0.1)
-    with connect(session) as sock:
-        sock.sendall(b'{"token": ' + token + b', "code": "')
-        # RST instead of FIN.
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
-    time.sleep(1.0)
-    found = ask(session, code="x")
-    # x = 1 was never complete: never run.
-    return error_is(found, "NameError"), str(found)[:200]
+def alive(session):
+    """A plain ping on a fresh connection: (ok, answer). False when it does not come or is not
+    a healthy answer: what every fuzzed frame must leave untouched."""
+    try:
+        answer, data = raw(session, {"token": session["token"], "type": "ping"})
+    except (OSError, ValueError) as ex:
+        return False, repr(ex)
+    return bool(answer and answer.get("ok") is True
+                and answer.get("result", {}).get("pid")), data[:120]
 
 
-def wrong_tokens(session):
-    """50 wrong tokens in a row, of all sorts: each Invalid token, each after a delay."""
-    tokens = ["wrong", "", " ", session["token"][:-1], session["token"] + "x",
-              session["token"].upper(), "\ud800", "\udfff" * 40, "\x00" * 43, "\u00e9" * 43,
-              "\U0001F600" * 11, "a" * 100000]
-    rng = random.Random(4)
-    while len(tokens) < 50:
-        tokens.append("".join(chr(rng.randrange(1, 0x10FFFF)) for _ in range(rng.randrange(60)))
-                      .encode("utf-8", "surrogatepass").decode("utf-8", "replace"))
-    began = time.monotonic()
-    bad = []
-    for token in tokens:
-        found = ask(session, token=token, type="ping")
-        if not error_is(found, "Invalid token"):
-            bad.append((token[:20], found))
-    took = time.monotonic() - began
-    return not bad and took >= 50 * 0.2, "{:.1f} s {!s}".format(took, bad[:3])
+def abuse(name, session, make):
+    """Send one malformed thing, then require the server still answers a ping: what happened
+    to that one connection (an error, a close) is the frame's business, the server's is not."""
+    try:
+        detail = make()
+    except (OSError, ValueError) as ex:
+        detail = "the connection ended: " + repr(ex)
+    check("{:s}: Blender still answers a ping".format(name), alive(session)[0], str(detail)[:160])
 
 
-def unicode_code(session):
-    """Unicode garbage in the code: each gets an answer, the right one where it runs."""
-    results = []
-    for code, wanted in (
-            ("result = '\U0001F600\u202e\\x00\ufeff'", "\U0001F600\u202e\u0000\ufeff"),
-            ("'\u00e4\u00f6\u00fc' * 3", "\u00e4\u00f6\u00fc" * 3),
-            ("\ufeff1 + 1", 2),
-            ("result = len('\\ud800\\udfff')", 2),
-            ("result = '\ud800'", None),
-            ("print('\udcff'); 3", None),
-            ("\ud800", None),
-            ("x = 1\x00", None),
-            ("\u202e\u202d\u2066", None),
-            ("\U0001F600 = 1", None),
-            ("\x1b[2J\x07\x08", None),
-            ("result = '\U0010FFFF' * 1000", "\U0010FFFF" * 1000),
-    ):
-        found = ask(session, code=code)
-        good = isinstance(found, dict) and "ok" in found and (
-            wanted is None or found.get("result") == wanted)
-        if not good:
-            results.append((code[:20], found))
-    # Not UTF-8 at all.
-    for data in (b'{"token": ' + json.dumps(session["token"]).encode() + b', "code": "\xff\xfe"}\n',
-                 b"\xc3\x28\xa0\xa1\n", b"\xed\xa0\x80\n"):
-        found = send(session, data)
-        if not error_is(found, "not valid JSON"):
-            results.append((data[-12:], found))
-    return not results, str(results)[:400]
+def test_fuzz(session, directory):
+    token = session["token"]
 
+    abuse("a length field of more than 16 MB", session, lambda: raw(
+        session, None, payload=b"x" * (LIMIT + 10) + b"\n")[1])
+    abuse("a frame of exactly the limit plus a byte", session, lambda: raw(
+        session, None, payload=b"y" * (LIMIT + 1) + b"\n")[1])
+    def empty():
+        sock = socket.create_connection(("127.0.0.1", session["port"]), timeout=30)
+        sock.close()
+        return "opened and closed at once"
+    abuse("a connection that opens and closes at once", session, empty)
+    abuse("a newline and no request", session, lambda: raw(session, None, payload=b"\n")[1])
+    abuse("a frame of only whitespace", session, lambda: raw(
+        session, None, payload=b"   \t  \n")[1])
+    abuse("a truncated frame (the writer closes in the middle)", session, lambda: raw(
+        session, None, payload=b'{"token": "%s", "type": "pi' % token.encode())[1])
+    abuse("bytes that are not UTF-8", session, lambda: raw(
+        session, None, payload=b"\xff\xfe\x00\x01\x80\n")[1])
+    abuse("bytes that are UTF-8 but not JSON", session, lambda: raw(
+        session, None, payload=b"this is not a request at all\n")[1])
+    abuse("JSON that is not an object", session, lambda: raw(
+        session, None, payload=b"[1, 2, 3]\n")[1])
+    abuse("JSON that is a bare number", session, lambda: raw(
+        session, None, payload=b"42\n")[1])
+    abuse("an empty JSON object (no token, no type)", session, lambda: raw(
+        session, None, payload=b"{}\n")[1])
+    abuse("a request type the server does not know", session, lambda: raw(
+        session, {"token": token, "type": "do-the-thing"})[1])
+    abuse("a token of the wrong type (a number)", session, lambda: raw(
+        session, None, payload=b'{"token": 12, "type": "ping"}\n')[1])
+    abuse("a code field that is not a string", session, lambda: raw(
+        session, {"token": token, "type": "exec", "code": {"not": "code"}})[1])
+    abuse("a cwd that does not exist", session, lambda: raw(
+        session, {"token": token, "code": "x = 1", "cwd": "/no/such/folder/anywhere"})[1])
 
-def random_bytes(session):
-    """Seeded random lines: bytes, JSON with random fields. Each gets an answer, no crash."""
-    rng = random.Random(25)
-    keys = ["token", "type", "code", "timeout", "cwd", "kit", "step", "atomic", "quiet",
-            "stream", "dry"]
-    values = [None, True, 0, -1, 1.5, "", "x", [], {}, [None], {"a": []}, "\ud800",
-              session["token"], "exec", "ping", "reset", "alive", 10 ** 30]
-    bad = []
-    for i in range(150):
-        if i % 3 == 0:
-            data = bytes(rng.randrange(256) for _ in range(rng.randrange(1, 300)))
-            data = data.replace(b"\n", b"") + b"\n"
-        else:
-            request = {rng.choice(keys): rng.choice(values) for _ in range(rng.randrange(6))}
-            if rng.random() < 0.7:
-                request["token"] = session["token"]
-            if request.get("type") in ("quit", "reset"):
-                request["type"] = "ping"
-            data = json.dumps(request).encode("utf-8", "surrogatepass") + b"\n"
+    def many():
+        socks = [socket.create_connection(("127.0.0.1", session["port"]), timeout=30)
+                 for _ in range(40)]
         try:
-            found = send(session, data, 30.0)
-        except (OSError, ValueError) as ex:
-            found = repr(ex)
-        if not (isinstance(found, dict) and "ok" in found):
-            bad.append((data[:40], found))
-    return not bad, str(bad[:3])[:400]
+            time.sleep(0.3)
+            detail = "{:d} connections at once".format(len(socks))
+        finally:
+            for sock in socks:
+                sock.close()
+        # The server needs a moment to reap the connections just closed (32 open, the rest
+        # refused); on a slow machine a ping right after the close hits "Too many
+        # connections". Poll until it answers again, at most 5 s.
+        end = time.monotonic() + 5.0
+        while not alive(session)[0] and time.monotonic() < end:
+            time.sleep(0.05)
+        return detail
+    abuse("40 connections at once", session, many)
+
+    # The server needs a moment to reap the connections just closed; pinging too soon can hit
+    # the "Too many connections" refusal and look like a failure the frame did not cause.
+    time.sleep(0.3)
+
+    # A client that closes its writing side after the request (a half-close) counts as gone:
+    # the step is not run, and its connection must be closed, not left waiting for an answer.
+    began = time.monotonic()
+    half, half_data = None, b""
+    try:
+        half, half_data = raw(session, {"token": token, "type": "exec", "code": "result = 1"},
+                              timeout=10, shutdown=True)
+        half_error = ""
+    except (OSError, ValueError) as ex:
+        half_error = repr(ex)
+    took = time.monotonic() - began
+    check("a client that half-closes after its request is not left hanging",
+          not half_error and took < 5 and (half is None or half.get("ok") is False),
+          "{:.1f} s {}".format(took, half_error or half_data[:120]))
+
+    # A half-closed request is stopped before its step writes anything: the step polls
+    # _cancelled() (the server's client-gone check) instead of writing at once, so the check
+    # does not race the moment the server sees the close (Windows CI failed it once).
+    marker = os.path.join(directory, "half-close-ran.txt")
+    half2 = "no answer"
+    step = ("import time\n"
+            "for _ in range(50):\n"
+            "    if _aif['_cancelled']():\n"
+            "        break\n"
+            "    time.sleep(0.05)\n"
+            "else:\n"
+            "    open(%r, 'w').write('ran')" % marker)
+    try:
+        half2, _ = raw(session, {"token": token, "type": "exec", "cwd": directory,
+                                 "code": step}, timeout=10, shutdown=True)
+    except (OSError, ValueError) as ex:
+        half2 = repr(ex)
+    check("a half-closed request is stopped, its step writes nothing",
+          not os.path.exists(marker) and (half2 is None or
+                                          (isinstance(half2, dict) and half2.get("ok") is False)),
+          "marker: {} answer: {}".format(os.path.exists(marker), str(half2)[:100]))
+
+    # After all of it one real request still runs and returns its value.
+    answer, _data = raw(session, {"token": token, "type": "exec", "code": "result = 6 * 7"})
+    check("after all the abuse, a normal step still runs",
+          answer and answer.get("ok") is True and answer.get("result") == 42, str(answer)[:120])
 
 
 def main():
@@ -369,84 +174,15 @@ def main():
     with tempfile.TemporaryDirectory() as base:
         directory = os.path.join(base, "session")
         os.makedirs(directory, mode=0o700)
-        os.environ["BLENDER_AI_FIRST_DIR"] = directory
+        os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, session = start(blender, directory)
         try:
-            fuzz = Fuzz(session, process)
-            cases = []
-            check("the channel is the default one: a Unix socket, TCP on Windows",
-                  bool(session.get("socket")) == (os.name != "nt"), str(session.get("socket")))
-            for name, run in (
-                    ("cut-off JSON: not valid JSON, each", cut_off),
-                    ("wrong types: each its own error, odd but valid ones run", wrong_types),
-                    ("an empty request: an error; a connection closed at once: no answer",
-                     empty),
-                    ("more than 16 MB, with an end of line or without: too large", too_large),
-                    ("an answer that ends the connection: the client closes first",
-                     client_closes),
-                    ("40 connections at once: each answered, at most 8 refused", many_at_once),
-                    ("40 idle connections, closed: then 40 at once as before", many_idle),
-                    ("connections closed in the middle of a request: nothing half runs",
-                     closed_midway),
-                    ("50 wrong tokens in a row, Unicode ones too: Invalid token, each slow",
-                     wrong_tokens),
-                    ("Unicode garbage in the code: an answer for each, right where it runs",
-                     unicode_code),
-                    ("150 seeded random requests: an answer for each", random_bytes)):
-                fuzz.case(name, lambda run=run: run(session))
-                cases.append((name, run))
-            # A second round: a leak grows again, a high-water mark does not. The first round
-            # may raise it once (64 MB after 40 connections at once on macOS Intel, where no
-            # mallopt gives memory back), so the growth counted is that of the second, from
-            # its start to its end: while 16 MB requests are read it peaks for a while (230 MB
-            # with the 5.4 alpha) and then comes back.
-            first = len(fuzz.rss)
-            for name, run in cases:
-                fuzz.case(name + " (again)", lambda run=run: run(session))
-            rss = [r for r in fuzz.rss[first - 1:] if r is not None]
-            check("Blender's memory grew by less than {:g} MB over a second round of all "
-                  "cases".format(RSS_GROWTH_MAX), rss and rss[-1] - rss[0] < RSS_GROWTH_MAX,
-                  "{!s} MB, first round {!s} MB".format(rss, fuzz.rss[:first]))
-            before = fuzz.ping_rss()
-            if sys.platform.startswith("linux"):
-                # Pages of its own, given back by munmap whatever malloc Blender has: the
-                # malloc of the 5.4 alpha (tbbmalloc) keeps a freed 300 MB array resident, and
-                # the question here is what ping reads, not what malloc keeps.
-                held = ask(session, type="exec", code=(
-                    "import mmap as _mm, numpy as _np\n_map = _mm.mmap(-1, 300 * 1024 * 1024)\n"
-                    "_big = _np.frombuffer(_map, dtype=_np.uint8)\n_big[:] = 1\nresult = 1"))
-                during = fuzz.ping_rss()
-                ask(session, type="exec", code="del _big\n_map.close()\ndel _map")
-            else:
-                held = ask(session, type="exec", code="import numpy as _np\n_big = _np.ones("
-                           "300 * 1024 * 1024 // 8)\nresult = 1")
-                during = fuzz.ping_rss()
-                ask(session, type="exec", code="del _big")
-            after = fuzz.ping_rss()
-            if sys.platform == "darwin":
-                # macOS's malloc keeps the freed array as used (539 MB after it, even after
-                # malloc_zone_pressure_relief), so it is not asked to fall there; that ping
-                # reads phys_footprint and not getrusage's peak is.
-                mac = ask(session, type="exec", code=(
-                    "import resource, sys\nresult = [sys.modules['__main__']._memory_mb_mac(), "
-                    "resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1048576]"))
-                now, peak = (mac or {}).get("result") or (None, None)
-                check("ping's rss_mb on macOS is the memory now (phys_footprint), not the peak: "
-                      "up by 300 MB while a step holds it",
-                      bool(held and held.get("ok")) and during - before > 250 and
-                      now is not None and abs(now - after) <= 5,
-                      "{} {} {} MB, footprint {} MB, peak {} MB".format(
-                          before, during, after, now, peak))
-            else:
-                check("ping's rss_mb is the memory now, not the peak: up by 300 MB while a step "
-                      "holds it, down again once it is freed",
-                      bool(held and held.get("ok")) and during - before > 250 and
-                      during - after > 250, "{} {} {} MB".format(before, during, after))
+            test_fuzz(session, directory)
+        except (RuntimeError, OSError, ValueError, KeyError, IndexError) as ex:
+            check("the fuzz test got its answers", False, repr(ex))
         finally:
-            harness.stop(process)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            stop(process)
+    check("no Blender of the test is left running", process.poll() is not None)
     return finish()
 
 

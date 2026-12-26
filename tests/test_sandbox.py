@@ -14,7 +14,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from harness import blender_path, check, finish  # noqa: E402
-from test_watch import Agent  # noqa: E402
+from agent import Agent  # noqa: E402
 
 LIBRARY = "ctypes.WinDLL('kernel32')" if os.name == "nt" else "ctypes.CDLL(None)"
 BLOCKED = [

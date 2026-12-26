@@ -4,6 +4,9 @@
     python3 source-build/upstream.py          # fetches v5.2.5 into a temporary folder (350 MB)
     python3 source-build/upstream.py DIR      # compares with a checkout of v5.2.5 that is there
     python3 source-build/upstream.py --patch [DIR] > ai.patch    # the changes as a patch
+    python3 source-build/upstream.py --write-patch FILE [DIR]    # the changes written to FILE
+    python3 source-build/upstream.py --apply PATCHFILE DIR       # apply a patch to a checkout
+
 
 blender/ is the source tree of blender/blender at tag v5.2.5 (TAG, COMMIT). CHANGED are the
 files of Blender that differ here, ADDED the files Blender does not have, LEFT_OUT what is not
@@ -36,6 +39,7 @@ CHANGED = {
 
 ADDED = {
     "build_files/cmake/config/blender_ai.cmake",
+    "build_files/cmake/config/blender_ai_slim.cmake",
     "scripts/modules/bl_ai/__init__.py",
     "scripts/modules/bl_ai/helpers.py",
     "scripts/modules/bl_ai/server.py",
@@ -99,22 +103,51 @@ def fetch(folder):
                     "--branch", TAG, URL, folder], check=True, env=env)
 
 
-def compare(upstream, patch):
+def patch_text(upstream):
+    """The changes of blender/ against the upstream checkout as one patch text."""
+    parts = []
+    # `git diff --no-index` of each file: the paths in the patch are those in Blender's tree.
+    for name in sorted(CHANGED - {".gitattributes"}):
+        done = subprocess.run(
+            ["git", "diff", "--no-index", "--no-color", os.path.join(upstream, name),
+             os.path.join(HERE, name)], stdout=subprocess.PIPE)
+        text = done.stdout.decode("utf-8")
+        for path in (os.path.join(upstream, name), os.path.join(HERE, name)):
+            text = text.replace(path.replace(os.sep, "/").lstrip("/"), name)
+        parts.append(text)
+    return "".join(parts)
+
+
+def check_commit(upstream):
+    """Stop unless the checkout is at COMMIT: a patch only fits that revision."""
     head = git("rev-parse", "HEAD", cwd=upstream).decode().strip()
     if head != COMMIT:
         sys.exit("{:s} is at {:s}, blender/ was made from {:s} ({:s})".format(
             upstream, head[:12], COMMIT[:12], TAG))
+
+
+def apply_patch(upstream, patch_file):
+    """Apply a patch (from --patch / --write-patch) to an upstream checkout."""
+    check_commit(upstream)
+    patch_file = os.path.abspath(patch_file)
+    if not os.path.isfile(patch_file):
+        sys.exit("no patch file {:s}".format(patch_file))
+    done = subprocess.run(["git", "apply", "--whitespace=nowarn", patch_file], cwd=upstream,
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.stderr.write(done.stderr)
+        print("E git apply failed for {:s}".format(patch_file))
+        return 1
+    print("applied {:s} to {:s} (Blender {:s}); the new files of ADDED are not in the patch"
+          .format(os.path.basename(patch_file), upstream, TAG))
+    return 0
+
+
+def compare(upstream, patch):
+    check_commit(upstream)
     theirs, ours = tracked(upstream), tracked(ROOT, "blender/")
     if patch:
-        # `git diff --no-index` of each file: the paths in the patch are those in Blender's tree.
-        for name in sorted(CHANGED - {".gitattributes"}):
-            done = subprocess.run(
-                ["git", "diff", "--no-index", "--no-color", os.path.join(upstream, name),
-                 os.path.join(HERE, name)], stdout=subprocess.PIPE)
-            text = done.stdout.decode("utf-8")
-            for path in (os.path.join(upstream, name), os.path.join(HERE, name)):
-                text = text.replace(path.replace(os.sep, "/").lstrip("/"), name)
-            sys.stdout.write(text)
+        sys.stdout.write(patch_text(upstream))
         return 0
     changed = {name for name in theirs & ours
                if not same(os.path.join(upstream, name), os.path.join(HERE, name))}
@@ -137,11 +170,47 @@ def compare(upstream, patch):
 
 
 def main(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    write_to = None
+    if "--write-patch" in argv:
+        at = argv.index("--write-patch")
+        if at + 1 >= len(argv):
+            print("--write-patch needs a FILE")
+            return 2
+        write_to = argv[at + 1]
+        del argv[at:at + 2]
+    apply_file = None
+    if "--apply" in argv:
+        at = argv.index("--apply")
+        if at + 1 >= len(argv):
+            print("--apply needs a PATCHFILE and a DIR")
+            return 2
+        apply_file = argv[at + 1]
+        del argv[at:at + 2]
     patch = "--patch" in argv
     rest = [arg for arg in argv if arg != "--patch"]
-    if rest and rest[0] in ("-h", "--help") or len(rest) > 1:
+    if apply_file is not None:
+        if len(rest) != 1:
+            print("--apply PATCHFILE DIR: give the checkout of Blender {:s}".format(TAG))
+            return 2
+        return apply_patch(os.path.abspath(rest[0]), apply_file)
+    if len(rest) > 1:
         print(__doc__.strip())
-        return 0 if rest[0] in ("-h", "--help") else 2
+        return 2
+    if write_to is not None:
+        with tempfile.TemporaryDirectory(prefix="blender-upstream-") as folder:
+            source_dir = os.path.abspath(rest[0]) if rest else folder
+            if not rest:
+                fetch(folder)
+            check_commit(source_dir)
+            text = patch_text(source_dir)
+        with open(write_to, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print("wrote {:s} ({:d} bytes)".format(os.path.abspath(write_to), len(text)))
+        return 0
     if rest:
         return compare(os.path.abspath(rest[0]), patch)
     with tempfile.TemporaryDirectory(prefix="blender-upstream-") as folder:

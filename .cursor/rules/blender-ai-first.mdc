@@ -5,9 +5,28 @@ alwaysApply: true
 
 # blender-ai-first Agent Rules
 
-- **Drive Blender via `python3 client.py ...` or the `blender_*` MCP tools** (`python3 mcp_server.py`).
-- **Do not read `kit.py` (>1 MB) to learn helpers** — run `python3 client.py help` once per session and `help TOPIC` / `api find TEXT` as needed.
-- **Put all outputs in `out/`** (`out/step.py`, `out/look.jpg`, `out/frames/`, `out/film.mp4`, `out/scene.blend`).
-- **Workflow**: `ping` / `start` -> `run` in small steps (`--atomic` / `checkpoint`) -> `look` (inspect image) -> `check` (fix all `E`) -> `render` -> `video` -> `sheet` -> `save`.
-- **When editing repo code**: keep `client.py`, `clientlib.py`, and `mcp_server.py` Python 3.8+ with zero external dependencies, pass `ruff check .`, and add new `tests/test_*.py` files to `tests/run_all.py`.
-- Full reference: see `AGENTS.md` and `docs/mcp.md`.
+The full rules and the workflow live in **[`AGENTS.md`](../../AGENTS.md)** — that file is the
+source of truth; this file only carries the short version for Cursor.
+
+## Core rules
+
+- Drive Blender only via `python3 client.py ...`.
+  Do not read `kit.py` (>1 MB), `clientlib.py`, `server.py`, or `qc.py` to learn the helpers: run
+  `python3 client.py help` once per session, then `help TOPIC` / `api find TEXT` as needed.
+- Start Blender if needed: `ping`, then `start` when it is not running. Do not `stop` Blender
+  unless the user asks.
+- Keep every generated artifact in `out/` (`out/step.py`, `out/look.jpg`, `out/frames/`,
+  `out/film.mp4`, `out/scene.blend`, `out/report.md`).
+- Check Blender 5.x API names before guessing: `api find TEXT` / `api TYPE.PROP`.
+- Workflow: `ping` / `start` -> `run` in small steps (`--atomic`, `checkpoint`) -> `look`
+  (inspect the image) -> `check` (fix every `E`) -> `render` -> `video` -> `sheet` -> `save`.
+
+## Developing this repository
+
+- Lint with `ruff check .` (rules in `ruff.toml`).
+- Run the headless suite: `python3 tests/run_all.py /path/to/blender`.
+- Every `tests/test_*.py` must be registered in `tests/run_all.py` (`TESTS`).
+- Keep `client.py`, `clientlib.py`, and `mcp_server.py` Python 3.8+ with zero external runtime
+  dependencies.
+
+Full reference: [`AGENTS.md`](../../AGENTS.md) and [`docs/mcp.md`](../../docs/mcp.md).

@@ -13,6 +13,9 @@ twice counts once, the first: `extensions/` before the folders of the variable. 
 name starts with `_` are not loaded (a place for code the extensions share).
 
 The working example is [docs/extensions/](extensions/): `hello.py` and `hello.blender.py`.
+This repository itself also ships extensions: `extensions/ideas_*.py` (commands) and
+`extensions/wave44.blender.py` to `wave53.blender.py` (helpers); every idea of 211 to 310 is
+listed with its helper or command and its limits in [ideas-211-310.md](ideas-211-310.md).
 Try it without copying:
 
 ```sh
@@ -55,7 +58,8 @@ def hello_text(who="you"):
 ```
 
 It runs where kit.py runs: `bpy`, `math`, `Vector` and every helper (`add`, `pbr`, `_aif`,
-...) are there. Names starting with `_` stay private, the rest the agent can call in `run`. An
+...; the kit itself is split into `kit_00_reference.py` to `kit_95_api.py`, loaded as one
+namespace) are there. Names starting with `_` stay private, the rest the agent can call in `run`. An
 error in it names its file and line, as for kit.py: `line 8 of extensions/hello.blender.py`.
 The compiled kit is cached by the text of all files: a change in an extension is picked up at
 the next command.
@@ -75,6 +79,10 @@ REFERENCE = """\
 Without extensions `help` is exactly as before: they cost the agent no tokens until there
 are some.
 
+Commands can be installed from a git repository: `client.py ext install URL` copies the
+top-level `.py` files into `<session>/extensions`, and the client loads that folder too
+(`clientlib.extension_dirs()`); `ext list` and `ext remove NAME` show and remove them.
+
 ## What goes wrong
 
 - A file that raises while it loads: left out, one line on stderr
@@ -87,5 +95,5 @@ are some.
 An extension that proves itself can move into the tool: the command into `clientlib.py`
 (`build_parser` and `command()`), the helper into `kit.py`, its entry into kit.py's
 `REFERENCE` under the topic it belongs to, a test into `tests/` (see `tests/test_extensions.py`
-for one that starts a Blender). `tests/test_help.py` then checks that the entry matches the
+for one that starts a Blender). The test of the command or helper checks that the entry matches the
 code.

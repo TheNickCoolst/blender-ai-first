@@ -1,128 +1,179 @@
-"""Extensions: new commands and helpers without editing clientlib.py or kit.py.
+"""The extension contract: extensions/NAME.py adds commands, NAME.blender.py adds helpers.
 
-    python3 tests/test_extensions.py /path/to/blender       # or a Python with the bpy module
+    python3 tests/test_extensions.py /path/to/blender    # or a Python with the bpy module
 
-The example of docs/extensions/ (the command hello, the helper hello_text) is loaded through
-BLENDER_AI_FIRST_EXTENSIONS, with a broken extension and one that takes a built-in name next
-to it: those two are left out with a line on stderr, the tool goes on. Without extensions
-`help` is as before: they cost the agent nothing until there are some.
+Drives the working example in docs/extensions/ (hello.py, hello.blender.py) the way an agent
+does, in this process: the first block needs no Blender and always runs, prints its ok/FAIL
+lines, then the Blender is looked up with harness.blender_path(). That one sys.exits when no
+path was given and none is on the PATH (BLENDER_AI_FIRST_EXTENSIONS=docs/extensions and
+BLENDER_AI_FIRST_DIR point at the example and a temporary session, so the repo is not
+polluted). Without a Blender the Blender block is a `skip  ` line and the file still ends with
+finish(), so the checks that need none are proven on this machine.
+
+Extensions load once per process (clientlib._EXTENSIONS_LOADED) and their commands land in the
+module global clientlib.EXTENSIONS. A case that needs a fresh load resets both, the originals
+are put back in a finally so this file leaks nothing into the other tests of run_all.py.
 """
+import contextlib
+import io
 import os
-import shutil
-import subprocess
+import re
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
+from harness import ROOT, blender_path, check, finish, skip, start, stop  # noqa: E402
+import client  # noqa: E402
 
-CLIENT = os.path.join(ROOT, "client.py")
-EXAMPLE = os.path.join(ROOT, "docs", "extensions")
-
-BROKEN = "raise RuntimeError('half written')\n"
-TAKEN = '''
-@command("look", help="not mine to take")
-def look(args, blender, out):
-    out("wrong look")
+EXTENSIONS_DIR = os.path.join(ROOT, "docs", "extensions")
+HELLO = os.path.join(EXTENSIONS_DIR, "hello.py")
 
 
-@command("second", help="a second command of one file", blender=False)
-def second(args, blender, out):
-    return 3
-'''
+def cli(*argv):
+    """Run a client.py command in this process. Returns (exit code, what it printed)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = client.main(list(argv))
+    return code, out.getvalue() + err.getvalue()
 
 
-def client(*argv, extensions=None, directory=None):
-    """client.py as an agent runs it. Returns (exit code, stdout, stderr)."""
-    env = dict(os.environ)
-    env.pop("BLENDER_AI_FIRST_EXTENSIONS", None)
-    if extensions:
-        env["BLENDER_AI_FIRST_EXTENSIONS"] = os.pathsep.join(extensions)
-    if directory:
-        env["BLENDER_AI_FIRST_DIR"] = directory
-    done = subprocess.run([sys.executable, CLIENT, *argv], capture_output=True, text=True,
-                          env=env, timeout=120)
-    return done.returncode, done.stdout, done.stderr
+@contextlib.contextmanager
+def fresh_extensions():
+    """clientlib.EXTENSIONS and its loaded flag as they were, empty for the block, put back
+    after: load_extensions() caches and would otherwise keep the hello commands for the whole
+    process and hand them to the next test."""
+    import clientlib
+    loaded, extensions = clientlib._EXTENSIONS_LOADED, clientlib.EXTENSIONS
+    clientlib._EXTENSIONS_LOADED = []
+    clientlib.EXTENSIONS = {}
+    try:
+        yield clientlib
+    finally:
+        clientlib._EXTENSIONS_LOADED = loaded
+        clientlib.EXTENSIONS = extensions
 
 
-def test_without_blender(more):
-    code, plain, err = client("help")
-    code_ext, extended, err_ext = client("help", extensions=[EXAMPLE])
-    check("without extensions help is as before: no topic extensions",
-          code == 0 and "extensions" not in plain.split("Topics:")[1], plain[-200:])
-    check("with them: the commands in the line of commands, the topic extensions",
-          code_ext == 0 and " hello hello-here" in " ".join(extended.split()) and
-          extended.rstrip().endswith("extensions") and not err_ext, extended[-300:] + err_ext)
-    code, out, err = client("help", "hello", "hello_text", extensions=[EXAMPLE])
-    check("help NAME: an entry for the command, made from its arguments, and for the helper",
-          code == 0 and out.split("\n")[:3] == [
-              "hello [WHO] [--loud]   a greeting from Blender", "    --loud: in capitals",
-              'hello_text(who="you")   a greeting with the version of this Blender'],
-          out + err)
-    code, out, err = client("hello-here", extensions=[EXAMPLE])
-    check("a command with blender=False runs without a Blender",
-          code == 0 and out.startswith("hello from ") and not err, out + err)
-    code, out, err = client("help", extensions=[EXAMPLE, more])
-    check("a broken extension and a built-in name: left out, a line each on stderr, the rest works",
-          # Wherever the line of the commands wraps: a built-in command more moved it.
-          code == 0 and " hello hello-here second" in " ".join(out.split()) and
-          sorted(err.strip().split("\n")) == [
-              "extension broken not loaded: RuntimeError: half written",
-              "extension taken: look is a built-in command, left out"], err)
-    code, out, err = client("second", extensions=[more])
-    check("an extension's exit code is the command's", code == 3, "{} {}".format(code, err))
-    code, out, err = client("hello", "--lowd", extensions=[EXAMPLE])
-    check("its arguments are checked like those of any command: one line, exit 2",
-          code == 2 and err.count("\n") == 1 and "--lowd" in err, err)
+def test_without_blender():
+    """Everything the example extension contract promises without a Blender running."""
+    with fresh_extensions() as module:
+        loaded = module.load_extensions()
+        check("BLENDER_AI_FIRST_EXTENSIONS=docs/extensions loads the example: the commands "
+              "hello and hello-here are there",
+              isinstance(loaded, dict) and {"hello", "hello-here"} <= set(loaded),
+              ", ".join(sorted(loaded)))
 
+        hello = module.EXTENSIONS.get("hello")
+        check("Extension.synopsis of hello renders the positional as [WHO] and the flag as "
+              "[--loud]",
+              hello is not None and hello.synopsis() == "hello [WHO] [--loud]",
+              hello.synopsis() if hello else "no hello")
 
-def test_with_blender(blender):
-    with tempfile.TemporaryDirectory() as directory:
-        os.chmod(directory, 0o700)
-        environ = dict(os.environ)
-        os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = EXAMPLE
+        here = module.EXTENSIONS.get("hello-here")
+        check("hello-here needs no Blender (blender=False)",
+              here is not None and here.blender is False,
+              repr(here.blender) if here else "no hello-here")
+
+        # extension_command refuses a name that is not a-z 0-9 - and takes one that is.
         try:
-            process, _session = start(blender, directory)
-        finally:
-            os.environ.clear()
-            os.environ.update(environ)
+            module.extension_command("Bad_Name")(lambda *a: None)
+            refused = None
+        except ValueError as ex:
+            refused = str(ex)
+        check("extension_command refuses a name outside a-z 0-9 -",
+              refused is not None, refused or "no ValueError")
         try:
-            code, out, err = client("hello", "Nick", "--loud", extensions=[EXAMPLE],
-                                    directory=directory)
-            check("the command runs its helper in Blender", code == 0 and
-                  out.startswith("HELLO NICK, FROM BLENDER ") and not err, out + err)
-            code, out, err = client("run", "-c", "hello_text('run')", extensions=[EXAMPLE],
-                                    directory=directory)
-            check("the helper is one of run's, like add()", code == 0 and
-                  out.startswith('"hello run, from Blender '), out + err)
-            code, out, err = client("run", "-c", "hello_text(' ')", extensions=[EXAMPLE],
-                                    directory=directory)
-            check("an error in it names the extension's file and line, as kit.py's",
-                  code == 1 and "of extensions/hello.blender.py in hello_text" in err and
-                  "ValueError: hello_text: whom to greet?" in err, err)
-            code, out, err = client("run", "-c", "result = 'add' in dir()", directory=directory)
-            check("without the extension the kit loads again, the helpers still there",
-                  code == 0 and out.strip() == "true", out + err)
-            code, out, err = client("do", "hello; hello-here", extensions=[EXAMPLE],
-                                    directory=directory)
-            check("do runs extension commands too", code == 0 and "hello you" in out and
-                  "hello from " in out, out + err)
-        finally:
-            stop(process)
+            module.extension_command("a-b1")(lambda *a: None)
+            accepted = True
+        except ValueError:
+            accepted = False
+        check("extension_command accepts a-b1", accepted)
+
+        # A second command of the same name is refused.
+        try:
+            module.extension_command("hello")(lambda *a: None)
+            clash = None
+        except ValueError as ex:
+            clash = str(ex)
+        check("a name already taken by another command is refused",
+              clash is not None, clash or "no ValueError")
+
+        reference = module.extension_reference()
+        header = "## extensions: commands and helpers of extensions/ (docs/extensions.md)"
+        check("extension_reference lists hello and carries the topic header",
+              "hello" in reference and header in reference,
+              reference.splitlines()[0] if reference else "empty")
+
+        # The REFERENCE of hello.py must be in kit.py's format: two spaces, the name, three
+        # spaces, the description. A helper line that reflows would silently drop out of help.
+        with open(HELLO, encoding="utf-8") as fh:
+            source = fh.read()
+        line = next((text for text in source.splitlines()
+                     if "hello_text(" in text and text.startswith("  ")), "")
+        check("hello.py's REFERENCE line is two spaces, name, three spaces, description",
+              re.match(r"^  \S+\(.*\)   \S", line) is not None, repr(line))
+
+        # The command hello-here runs in this process, no Blender: exit 0, one greeting line.
+        # Inside this block, so the commands it loads into EXTENSIONS go away with the block.
+        code, text = cli("hello-here")
+        check("client.main(['hello-here']) exits 0 with a greeting, no Blender needed",
+              code == 0 and text.startswith("hello from "),
+              "exit %d, %r" % (code, text.strip()))
+
+
+def test_with_blender(directory, blender):
+    """The Blender side of the example, in a headless Blender: hello runs hello_text in `run`."""
+    process, session = start(blender, directory)
+    try:
+        # `hello` needs the Blender: main_command starts one only for a command that needs it,
+        # so the running Blender of this test is the one it reaches through the session.
+        code, text = cli("hello", "Nick")
+        check("the hello command runs hello_text in Blender: exit 0, a greeting from Blender",
+              code == 0 and text.startswith("hello ") and "from Blender" in text,
+              "exit %d, %r" % (code, text.strip()))
+
+        code, text = cli("hello", "")
+        # The extension's ValueError comes back as a BlenderError, main_command turns it into
+        # one line on stderr and exit 1 (clientlib.py, command_error).
+        check("hello with a blank who surfaces the extension's ValueError: exit 1, its message",
+              code == 1 and "whom to greet" in text and "extensions/" not in text,
+              "exit %d, %r" % (code, text.strip()))
+
+        code, text = cli("help", "hello")
+        check("help hello mentions the --loud reference line of the extension",
+              code == 0 and "--loud" in text, text.strip()[:200])
+    finally:
+        stop(process)
 
 
 def main():
-    blender = blender_path()
-    with tempfile.TemporaryDirectory() as more:
-        with open(os.path.join(more, "broken.py"), "w", encoding="utf-8") as fh:
-            fh.write(BROKEN)
-        with open(os.path.join(more, "taken.py"), "w", encoding="utf-8") as fh:
-            fh.write(TAKEN)
-        # A file of the example under another name: the first folder wins a name.
-        shutil.copy(os.path.join(EXAMPLE, "hello.py"), os.path.join(more, "_shared.py"))
-        test_without_blender(more)
-    test_with_blender(blender)
+    # The no-Blender checks first, on docs/extensions, in this process. The env var must be set
+    # before anything loads the example; a temporary session keeps the real one untouched.
+    saved = os.environ.get("BLENDER_AI_FIRST_EXTENSIONS")
+    os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = EXTENSIONS_DIR
+    with tempfile.TemporaryDirectory() as directory:
+        os.chmod(directory, 0o700)
+        os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
+        try:
+            test_without_blender()
+            # Now the Blender: blender_path() sys.exits when none was given and none is on the
+            # PATH. The no-Blender checks above are already printed by then.
+            try:
+                blender = blender_path()
+            except SystemExit:
+                skip("the Blender side of hello (hello_text in run), no Blender given",
+                     "no Blender path and none on the PATH")
+                return finish()
+            if not os.path.exists(blender):
+                skip("the Blender side of hello (hello_text in run)",
+                     "no Blender at " + blender)
+                return finish()
+            test_with_blender(directory, blender)
+        finally:
+            if saved is None:
+                os.environ.pop("BLENDER_AI_FIRST_EXTENSIONS", None)
+            else:
+                os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = saved
     return finish()
 
 

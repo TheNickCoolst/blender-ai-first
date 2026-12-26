@@ -1,16 +1,28 @@
 # GEMINI.md — blender-ai-first
 
 You operate headless Blender via `python3 client.py` or the MCP server (`python3 mcp_server.py`).
-Follow the full workflow and rules in `AGENTS.md` (and `CLAUDE.md`).
+The full rules and the workflow live in **[`AGENTS.md`](AGENTS.md)** — it is the source of truth;
+this file only carries the short version for Gemini agents.
 
-## Key Reminders for Gemini Agents
+## Core rules
 
-1. **Discover via `help`, never by reading `kit.py`**: `kit.py` is >1 MB. Run
-   `python3 client.py help` (or `blender_help`) once per session, then `help TOPIC`.
-2. **Verify visually**: Always call `look out/look.jpg --fast` (layout) and `look out/look.jpg`
-   (final look), and inspect the image before rendering a full sequence. With MCP,
-   `blender_look` and `blender_sheet` attach images inline automatically.
-3. **Run QC**: Call `check` before rendering and `check out/frames --video out/film.mp4`
-   after encoding. Fix every `E` error.
-4. **Output location**: Put all scripts, renders, sheets, videos, and `.blend` files in `out/`.
-5. **API lookup**: Use `api find TEXT` / `api TYPE.PROP` before guessing Blender 5.x names.
+- Drive Blender only via `python3 client.py ...`. Do not read
+  `kit.py` (>1 MB), `clientlib.py`, `server.py`, or `qc.py` to learn the helpers: run
+  `python3 client.py help` once per session, then `help TOPIC`.
+- Start Blender if needed: `ping`, then `start` when it is not
+  running. Do not `stop` Blender unless the user asks.
+- Keep every generated artifact in `out/` (scripts, previews, `out/frames/`, `.mp4` videos,
+  `.blend` files, `out/report.md`).
+- Check Blender 5.x API names before guessing: `api find TEXT` / `api TYPE.PROP`.
+- Workflow: `ping` / `start` -> `run` in small steps (`--atomic`, `checkpoint`) -> `look`
+  (inspect the image) -> `check` (fix every `E`) -> `render` -> `video` -> `sheet` -> `save`.
+
+## Developing this repository
+
+- Lint with `ruff check .` (rules in `ruff.toml`).
+- Run the headless suite: `python3 tests/run_all.py /path/to/blender`.
+- Every `tests/test_*.py` must be registered in `tests/run_all.py` (`TESTS`).
+- Keep `client.py`, `clientlib.py`, and `mcp_server.py` Python 3.8+ with zero external runtime
+  dependencies.
+
+Full reference: [`AGENTS.md`](AGENTS.md).

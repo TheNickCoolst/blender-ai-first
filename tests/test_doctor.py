@@ -184,10 +184,13 @@ def test_real():
     gpu = [line for line in ("E gpu", "W gpu") if line in lines] or ["ok gpu"]
     if not NO_GPU and gpu == ["E gpu"]:
         gpu = ["E gpu (the Blender of the tests draws)"]
+    # The token line: ok, or W once it lived past BLENDER_AI_FIRST_TOKEN_AGE.
+    aged = client.Blender().ping()["result"]
+    token = "W token" if aged.get("token_age_s", 0) > client.token_age() else "ok token"
     check("doctor with the running Blender: what it probes on stderr, a line each",
           "probing " in text and sorted(lines) == sorted([
               blender, "ok cycles", "ok disk", "ok kit", "ok memory", "ok running",
-              "ok session", "ok video"] + gpu[:1] + notes),
+              "ok session", "ok video", token] + gpu[:1] + notes),
           text.strip())
     if NO_GPU:
         skip("doctor --fix where all is well: the same lines, nothing fixed")
@@ -358,7 +361,8 @@ def test_install_places():
               found and found[0] == newest and len(found) == 3, str(found))
         mac = make("Applications", "Blender.app", "Contents", "MacOS", "Blender")
         found = client.installed_blenders(client.install_patterns("darwin", {}, directory))
-        check("macOS: Blender.app in Applications", found == [mac], str(found))
+        # A Blender.app in the real /Applications is listed too: this one comes first.
+        check("macOS: Blender.app in Applications", found and found[0] == mac, str(found))
         if os.name == "nt":
             # Which of them runs is told by the mode bits, Windows has none.
             print("test_install_places: Linux paths are not checked on Windows")

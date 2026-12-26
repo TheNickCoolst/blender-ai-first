@@ -1,0 +1,71 @@
+# Renders a video from a prompt, headless: builds the repository's Docker image, starts Blender
+# in it, runs the code the prompt became, renders the frames, encodes the video and stops.
+#
+#   - uses: ./.github/actions/render-video
+#     with:
+#       code: |                      # the step(s) an agent would call, client.py run -c
+#         add("cube", "#c0392b", "Box")
+#         frame("camera", "target")
+#       frames: 48
+#       out: out/film.mp4
+#
+# The frames, the video and the log end up under `out/` of the calling job's workspace.
+name: render a video from a prompt
+description: Build the image, run the code headless in Blender, render the frames, encode a video.
+
+inputs:
+  code:
+    description: Python the prompt became, run in Blender as `client.py run -c CODE`.
+    required: true
+  frames:
+    description: Number of frames to render.
+    required: false
+    default: "48"
+  fps:
+    description: Frames per second of the encoded video.
+    required: false
+    default: "24"
+  out:
+    description: Where the video goes, inside the workspace.
+    required: false
+    default: out/film.mp4
+  work:
+    description: The folder the container works in, mounted from the workspace.
+    required: false
+    default: out
+  image:
+    description: The image to use; built from the repository when it is not there yet.
+    required: false
+    default: blender-ai-first
+
+runs:
+  using: composite
+  steps:
+    - name: Build the image when it is not there
+      shell: sh
+      run: |
+        if ! docker image inspect "${{ inputs.image }}" > /dev/null 2>&1; then
+          docker build -t "${{ inputs.image }}" .
+        fi
+
+    - name: Run the code headless and render the video
+      shell: sh
+      run: |
+        mkdir -p "${{ inputs.work }}"
+        docker run --rm -v "$PWD/${{ inputs.work }}:/work/${{ inputs.work }}" \
+          -e AIF_CODE="${{ inputs.code }}" \
+          -e AIF_FRAMES="${{ inputs.frames }}" \
+          -e AIF_FPS="${{ inputs.fps }}" \
+          -e AIF_OUT="${{ inputs.out }}" \
+          "${{ inputs.image }}" \
+          sh -ec '
+            python3 client.py start
+            python3 client.py run -c "$AIF_CODE"
+            python3 client.py run -c "frame()"
+            python3 client.py render out/frames --start 1 --end "$AIF_FRAMES"
+            python3 client.py video out/frames "$AIF_OUT" --fps "$AIF_FPS"
+            python3 client.py stop'
+
+    - name: Check the video is there
+      shell: sh
+      run: test -s "${{ inputs.out }}" && ls -l "${{ inputs.out }}"

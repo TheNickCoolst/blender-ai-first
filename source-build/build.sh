@@ -4,6 +4,7 @@
 #   source-build/build.sh               libraries if missing, configure, build
 #   source-build/build.sh --libs        only fetch the precompiled libraries
 #   source-build/build.sh --configure   libraries and CMake configure, no compile
+#   source-build/build.sh --slim        slim build: blender_ai_slim.cmake (idea 219)
 #   source-build/build.sh -DWITH_X=OFF  further arguments go to CMake
 #
 # Needs git with git-lfs, CMake, Ninja and a C++ compiler (macOS: Xcode). The precompiled
@@ -28,11 +29,18 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 stop=build
-case "${1:-}" in
-  --libs) stop=libs; shift ;;
-  --configure) stop=configure; shift ;;
-  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-esac
+slim=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --libs) stop=libs; shift ;;
+    --configure) stop=configure; shift ;;
+    --slim) slim=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) break ;;
+  esac
+done
+config=$src/build_files/cmake/config/blender_ai.cmake
+[ "$slim" = 1 ] && config=$src/build_files/cmake/config/blender_ai_slim.cmake
 
 for tool in git git-lfs cmake ninja; do
   command -v "$tool" >/dev/null 2>&1 || { echo "build.sh: $tool is missing" >&2; exit 1; }
@@ -58,7 +66,7 @@ fi
 [ "$stop" = libs ] && exit 0
 
 cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -C "$src/build_files/cmake/config/blender_ai.cmake" -S "$src" -B "$build" "$@"
+      -C "$config" -S "$src" -B "$build" "$@"
 [ "$stop" = configure ] && exit 0
 
 ninja -C "$build" install

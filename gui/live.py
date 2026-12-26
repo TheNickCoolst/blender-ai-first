@@ -112,8 +112,8 @@ def _in_blender(code, **values):
 
 
 def newest_picture(directory, kinds=PICTURES):
-    """(mtime, path) of the newest picture (file of `kinds`) in `directory` and the folders
-    right in it."""
+    """(mtime, path) of the newest non-empty picture (file of `kinds`) in `directory` and the
+    folders right in it."""
     best = (0.0, None)
     try:
         entries = list(os.scandir(directory))
@@ -124,9 +124,13 @@ def newest_picture(directory, kinds=PICTURES):
             if entry.is_dir():
                 for inner in os.scandir(entry.path):
                     if inner.name.lower().endswith(kinds) and inner.is_file():
-                        best = max(best, (inner.stat().st_mtime, inner.path))
+                        st = inner.stat()
+                        if st.st_size > 0:
+                            best = max(best, (st.st_mtime, inner.path))
             elif entry.name.lower().endswith(kinds):
-                best = max(best, (entry.stat().st_mtime, entry.path))
+                st = entry.stat()
+                if st.st_size > 0:
+                    best = max(best, (st.st_mtime, entry.path))
         except OSError:
             continue
     return best
@@ -164,6 +168,44 @@ class Live:
         self.seen = ([], [], 0)
         self.key = None
         self.stopped = False
+        self.started_at = time.monotonic()
+        self.clients = 0
+        self.last_glb_path = None
+
+    def health(self):
+        """Lightweight JSON status for readiness checks and dashboards."""
+        with self.lock:
+            total_bytes = sum(len(kept["glb"]) for kept in self.revisions.values())
+            return {
+                "ok": True,
+                "connected": self.pid is not None,
+                "pid": self.pid,
+                "state": self.state,
+                "rev": self.rev,
+                "objects": self.objects,
+                "export_ms": self.export_ms,
+                "busy": self.busy,
+                "revisions": len(self.revisions),
+                "bytes": total_bytes,
+                "clients": self.clients,
+                "uptime_s": round(time.monotonic() - self.started_at, 2),
+                "error": self.error,
+            }
+
+    def media_info(self, attr):
+        """Thread-safe snapshot of the current picture/video entry."""
+        with self.lock:
+            item = getattr(self, attr)
+            return dict(item) if item else None
+
+    def cleanup_glb(self):
+        path = self.last_glb_path
+        if path and os.path.isfile(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        self.last_glb_path = None
 
     def snapshot(self):
         with self.lock:
@@ -235,15 +277,27 @@ class Live:
 
     def ask(self, blender, code, **options):
         """blender.run, and `busy` while it waits behind a step of the agent."""
-        timer = threading.Timer(BUSY_AFTER, lambda: self.publish(busy=True))
+        done = threading.Event()
+        fired = threading.Event()
+
+        def mark_busy():
+            if not done.is_set():
+                fired.set()
+                self.publish(busy=True)
+
+        timer = threading.Timer(BUSY_AFTER, mark_busy)
         timer.daemon = True
         timer.start()
         try:
             return blender.run(code, **options)
         finally:
+            done.set()
             timer.cancel()
-            if self.busy:
-                self.publish(busy=False)
+            if fired.is_set():
+                with self.lock:
+                    if self.busy:
+                        self.busy = False
+                        self.lock.notify_all()
 
     def follow(self, blender):
         pid = blender.session.get("pid")
@@ -253,6 +307,7 @@ class Live:
         with self.lock:
             if key != self.key:
                 # Another Blender: its scenes, steps and objects are not those of the last.
+                self.cleanup_glb()
                 self.revisions.clear()
                 self.made = {}
                 self.failed = []
@@ -316,15 +371,18 @@ class Live:
 
     def export(self, blender, key, steps, count, frames=None, view=None):
         path = os.path.join(clientlib.session_dir(), "live-{:s}.glb".format(key))
+        self.last_glb_path = path
         began = time.monotonic()
         try:
             self.ask(blender, _in_blender(_EXPORT, PATH=path), timeout=120)
             with open(path, "rb") as fh:
                 glb = fh.read()
-        except clientlib.BlenderError as ex:
+        except (clientlib.BlenderError, OSError) as ex:
             lines = str(ex).strip().splitlines()
             self.publish(error=lines[-1][:300] if lines else "export failed",
                          steps=self.lines(steps))
+            return
+        if not glb:
             return
         with self.lock:
             rev = self.rev + 1
@@ -454,7 +512,10 @@ def handler(live):
                 self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
 
         def send_json(self, value, code=200):
             self.send(code, "application/json", json.dumps(value).encode())
@@ -476,6 +537,8 @@ def handler(live):
                 self.send(200, "text/html; charset=utf-8", page)
             elif path == "/vendor/three-live.min.js":
                 self.send(200, "text/javascript; charset=utf-8", three, cache="max-age=86400")
+            elif path == "/health":
+                self.send_json(live.health())
             elif path == "/state":
                 self.send_json(live.snapshot())
             elif path == "/scene.glb":
@@ -483,7 +546,11 @@ def handler(live):
                 if not glb:
                     self.send(404, "text/plain", b"no such scene (kept: /state timeline)")
                 else:
-                    self.send(200, "model/gltf-binary", glb, [("X-Revision", str(rev))])
+                    headers = [("X-Revision", str(rev))]
+                    if query.get("download"):
+                        headers.append(("Content-Disposition",
+                                        'attachment; filename="scene-rev{:d}.glb"'.format(rev)))
+                    self.send(200, "model/gltf-binary", glb, headers)
             elif path == "/objects":
                 self.send_json(live.objects_info())
             elif path == "/step":
@@ -499,7 +566,7 @@ def handler(live):
                 self.send(404, "text/plain", b"not found")
 
         def picture(self):
-            shown = live.picture
+            shown = live.media_info("picture")
             try:
                 with open(shown["path"], "rb") as fh:
                     data = fh.read()
@@ -512,7 +579,7 @@ def handler(live):
 
         def video(self):
             """The newest video, in parts when the browser asks for a range (to seek)."""
-            shown = live.video
+            shown = live.media_info("video")
             try:
                 fh = open(shown["path"], "rb")
             except (OSError, TypeError):
@@ -571,6 +638,8 @@ def handler(live):
             self.end_headers()
             self.close_connection = True
             seen = None
+            with live.lock:
+                live.clients += 1
             try:
                 while not live.stopped:
                     state = live.wait_change(seen, 15.0)
@@ -584,6 +653,9 @@ def handler(live):
                     self.wfile.flush()
             except OSError:
                 pass  # The page went away.
+            finally:
+                with live.lock:
+                    live.clients = max(0, live.clients - 1)
 
     return Handler
 
@@ -603,6 +675,9 @@ def main(argv=None):
                         "of the folder Blender was started in)")
     parser.add_argument("--open", action="store_true", help="open the page in the browser")
     args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        print("port {:d}: must be between 0 and 65535".format(args.port), file=sys.stderr)
+        return 2
     live = Live(every=max(0.1, args.every),
                 pictures=os.path.abspath(args.pictures) if args.pictures else None)
     try:
@@ -623,6 +698,7 @@ def main(argv=None):
         pass
     finally:
         live.publish(stopped=True)
+        live.cleanup_glb()
         server.server_close()
     return 0
 
