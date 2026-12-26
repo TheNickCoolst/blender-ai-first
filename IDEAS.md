@@ -1,15 +1,16 @@
 # Ideenliste
 
-Stand: 10. Dezember 2026. Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
-reichen bis 210); ergänzt um die **100 neuen Ideen 211 bis 310 (Wellen 44 bis 53)**. Die
-Originalliste 1–210 selbst liegt nicht im Repo; ihre Tabelle unten ist aus dem rekonstruiert,
-was im Repo steht:
+Stand: 21. Dezember 2026. Die Ideen 311 bis 410 sind neu geplant und stehen mit Kurztitel in
+[docs/ideas-311-410.md](docs/ideas-311-410.md) (Wellen 54 bis 63). Die ROADMAP spricht von „der Liste der 200 Ideen“ (die Nummern
+reichen bis 310). Diese Liste selbst liegt nicht im Repo. Die Tabelle unten ist **keine Kopie
+davon**, sondern aus dem rekonstruiert, was im Repo steht:
 
 - [ROADMAP.md](ROADMAP.md): welche Nummern zu welcher Welle gehören (1 bis 10 Welle 22,
   11 bis 135 die Wellen 24 bis 36) und was jede Welle gebracht hat.
-- [OPEN.md](OPEN.md): die Nummern 136 bis 210 (Wellen 37 bis 43, danach, Entscheidungen).
-- Commit-Nachrichten: Welle 26 nennt ihre Ideen einzeln (29 bis 35), die Wellen 37 und 38
-  stehen auf dem Branch `claude/wave22-179667258415320`.
+- [OPEN.md](OPEN.md): offene Punkte und Entscheidungen.
+- [docs/ideas-211-310.md](docs/ideas-211-310.md): die Ideen 211 bis 310 (Wellen 44 bis 53),
+  umgesetzt in `extensions/`.
+- Commit-Nachrichten und die Branch `claude/ideas-211-310`: Wellen 37 bis 53.
 
 Wo eine Nummer keinem einzelnen Punkt eindeutig zuzuordnen ist, steht beim Kurztitel „?“.
 Was die Welle als Ganzes enthält, steht dann unter [Inhalt je Welle](#inhalt-je-welle). Die
@@ -19,10 +20,6 @@ passt. Wer die Originalliste hat, kann die „?“ ersetzen.
 **Stand:**
 
 - **erledigt:** in `main`.
-- **in PR #151:** als Opt-in-Extension-Pack in `packs/wave44/`, `packs/wave45/` bzw. `packs/wave46/` gebaut und getestet.
-- **lokal fertig:** gebaut, aber nicht in `main`. 136 bis 155 (Wellen 37, 38) liegen auf
-  `claude/wave22-179667258415320`; 156 bis 187 (Wellen 39 bis 41) nur als lokale Commits im
-  Cloud-Container des Wellen-Agenten (siehe OPEN.md).
 - **geplant:** beschrieben, noch nicht gebaut.
 - **wartet auf Entscheidung:** braucht Nicks Freigabe (OPEN.md, „Braucht deine Entscheidung“).
 
@@ -193,156 +190,257 @@ beiden Nummern welche Seite ist, sagt OPEN.md nicht.
 | 158 | ? | 39 | erledigt |
 | 159 | ? | 39 | erledigt |
 | 160 | ? | 39 | erledigt |
-| 161 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
-| 162 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | wartet auf Entscheidung |
+| 161 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | erledigt |
+| 162 | Poly Haven oder ambientCG: freie HDRIs und Texturen laden ¹ | zurückgestellt | erledigt |
 | 163 | ? | 39 | erledigt |
 | 164 | ? | 39 | erledigt |
 | 165 | ? | 39 | erledigt |
 | 166 | ? | 39 | erledigt |
 | 167 | ? | 39 | erledigt |
-| 168 | ? | 40 | lokal fertig |
-| 169 | ? | 40 | lokal fertig |
-| 170 | ? | 40 | lokal fertig |
-| 171 | ? | 40 | lokal fertig |
-| 172 | ? | 40 | lokal fertig |
-| 173 | ? | 40 | lokal fertig |
-| 174 | ? | 40 | lokal fertig |
-| 175 | ? | 40 | lokal fertig |
-| 176 | ? | 40 | lokal fertig |
-| 177 | ? | 40 | lokal fertig |
-| 178 | ? | 41 | lokal fertig |
-| 179 | ? | 41 | lokal fertig |
-| 180 | ? | 41 | lokal fertig |
-| 181 | ? | 41 | lokal fertig |
-| 182 | ? | 41 | lokal fertig |
-| 183 | ? | 41 | lokal fertig |
-| 184 | ? | 41 | lokal fertig |
-| 185 | ? | 41 | lokal fertig |
-| 186 | ? | 41 | lokal fertig |
-| 187 | ? | 41 | lokal fertig |
-| 188 | ? | 42 | geplant |
-| 189 | ? | 42 | geplant |
-| 190 | ? | 42 | geplant |
-| 191 | ? | 42 | geplant |
-| 192 | ? | 42 | geplant |
-| 193 | ? | 42 | geplant |
-| 194 | ? | 42 | geplant |
-| 195 | ? | 42 | geplant |
-| 196 | ? | 42 | geplant |
-| 197 | ? | 42 | geplant |
-| 198 | ? | 43 | geplant |
-| 199 | ? | 43 | geplant |
-| 200 | ? | 43 | geplant |
-| 201 | ? | 43 | geplant |
-| 202 | ? | 43 | geplant |
-| 203 | ? | 43 | geplant |
-| 204 | ? | 43 | geplant |
-| 205 | ? | 43 | geplant |
-| 206 | ? | 43 | geplant |
-| 207 | ? | 43 | geplant |
+| 168 | ? | 40 | erledigt |
+| 169 | ? | 40 | erledigt |
+| 170 | ? | 40 | erledigt |
+| 171 | ? | 40 | erledigt |
+| 172 | ? | 40 | erledigt |
+| 173 | ? | 40 | erledigt |
+| 174 | ? | 40 | erledigt |
+| 175 | ? | 40 | erledigt |
+| 176 | ? | 40 | erledigt |
+| 177 | ? | 40 | erledigt |
+| 178 | ? | 41 | erledigt |
+| 179 | ? | 41 | erledigt |
+| 180 | ? | 41 | erledigt |
+| 181 | ? | 41 | erledigt |
+| 182 | ? | 41 | erledigt |
+| 183 | ? | 41 | erledigt |
+| 184 | ? | 41 | erledigt |
+| 185 | ? | 41 | erledigt |
+| 186 | ? | 41 | erledigt |
+| 187 | ? | 41 | erledigt |
+| 188 | ? | 42 | erledigt |
+| 189 | ? | 42 | erledigt |
+| 190 | ? | 42 | erledigt |
+| 191 | ? | 42 | erledigt |
+| 192 | ? | 42 | erledigt |
+| 193 | ? | 42 | erledigt |
+| 194 | ? | 42 | erledigt |
+| 195 | ? | 42 | erledigt |
+| 196 | ? | 42 | erledigt |
+| 197 | ? | 42 | erledigt |
+| 198 | ? | 43 | erledigt |
+| 199 | ? | 43 | erledigt |
+| 200 | ? | 43 | erledigt |
+| 201 | ? | 43 | erledigt |
+| 202 | ? | 43 | erledigt |
+| 203 | ? | 43 | erledigt |
+| 204 | ? | 43 | erledigt |
+| 205 | ? | 43 | erledigt |
+| 206 | ? | 43 | erledigt |
+| 207 | ? | 43 | erledigt |
 | 208 | Cloud-Rendering auf Kaggle-T4 | nach 43 | wartet auf Entscheidung |
-| 209 | Webhook für fertige Videos | nach 43 | geplant |
-| 210 | die Szene als git-freundliches Textformat | nach 43 | geplant |
-| 211 | `scene-tree` / `--focus NAME`: kompakte Hierarchie | 44 | in PR #151 (`packs/wave44`) |
-| 212 | `look --grid`: Koordinaten- und Drittel-Raster mit Labels | 44 | geplant |
-| 213 | `look --depth` / `--normal` / `--id`: Falschfarben-Vorschauen | 44 | geplant |
-| 214 | `look --diff PREV`: Differenz-Heatmap gegen voriges Bild | 44 | geplant |
-| 215 | `build --estimate`: Vorab-Schätzung von Objekten & Renderzeit | 44 | geplant |
-| 216 | `macro NAME "cmd1; cmd2"`: Projekt-Makros | 44 | geplant |
-| 217 | `prompt-context`: Einzeiler-/JSON-Snapshot für Multi-Agent-Übergaben | 44 | in PR #151 (`packs/wave44`) |
-| 218 | Automatische Micro-Checkpoints vor riskanten Operatoren | 44 | geplant |
-| 219 | Strukturierte Fehler (`--json`) für alle CLI-Befehle | 44 | geplant |
-| 220 | Adaptive `agent-hints` bei wiederholten Fehlern | 44 | geplant |
-| 221 | `floorplan()`: mehrere verbundene Räume aus 2D-Grundriss | 45 | in PR #151 (`packs/wave45`) |
-| 222 | `roof()`: prozedurale Dächer (`gable`, `hip`, `shed`, `flat`) | 45 | in PR #151 (`packs/wave45`) |
-| 223 | `window()` & `door()`: Rahmen, Sprossen, Glas, Scharnier & Klinke | 45 | in PR #151 (`packs/wave45`) |
-| 224 | `building()` / `arch-building`: parametrische Gebäudefassaden | 45 | in PR #151 (`packs/wave45`) |
-| 225 | `road()` & `intersection()`: Straßen, Gehwege, Markierungen & Kreuzungen | 45 | in PR #151 (`packs/wave45`) |
-| 226 | `bridge()`: Bogen-, Balken- und Hängebrücken | 45 | in PR #151 (`packs/wave45`) |
-| 227 | `city_block()` / `arch-city`: Stadtblock aus Gebäuden & Laternen | 45 | in PR #151 (`packs/wave45`) |
-| 228 | `interior_dress()` / `arch-room-dress`: automatische Einrichtung | 45 | in PR #151 (`packs/wave45`) |
-| 229 | `curtain()` & `rug()`: gefaltete Vorhänge und Teppiche | 45 | in PR #151 (`packs/wave45`) |
-| 230 | `cable()` & `wire()`: durchhängende 3D-Kabel und Mehrpunkt-Leitungen | 45 | in PR #151 (`packs/wave44`, `packs/wave45`) |
-| 231 | `panel_cut()`: Hard-Surface-Panellinien und Fugen | 46 | in PR #151 (`packs/wave46`) |
-| 232 | `greeble()`: deterministische Mikro-Details auf Flächen | 46 | in PR #151 (`packs/wave46`) |
-| 233 | `array_radial()`, `array_grid()`, `array_linear()`: verlinkte Arrays | 46 | in PR #151 (`packs/wave44`, `packs/wave46`) |
-| 234 | `gear()`, `bolt()`, `spring()`: parametrische Mechanik-Bauteile | 46 | in PR #151 (`packs/wave46`) |
-| 235 | `packaging()`: Produktverpackungen (`box`, `bottle`, `can`, `tube`) | 46 | in PR #151 (`packs/wave46`) |
-| 236 | `sign()` & `neon()`: Leuchtschilder und 3D-Neonröhren | 46 | in PR #151 (`packs/wave46`) |
-| 237 | `loft()` & `sweep()`: Profil-Skinning und 3D-Pfad-Extrusion | 46 | in PR #151 (`packs/wave46`) |
-| 238 | `retopo_quad()`: Voxel-Remesh-Wrapper für saubere Topologie | 46 | in PR #151 (`packs/wave46`) |
-| 239 | `lod()` / `hs-lod`: automatische Level-of-Detail-Kette | 46 | in PR #151 (`packs/wave46`) |
-| 240 | `explode_view()` & `explode_lines()`: technische Explosionszeichnung | 46 | in PR #151 (`packs/wave44`, `packs/wave46`) |
-| 241 | `wear()` & `edge_wear()`: Kantenabnutzung und Kratzer über PBR | 47 | geplant |
-| 242 | `dirt()` & `moss()`: AO-Schmutz und Moos/Schnee auf Oberseiten | 47 | geplant |
-| 243 | `wet()` & `puddles()`: nasse Oberflächen und Pfützen-Masken | 47 | geplant |
-| 244 | `triplanar()`: Box-/Triplanar-Mapping ohne UVs | 47 | geplant |
-| 245 | `caustics()`: Ein-Befehl-Setup für Cycles-Shadow-Caustics | 47 | geplant |
-| 246 | `screen()` & `hologram()`: Display- und Hologramm-Shader | 47 | geplant |
-| 247 | `gradient_mat()` & `iridescent()`: Verläufe & Thin-Film-Irisierung | 47 | geplant |
-| 248 | `pack_orm()`: AO/Roughness/Metallic in eine ORM-Textur packen | 47 | geplant |
-| 249 | `udim_setup()`: UDIM-Tiles anlegen und zuordnen | 47 | geplant |
-| 250 | `mat_replace()`: Material global/pro Collection tauschen & aufräumen | 47 | in PR #151 (`packs/wave44`) |
-| 251 | `rack_focus()`: animierte Schärfeverlagerung von A nach B | 48 | geplant |
-| 252 | `dolly_zoom()`: automatischer Vertigo-Effekt | 48 | geplant |
-| 253 | `split_screen()`: mehrere Kameras in einem Frame kombinieren | 48 | geplant |
-| 254 | `callout()`: animierte 3D-zu-2D-Beschriftungslinien | 48 | geplant |
-| 255 | `reveal()`: Querschnitt-/Wireframe-Wipe-Präsentationen | 48 | geplant |
-| 256 | `kinetic_text()`: animierte Typografie-Presets synchron zu Beats | 48 | geplant |
-| 257 | `counter()`: animierte Zahlenzähler und Timer | 48 | geplant |
-| 258 | `transition()`: Schnittübergänge (Wipe, Whip-Pan, Dip-to-White) | 48 | geplant |
-| 259 | `match_cut()`: Objekt-Ausrichtung zwischen zwei Shots | 48 | geplant |
-| 260 | `blocking_pass()`: ultraschneller Previs-Render mit Timecode-Burn-in | 48 | geplant |
-| 261 | `sfx-synth`: prozeduraler WAV-Sound-Generator ohne Fremd-Pakete | 49 | in PR #151 (`packs/wave44`) |
-| 262 | `audio_events()`: Sound-Trigger an Physik-Kollisionen | 49 | geplant |
-| 263 | `audio_mix()`: Mehrspur-Audio-Mix mit Ducking beim Export | 49 | geplant |
-| 264 | `audio_react()`: Animation aus Audio-Frequenzbändern | 49 | geplant |
-| 265 | `voiceover_sync()`: Shot-Dauern automatisch an Transkript/SRT anpassen | 49 | geplant |
-| 266 | `subtitles --style karaoke`: wortweise hervorgehobene Untertitel | 49 | geplant |
-| 267 | `check --audio`: Clipping-, Stille- und Sync-Prüfung für Tonspuren | 49 | geplant |
-| 268 | `ambience()`: nahtlos geloopte prozedurale Hintergrund-Atmos | 49 | geplant |
-| 269 | `lip_phonemes()`: Viseme/Phoneme für `lipsync()` | 49 | geplant |
-| 270 | `video --review`: Review-Burn-in mit Timecode, Shot & Checkpoint | 49 | geplant |
-| 271 | `run_cycle()` & `idle_cycle()`: NLA-Bewegungsbausteine | 50 | geplant |
-| 272 | `look_at()`: gestaffeltes Augen-/Kopf-Tracking inkl. Blinzeln | 50 | geplant |
-| 273 | `secondary_motion()`: automatisches Nachschwingen aus Eltern-Bewegung | 50 | geplant |
-| 274 | `crowd()`: einfache Personen-/Objekt-Menge auf Flächen & Wegen | 50 | geplant |
-| 275 | `rain()` & `snow()`: vorkonfigurierte Wetter-Partikelsysteme | 50 | geplant |
-| 276 | `conveyor()` & `path_traffic()`: gleichmäßige Bewegung entlang Kurven | 50 | geplant |
-| 277 | `piston()`, `hinge()`, `wheel_roll()`: Mechanik-Constraints | 50 | geplant |
-| 278 | `pose_library()` & `pose_blend()`: benannte Posen & Überblendung | 50 | geplant |
-| 279 | `fluid_pour()`: Mantaflow-Flüssigkeits-Setup mit OOM-Limit | 50 | geplant |
-| 280 | `cloth_drape()`: Stoff fallen lassen und als statisches Mesh einfrieren | 50 | geplant |
-| 281 | `autofix` / `autofix_scene()`: automatische Behebung sicherer Funde | 51 | in PR #151 (`packs/wave44`) |
-| 282 | `W scale-unapplied`: Warnung bei ungleichmäßiger Skalierung | 51 | geplant |
-| 283 | `W over-subdivided`: Polygonzahl vs. reale Pixelgröße im Bild | 51 | geplant |
-| 284 | `W shadow-acne` / `W light-leak`: Schattenlücken & dünne Wände | 51 | geplant |
-| 285 | `W color-contrast`: WCAG-Kontrastprüfung für Text & Untertitel | 51 | geplant |
-| 286 | `W motion-pop`: 1-Frame-Sprünge in Position/Rotation/Scale | 51 | geplant |
-| 287 | `W seam-visible`: sichtbare UV-/Textur-Nähte im Hero-Bereich | 51 | geplant |
-| 288 | `orphan-report` / `W orphan-data`: ungenutzte Datenblöcke melden | 51 | in PR #151 (`packs/wave44`) |
-| 289 | `check --profile web\|film\|print\|game`: zielspezifische Schwellen | 51 | geplant |
-| 290 | `visual-diff A B --threshold`: SSIM/PSNR + Abweichungs-Box als CLI | 51 | geplant |
-| 291 | Shared-Memory-Framebuffer (`--shm`) für `look` & Live-GUI | 52 | geplant |
-| 292 | In-Memory-Checkpoints (`checkpoint --ram`) ohne Disk-I/O | 52 | geplant |
-| 293 | Cloud-Spot-Worker-Adapter für `--detach` | 52 | geplant |
-| 294 | Background/Layer-Render-Cache für statische Hintergründe | 52 | geplant |
-| 295 | Deterministischer Modus (`--deterministic`) für feste Seeds | 52 | geplant |
-| 296 | `kit/`-Paket-Split mit Lazy-Loading | 52 | geplant |
-| 297 | C++-Fast-Path in `blender/` für `visible` & `measure` | 52 | geplant |
-| 298 | Headless-Vulkan-EEVEE unter Linux im eigenen `blender/`-Build | 52 | geplant |
-| 299 | Live-GUI: Klick-zu-Objektname & Timeline-Scrub (`gui/`) | 52 | geplant |
-| 300 | `stats --profile`: Pro-Step-Profiler für Agent-Läufe | 52 | geplant |
-| 301 | `variants`: A/B-Design-Matrix als Kontaktblatt | 53 | geplant |
-| 302 | `batch-csv`: Serienproduktion aus CSV-Tabellen | 53 | geplant |
-| 303 | `from_cad()`: STEP/IGES/STL-Import inkl. Normalen & Studio-Licht | 53 | geplant |
-| 304 | `web_export`: Draco-GLB + eigenständige HTML-Vorschauseite | 53 | geplant |
-| 305 | `turntable_html`: interaktiver 360°-Slider als einzelne HTML-Datei | 53 | geplant |
-| 306 | `look-preset` / `look_preset()`: kuratierte Komplett-Looks | 53 | in PR #151 (`packs/wave44`) |
-| 307 | `ext add <git-url>`: Extension-Manager für `extensions/` | 53 | geplant |
-| 308 | `merge_scenes`: konfliktfreie Multi-Agent-Szenen-Zusammenführung | 53 | geplant |
-| 309 | `report --html`: interaktiver HTML-Review-Report mit Slider & Video | 53 | geplant |
-| 310 | `bench --vlm-judge`: Vision-LLM-Qualitätsgate für `agent_bench.py` | 53 | geplant |
+| 209 | Webhook für fertige Videos | nach 43 | erledigt |
+| 210 | die Szene als git-freundliches Textformat | nach 43 | erledigt |
+| 211 | Zero-Copy Shared-Memory Framebuffer (`look`, `gui/live.py`) | 44 | erledigt |
+| 212 | Nativer C++-Socket-Loop (`blender --command ai`) | 44 | erledigt |
+| 213 | C++-Batch-Raycast & Sichtbarkeits-API (`visible`, `pick`) | 44 | erledigt |
+| 214 | Inkrementeller C++-Depsgraph-Diff als JSON | 44 | erledigt |
+| 215 | Headless Metal/Vulkan Offscreen-Context ohne WindowServer | 44 | erledigt |
+| 216 | Unterbrechbare C-Render-Calls (Hard Timeout in Cycles/EEVEE) | 44 | erledigt |
+| 217 | Komprimierte In-Memory Undo-Snapshots (zstd) | 44 | erledigt |
+| 218 | Deterministischer Global-Seed in C++ (`--deterministic`) | 44 | erledigt |
+| 219 | Minimal-Build-Profil (`source-build/build.sh --slim`) | 44 | erledigt |
+| 220 | Upstream-Patch-Automatisierung in `source-build/upstream.py` | 44 | erledigt |
+| 221 | Sauberer `kit/`-Modul-Split mit Lazy-Imports | 45 | erledigt |
+| 222 | Automatische `.pyi`-Type-Stubs aus `kit/` | 45 | erledigt |
+| 223 | AST-basierter Pre-Flight-Validator (`run --check`) | 45 | erledigt |
+| 224 | Binäres IPC-Protokoll (MsgPack/CBOR) | 45 | erledigt |
+| 225 | Persistenter Shader- & Kernel-Cache (`shader-cache/`) | 45 | erledigt |
+| 226 | Multi-Scene-Tabs in einer Blender-Instanz | 45 | erledigt |
+| 227 | Speicher- & Geometrie-Profiler pro Objekt (`mem --top` / `mem_top()`) | 45 | erledigt |
+| 228 | Transaktionale Makros (`with atomic():`) | 45 | erledigt |
+| 229 | Automatisches Asset-Deduplizieren (`dedup()`) | 45 | erledigt |
+| 230 | Hot-Reload für `extensions/` ohne Neustart | 45 | erledigt |
+| 231 | Semantische Raum-Abfragen (`spatial()` / `spatial`) | 46 | erledigt |
+| 232 | Annotierte Vision-Overlays (`look --annotate`) | 46 | erledigt |
+| 233 | Visueller A/B-Diff für VLMs (`look --diff-prev`) | 46 | erledigt |
+| 234 | Multi-Agenten-Szenen-Locking (`--role lighting\|props\|cam`) | 46 | erledigt |
+| 235 | Selbstheilender Critique-Loop (`auto_fix --max-iter 3`) | 46 | erledigt |
+| 236 | Kontext-kompakte JSON-Schemas (`--json-schema`) | 46 | erledigt |
+| 237 | Semantisches Szenen-Gedächtnis (`note()` / `note`) | 46 | erledigt |
+| 238 | Benchmark-Leaderboard nach Modell & Prompt-Stil (`agent_bench.py`) | 46 | erledigt |
+| 239 | Fehlermuster-Lernbuch (`lessons.jsonl`) in `help` | 46 | erledigt |
+| 240 | Prompt-to-YAML-Compiler (`plan "Prompt"`) | 46 | erledigt |
+| 241 | Mehrstöckige Gebäude aus Grundriss-DSL (`building()`) | 47 | erledigt |
+| 242 | Prozedurale Straßen & Stadtblöcke (`road()`, `city_block()`) | 47 | erledigt |
+| 243 | Parametrische Fahrzeuge (`vehicle()`) | 47 | erledigt |
+| 244 | Schnittmuster-Kleidung um `figure()` (`garment()`) | 47 | erledigt |
+| 245 | Kabel, Seile & Schläuche als Kettenlinien (`cable()`) | 47 | erledigt |
+| 246 | Quad-Retopology-Helper (`retopo()`) | 47 | erledigt |
+| 247 | Automatische LOD-Ketten (`lod(levels=3)`) | 47 | erledigt |
+| 248 | Socket-basiertes Kitbashing (`snap_socket()`) | 47 | erledigt |
+| 249 | UDIM-Multi-Tile-UV-Packing (`uv_udim()`) | 47 | erledigt |
+| 250 | Zerstörungsfreies Hard-Surface-Kitbashing (`cut_panel()`) | 47 | erledigt |
+| 251 | 180-Grad-Regel-Prüfung (`W axis-cross`) | 48 | erledigt |
+| 252 | Automatische Dialog-Auflösung (`dialogue_shots(A, B)`) | 48 | erledigt |
+| 253 | Echter Phonem-/Visem-Lipsync (`lipsync --phonemes`) | 48 | erledigt |
+| 254 | 3D-Spatial-Audio & Foley-Trigger (`foley()`) | 48 | erledigt |
+| 255 | Dolly-Zoom / Vertigo-Effekt (`dolly_zoom()`) | 48 | erledigt |
+| 256 | Match-Cut-Generator (`match_cut(objA, objB)`) | 48 | erledigt |
+| 257 | Kollisionsfreie Kamera-Pfade (`cam_path()`) | 48 | erledigt |
+| 258 | Beat-synchronisierte Schnitt- & Licht-Cues (`cut_on_beat()`, `pulse_on_beat()`) | 48 | erledigt |
+| 259 | Drehbuch-zu-Animatic-Timing (`animatic()`) | 48 | erledigt |
+| 260 | Dynamischer Negativraum- & Blickrichtungs-Check (`W lead-room`) | 48 | erledigt |
+| 261 | Augen-Tracking & Mikro-Bewegungen (`eye_track()`, `idle_life()`) | 49 | erledigt |
+| 262 | Hand- & Finger-Posen (`hand_pose()`) | 49 | erledigt |
+| 263 | IK-Foot-Locking gegen Foot Sliding (`foot_lock()`) | 49 | erledigt |
+| 264 | Sekundärbewegung automatisch (`secondary_motion()`) | 49 | erledigt |
+| 265 | Ragdoll-Übergang ab Frame (`to_ragdoll(frame=)`) | 49 | erledigt |
+| 266 | Crowd-Simulation mit Wegfindung (`crowd()`) | 49 | erledigt |
+| 267 | ARKit-52-Blendshape-Standard (`arkit_rig()`) | 49 | erledigt |
+| 268 | Wetter-System für Regen, Schnee und Wind (`weather()`) | 49 | erledigt |
+| 269 | FLIP-Flüssigkeits-Presets (`pour()`, `splash()`) | 49 | erledigt |
+| 270 | Wiederverwendbare Posen-Bibliothek (`pose_lib()`) | 49 | erledigt |
+| 271 | Prozedurale Abnutzung & Schmutz (`wear()`) | 50 | erledigt |
+| 272 | UV-freie Triplanar-Projektion (`triplanar()`) | 50 | erledigt |
+| 273 | Physikalisches prozedurales Studio-HDRI (`studio_hdri()`) | 50 | erledigt |
+| 274 | Spezial-Shader (`iridescent()`, `hologram()`, `neon()`, `wet()`, `x_ray()`) | 50 | erledigt |
+| 275 | Globaler Stil-Transfer (`style_override()`) | 50 | erledigt |
+| 276 | Automatisches Cycles-Caustics-Setup (`caustics()`) | 50 | erledigt |
+| 277 | EEVEE Light-Probe-Automatik (`probes_auto()`) | 50 | erledigt |
+| 278 | Macbeth ColorChecker-Kalibrierung (`color_chart()`) | 50 | erledigt |
+| 279 | PBR-Plausibilitäts-Check (`W pbr-invalid`) | 50 | erledigt |
+| 280 | Licht-Setup aus Referenzbild (`match_light(ref.jpg)`) | 50 | erledigt |
+| 281 | Silhouetten-Lesbarkeit (`W silhouette-muddy`) | 51 | erledigt |
+| 282 | Tangenten-Detektor (`W visual-tangent`) | 51 | erledigt |
+| 283 | Maßstabs-Plausibilität (`W scale-mismatch`) | 51 | erledigt |
+| 284 | Shadow-Terminator-Check (`W shadow-acne`) | 51 | erledigt |
+| 285 | Audio-Loudness-Check & Normalisierung (`W audio-lufs`) | 51 | erledigt |
+| 286 | Farbenblindheits-Prüfung (`W colorblind-clash`) | 51 | erledigt |
+| 287 | Topologie-Pinch-Check (`W topo-pinch`) | 51 | erledigt |
+| 288 | 360°/VR-Motion-Sickness-Check (`W vr-horizon`) | 51 | erledigt |
+| 289 | Licht-Lecks in Innenräumen (`W light-leak`) | 51 | erledigt |
+| 290 | Sichere Auto-Reparatur (`qc --fix-safe`) | 51 | erledigt |
+| 291 | Click-to-Prompt in `gui/` (Objekt + 3D-Koordinate in den Chat) | 52 | erledigt |
+| 292 | Interaktiver Timeline- & Shot-Scrubber in `gui/live.py` | 52 | erledigt |
+| 293 | Browser-Diff-Slider zwischen Checkpoints (`diff --web`) | 52 | erledigt |
+| 294 | Live-Node-Graph-Viewer im Browser | 52 | erledigt |
+| 295 | Low-Latency MJPEG/WebRTC-Stream in `gui/live.py` | 52 | erledigt |
+| 296 | MCP Resources & Prompt-Templates (`mcp_server.py`) | 52 | erledigt |
+| 297 | Extension-Installer (`client.py ext install <git-url>`) | 52 | erledigt |
+| 298 | Making-of-Timelapse (`replay --timelapse out.mp4`) | 52 | erledigt |
+| 299 | 3D-Review-Pins (`pin(x, y, z, "Kommentar")`) | 52 | erledigt |
+| 300 | VS Code / Cursor Live-Preview für `scene.yaml` | 52 | erledigt |
+| 301 | Web-Ready-Export (`export --for web`: Draco/KTX2 + Three.js-Snippet) | 53 | erledigt |
+| 302 | Interaktiver 360°-Produkt-Viewer (`product_viewer()`) | 53 | erledigt |
+| 303 | CSV-Varianten-Generator (`batch_variants data.csv`) | 53 | erledigt |
+| 304 | Brand-Kit-Profil (`brand.yaml`) | 53 | erledigt |
+| 305 | Multi-View-Export für 3D Gaussian Splatting (`splat_rig()`) | 53 | erledigt |
+| 306 | CAD-Import-Brücke (`.step`/`.iges` über `import_cad()`) | 53 | erledigt |
+| 307 | S3/R2-Storage für Remote-Render-Worker (`render --detach`) | 53 | erledigt |
+| 308 | Kosten- & Effizienz-Report (`cost_report()`) | 53 | erledigt |
+| 309 | Non-Destructive USD-Layering (`usd_layer()`) | 53 | erledigt |
+| 310 | Deterministisches Repro-Archiv (`deliver --repro`) | 53 | erledigt |
+
+| 311 | `card(ob, detail)` | 54 | erledigt |
+| 312 | `census [--type TYPE]` | 54 | erledigt |
+| 313 | `lineage(ob)` | 54 | erledigt |
+| 314 | `materials_in_scene()` | 54 | erledigt |
+| 315 | `deps [OBJECT]` | 54 | geplant |
+| 316 | `unused_data()` | 54 | geplant |
+| 317 | `bounds_objects(objects=None)` | 54 | geplant |
+| 318 | `scene_fingerprint()` | 54 | geplant |
+| 319 | `findobj PATTERN [--type T] [--near X,Y,Z]` | 54 | geplant |
+| 320 | `world_info()` | 54 | geplant |
+| 321 | `safe_eval(expr)` | 55 | geplant |
+| 322 | `set_or_hint(ob, attr, value)` | 55 | geplant |
+| 323 | `try_set(ob, **props)` | 55 | geplant |
+| 324 | `vars --where NAME` | 55 | geplant |
+| 325 | `check_name(name)` | 55 | geplant |
+| 326 | `temp_ob(ob)` | 55 | geplant |
+| 327 | `only(objs)` | 55 | geplant |
+| 328 | `batch FILE` | 55 | geplant |
+| 329 | `retry(fn, tries, wait)` | 55 | geplant |
+| 330 | `explain_error(ex)` | 55 | geplant |
+| 331 | `film_frame(frame, path)` | 56 | geplant |
+| 332 | `render --range A-B` | 56 | geplant |
+| 333 | `render_cost()` | 56 | geplant |
+| 334 | `denoise_once()` | 56 | geplant |
+| 335 | `border(x0, y0, x1, y1)` | 56 | geplant |
+| 336 | `render --samples N` | 56 | geplant |
+| 337 | `gpu_list()` | 56 | geplant |
+| 338 | `render_threads(n=None)` | 56 | geplant |
+| 339 | `exposure_probe(frames=(0, -1, 1))` | 56 | geplant |
+| 340 | `stills NAME ...` | 56 | geplant |
+| 341 | `snap_to(obj, other, side)` | 57 | geplant |
+| 342 | `place_between(fill, a, b)` | 57 | geplant |
+| 343 | `stack(objs, axis, gap)` | 57 | geplant |
+| 344 | `ring(objs, radius, axis)` | 57 | geplant |
+| 345 | `mirror_dup(ob, axis)` | 57 | geplant |
+| 346 | `grid_dup(ob, nx, ny, spacing)` | 57 | geplant |
+| 347 | `scatter_on(ob, count, seed)` | 57 | geplant |
+| 348 | `drop_to(ob, z=0.0)` | 57 | geplant |
+| 349 | `collider_for(ob, kind)` | 57 | geplant |
+| 350 | `select --where EXPR` | 57 | geplant |
+| 351 | `contrast_ratio(a, b)` | 58 | geplant |
+| 352 | `palette_of(ob)` | 58 | geplant |
+| 353 | `sky_match()` | 58 | geplant |
+| 354 | `emissive_total()` | 58 | geplant |
+| 355 | `sun_angle_for(penumbra, distance)` | 58 | geplant |
+| 356 | `film_look(name)` | 58 | geplant |
+| 357 | `tint(objs, color, amount)` | 58 | geplant |
+| 358 | `look --histogram` | 58 | geplant |
+| 359 | `palette_from_image(path)` | 58 | geplant |
+| 360 | `grade --still FILE --cube FILE` | 58 | geplant |
+| 361 | `hold(ob, frames)` | 59 | geplant |
+| 362 | `stagger(objs, frames)` | 59 | geplant |
+| 363 | `pingpong(ob, frames)` | 59 | geplant |
+| 364 | `wobble(ob, amount, speed)` | 59 | geplant |
+| 365 | `float_idle(ob, height, frames)` | 59 | geplant |
+| 366 | `squash(ob, frame, amount)` | 59 | geplant |
+| 367 | `camera_push(amount, frames)` | 59 | geplant |
+| 368 | `timing_report()` | 59 | geplant |
+| 369 | `timeline --gaps` | 59 | geplant |
+| 370 | `retime_group(objs, start, end)` | 59 | geplant |
+| 371 | `blink(rig, every)` | 60 | geplant |
+| 372 | `look_at_head(rig, target)` | 60 | geplant |
+| 373 | `breath(rig, rate)` | 60 | geplant |
+| 374 | `footstep_markers(rig, frames)` | 60 | geplant |
+| 375 | `grip(prop, hand)` | 60 | geplant |
+| 376 | `morph_mix(ob, name, keys)` | 60 | geplant |
+| 377 | `skeleton_report(rig)` | 60 | geplant |
+| 378 | `rig_scale(rig, factor)` | 60 | geplant |
+| 379 | `pose_apply(rig, poses, frame)` | 60 | geplant |
+| 380 | `rig --audit` | 60 | geplant |
+| 381 | `contact DIR --cols N` | 61 | geplant |
+| 382 | `audio_trim(src, start, end, out)` | 61 | geplant |
+| 383 | `audio_mix(out, a, b, gain_a, gain_b)` | 61 | geplant |
+| 384 | `metadata_write(path, tags)` | 61 | geplant |
+| 385 | `video --target-mb N` | 61 | geplant |
+| 386 | `caption_csv(dir, out)` | 61 | geplant |
+| 387 | `frame_convert(dir, format, quality)` | 61 | geplant |
+| 388 | `pack_check()` | 61 | geplant |
+| 389 | `path_safe(name)` | 61 | geplant |
+| 390 | `export --list` | 61 | geplant |
+| 391 | `snapshot --diff A B` | 62 | geplant |
+| 392 | `snapshot --summary FILE` | 62 | geplant |
+| 393 | `guard_path(path, roots)` | 62 | geplant |
+| 394 | `timed(label)` | 62 | geplant |
+| 395 | `run --timing FILE` | 62 | geplant |
+| 396 | `scratch()` | 62 | geplant |
+| 397 | `backup(ob)` | 62 | geplant |
+| 398 | `notes export FILE` | 62 | geplant |
+| 399 | `gitignore_hints()` | 62 | geplant |
+| 400 | `report --json` | 62 | geplant |
+| 401 | `ci --list` | 63 | geplant |
+| 402 | `ci --local` | 63 | geplant |
+| 403 | `test_shard(n, k)` | 63 | geplant |
+| 404 | `test_plan FILE ...` | 63 | geplant |
+| 405 | `doctor --json` | 63 | geplant |
+| 406 | `help --json NAME` | 63 | geplant |
+| 407 | `recipe --search TEXT` | 63 | geplant |
+| 408 | `assets_manifest(folder)` | 63 | geplant |
+| 409 | `scene_budget(limits)` | 63 | geplant |
+| 410 | `build --strict` | 63 | geplant |
 
 ## Inhalt je Welle
 
@@ -373,13 +471,5 @@ Kurzfassung; die vollständige Beschreibung steht in ROADMAP.md (Wellen 22 bis 3
 | 42 | 188 bis 197 | Graustufenbilder für die Layoutprüfung, `run --dry`, Jobs (Prioritäten, alle abbrechen, Fortschritt beim Baken, Meldung am Ende), abgestürzte Jobs mit `--missing` neu starten, `checkpoint --prune`, Benchmark mit 20 bis 50 Aufträgen und sein Verlauf über die Commits |
 | 43 | 198 bis 207 | Fuzzing des Kanals, `run_all.py` parallel, Coverage, wackelige Tests finden, Tests unter CPU-Drosselung, CLAUDE.md-Varianten für andere Agenten, kurzes englisches README, Changelog aus den Commits, MCP-Server, GitHub Action „Prompt rein, Video raus“ |
 | nach 43 | 208 bis 210 | einzeln in der Tabelle |
-| 44 | 211 bis 220 | Token-Ökonomie & KI-Steuerung: `scene-tree`, `look --grid/--depth/--normal/--id/--diff`, `build --estimate`, `macro`, `prompt-context`, Micro-Checkpoints, `--json`-Fehler, `agent-hints` |
-| 45 | 221 bis 230 | Architektur, Innenräume & Stadtbau: `floorplan()`, `roof()`, `window()`, `door()`, `building()`, `road()`, `intersection()`, `bridge()`, `city_block()`, `interior_dress()`, `curtain()`, `rug()`, `cable()`, `wire()` |
-| 46 | 231 bis 240 | Prozedurales Modeling & Hard-Surface: `panel_cut()`, `greeble()`, `array_radial()`/`array_grid()`/`array_linear()`, `gear()`, `bolt()`, `spring()`, `packaging()`, `sign()`, `neon()`, `loft()`, `sweep()`, `retopo_quad()`, `lod()`, `explode_view()`/`explode_lines()` |
-| 47 | 241 bis 250 | Materialien, Shader & Textur-Pipeline: `wear()`, `dirt()`, `moss()`, `wet()`, `puddles()`, `triplanar()`, `caustics()`, `screen()`, `hologram()`, `gradient_mat()`, `iridescent()`, `pack_orm()`, `udim_setup()`, `mat_replace()` |
-| 48 | 251 bis 260 | Kamera, Regie & Motion-Graphics: `rack_focus()`, `dolly_zoom()`, `split_screen()`, `callout()`, `reveal()`, `kinetic_text()`, `counter()`, `transition()`, `match_cut()`, `blocking_pass()` |
-| 49 | 261 bis 270 | Sound, Musik & Audio-Synchronisation: `sfx-synth`, `audio_events()`, `audio_mix()`, `audio_react()`, `voiceover_sync()`, `subtitles --style karaoke`, `check --audio`, `ambience()`, `lip_phonemes()`, `video --review` |
-| 50 | 271 bis 280 | Figuren, Animation & Physik-Erweiterungen: `run_cycle()`, `idle_cycle()`, `look_at()`, `secondary_motion()`, `crowd()`, `rain()`, `snow()`, `conveyor()`, `path_traffic()`, `piston()`/`hinge()`/`wheel_roll()`, `pose_library()`, `fluid_pour()`, `cloth_drape()` |
-| 51 | 281 bis 290 | Qualitätsprüfung & Auto-Heilung: `autofix`, `W scale-unapplied`, `W over-subdivided`, `W shadow-acne`/`W light-leak`, `W color-contrast`, `W motion-pop`, `W seam-visible`, `W orphan-data`, `check --profile`, `visual-diff` |
-| 52 | 291 bis 300 | Blender-Source, Performance & Infrastruktur: `--shm`, `checkpoint --ram`, Cloud-Spot-Worker, Layer-Render-Cache, `--deterministic`, `kit/`-Split, C++-Fast-Path, Headless-Vulkan-EEVEE, Live-GUI-Pick/Scrub, `stats --profile` |
-| 53 | 301 bis 310 | Ökosystem, Workflows & Agent-Integration: `variants`, `batch-csv`, `from_cad()`, `web_export`, `turntable_html`, `look_preset`, `ext add`, `merge_scenes`, `report --html`, `bench --vlm-judge` |
+| 54 bis 63 | 311 bis 410 | geplant: `docs/ideas-311-410.md`; jede Idee als eigener Commit und PR mit Test |
+| 44 bis 53 | 211 bis 310 | Einzelne Hilfen und Befehle als Extensions: Laufzeit, Werkzeuge, Agent-Schleife, Assets, Film, Animation, Look, Prüfungen, Review/Streaming, Pipeline; jede Idee mit ihrem Helfer und ihren Grenzen in [docs/ideas-211-310.md](docs/ideas-211-310.md) |
