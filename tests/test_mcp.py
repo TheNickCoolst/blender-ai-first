@@ -8,6 +8,8 @@ no Blender).
 """
 import ast
 import base64
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -317,6 +319,52 @@ def test_cli_flag_compatibility_and_new_features():
           scene_resp["result"]["contents"][0]["text"] == "ok:scene" and
           err_resp["error"]["code"] == -32603 and "Missing" in err_resp["error"]["message"],
           str((obj_resp, scene_resp, err_resp)))
+
+    # New offline/JSON flags on doctor, help, recipe, build, snapshot.
+    check("mcp maps doctor/help/recipe/build/snapshot offline and json flags",
+          mcp_server._build_cli_args("blender_doctor", {"json": True})[0] == ["doctor", "--json"] and
+          mcp_server._build_cli_args("blender_help", {"topic": "look", "json": True})[0] == ["help", "look", "--json"] and
+          mcp_server._build_cli_args("blender_recipe", {"search": "orbit"})[0] == ["recipe", "--search", "orbit"] and
+          mcp_server._build_cli_args("blender_build", {"file": "scene.yaml", "plan": True, "json": True})[0] == ["build", "scene.yaml", "--plan", "--json"] and
+          mcp_server._build_cli_args("blender_snapshot", {"summary": "a.json", "json": True})[0] == ["snapshot", "--summary", "a.json", "--json"] and
+          mcp_server._build_cli_args("blender_snapshot", {"diff": ["a.json", "b.json"], "json": True})[0] == ["snapshot", "--diff", "a.json", "b.json", "--json"],
+          "unexpected command mapping")
+    try:
+        mcp_server._build_cli_args("blender_snapshot", {"summary": "a.json", "file": "b.json"})
+        conflict_ok = False
+    except ValueError:
+        conflict_ok = True
+    try:
+        mcp_server._build_cli_args("blender_build", {"file": "scene.yaml", "json": True})
+        build_conflict_ok = False
+    except ValueError:
+        build_conflict_ok = True
+    check("mcp rejects conflicting offline snapshot and build json flags",
+          conflict_ok and build_conflict_ok, "expected ValueError")
+
+    # JSON-RPC batch arrays and --version / --list-tools CLI flags.
+    batch_in = io.StringIO(
+        json.dumps([
+            {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+        ]) + "\n[]\n"
+    )
+    batch_out = io.StringIO()
+    mcp_server.serve(stdin=batch_in, stdout=batch_out)
+    batch_lines = [json.loads(line) for line in batch_out.getvalue().splitlines() if line.strip()]
+    ver_out = io.StringIO()
+    tools_out = io.StringIO()
+    with contextlib.redirect_stdout(ver_out):
+        rc_ver = mcp_server.main(["--version"])
+    with contextlib.redirect_stdout(tools_out):
+        rc_tools = mcp_server.main(["--list-tools"])
+    check("mcp supports JSON-RPC batches, rejects empty batch, and provides --version/--list-tools",
+          isinstance(batch_lines[0], list) and len(batch_lines[0]) == 2 and
+          batch_lines[1]["error"]["code"] == -32600 and
+          rc_ver == 0 and "blender-ai-first" in ver_out.getvalue() and
+          rc_tools == 0 and "blender_look" in tools_out.getvalue().splitlines(),
+          str((batch_lines, rc_ver, rc_tools)))
 
     # New prompts.
     prompts = mcp_server.handle_message({"jsonrpc": "2.0", "id": 50, "method": "prompts/list"})

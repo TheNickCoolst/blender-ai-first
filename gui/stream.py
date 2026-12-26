@@ -65,16 +65,38 @@ PAGE = (
     b"body{margin:0;background:#0f1115;color:#cbd5e1;font:13px system-ui,sans-serif;"
     b"display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;gap:10px}"
     b"img{max-width:96vw;max-height:84vh;min-width:320px;border-radius:8px;background:#171b22}"
-    b".bar{display:flex;gap:12px;align-items:center;color:#94a3b8}"
+    b"img.actual{max-width:none;max-height:none;min-width:0}"
+    b".bar{display:flex;gap:10px;align-items:center;color:#94a3b8;flex-wrap:wrap;justify-content:center}"
+    b".bar a,.bar button{color:#cbd5e1;background:#171b22;text-decoration:none;border:1px solid #334155;"
+    b"border-radius:4px;padding:3px 9px;font:inherit;cursor:pointer}"
+    b".bar a:hover,.bar button:hover{background:#1e293b}"
+    b".bar button.on{border-color:#6366f1;background:#312e81;color:#fff}"
     b".dot{width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block}"
-    b".dot.off{background:#ef4444}"
+    b".dot.off{background:#ef4444}.dot.pause{background:#f59e0b}"
     b"</style>"
     b"<body><img id=v src=\"/stream\" alt=\"live frame\">"
-    b"<div class=bar><span id=d class=dot></span><span id=s>MJPEG stream</span></div>"
+    b"<div class=bar><span id=d class=dot></span><span id=s>MJPEG stream</span>"
+    b"<span id=m></span>"
+    b"<button id=pb type=button>Pause</button>"
+    b"<button id=fit type=button>1:1</button>"
+    b"<button id=fs type=button>Fullscreen</button>"
+    b"<a href=\"/frame\" download=\"frame.jpg\">Save frame</a></div>"
     b"<script>"
-    b"const v=document.getElementById('v'),d=document.getElementById('d'),s=document.getElementById('s');"
-    b"v.onerror=()=>{d.className='dot off';s.textContent='reconnecting...';setTimeout(()=>{v.src='/stream?t='+Date.now();},1500);};"
-    b"v.onload=()=>{d.className='dot';s.textContent='MJPEG stream - live';};"
+    b"const v=document.getElementById('v'),d=document.getElementById('d'),"
+    b"s=document.getElementById('s'),m=document.getElementById('m'),"
+    b"pb=document.getElementById('pb'),fit=document.getElementById('fit'),fs=document.getElementById('fs');"
+    b"let paused=false;"
+    b"v.onerror=()=>{if(paused)return;d.className='dot off';s.textContent='reconnecting...';setTimeout(()=>{if(!paused)v.src='/stream?t='+Date.now();},1500);};"
+    b"v.onload=()=>{if(paused)return;d.className='dot';s.textContent='MJPEG stream - live';};"
+    b"pb.onclick=()=>{paused=!paused;pb.classList.toggle('on',paused);pb.textContent=paused?'Resume':'Pause';"
+    b"if(paused){v.src='/frame?t='+Date.now();d.className='dot pause';s.textContent='paused';}"
+    b"else{v.src='/stream?t='+Date.now();d.className='dot';s.textContent='MJPEG stream - live';}};"
+    b"fit.onclick=()=>{const a=v.classList.toggle('actual');fit.classList.toggle('on',a);fit.textContent=a?'Fit':'1:1';};"
+    b"fs.onclick=()=>{if(!document.fullscreenElement){v.requestFullscreen?.();}else{document.exitFullscreen?.();}};"
+    b"async function poll(){try{const h=await (await fetch('/health')).json();"
+    b"const parts=[];if(h.frame)parts.push(h.frame);if(h.clients)parts.push(h.clients+' viewing');"
+    b"if(h.frames_served)parts.push(h.frames_served+' frames');m.textContent=parts.join(' \xc2\xb7 ');}"
+    b"catch(e){}setTimeout(poll,2500);}poll();"
     b"</script></body>"
 )
 
@@ -84,26 +106,41 @@ def make_handler(folder, fps=10.0):
     folder = os.path.abspath(folder)
     delay = 1.0 / max(0.5, float(fps))
     lock = threading.Lock()
-    clients = [0]
+    state = {"clients": 0, "frames_served": 0, "started_at": time.monotonic()}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
+        def _send_bytes(self, code, kind, body, extra=()):
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            for name, val in extra:
+                self.send_header(name, val)
+            self.end_headers()
+            if self.command != "HEAD":
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+        def do_HEAD(self):
+            self.do_GET()
+
         def do_GET(self):
             route = self.path.split("?", 1)[0]
             if route in ("/", "/index.html"):
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(PAGE)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(PAGE)
+                self._send_bytes(200, "text/html; charset=utf-8", PAGE)
                 return
             if route == "/health":
                 info = newest_frame_info(folder)
                 with lock:
-                    active = clients[0]
+                    active = state["clients"]
+                    served = state["frames_served"]
+                    uptime = round(time.monotonic() - state["started_at"], 2)
                 payload = json.dumps({
                     "ok": True,
                     "folder": folder,
@@ -112,13 +149,30 @@ def make_handler(folder, fps=10.0):
                     "size": info[2] if info else 0,
                     "fps": float(fps),
                     "clients": active,
+                    "frames_served": served,
+                    "uptime_s": uptime,
                 }).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(payload)
+                self._send_bytes(200, "application/json", payload)
+                return
+            if route == "/frame":
+                info = newest_frame_info(folder)
+                if info is None:
+                    self._send_bytes(404, "text/plain", b"no frame yet")
+                    return
+                frame_path = info[0]
+                try:
+                    with open(frame_path, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    self._send_bytes(404, "text/plain", b"frame unreadable")
+                    return
+                if not data:
+                    self._send_bytes(404, "text/plain", b"frame empty")
+                    return
+                ext = os.path.splitext(frame_path)[1].lower()
+                kind = MIME_MAP.get(ext, "image/jpeg")
+                self._send_bytes(200, kind, data,
+                                 [("X-Frame-Name", os.path.basename(frame_path))])
                 return
             if route != "/stream":
                 self.send_error(404)
@@ -127,10 +181,13 @@ def make_handler(folder, fps=10.0):
             self.send_header("Content-Type",
                              "multipart/x-mixed-replace; boundary=" + BOUNDARY)
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
+            if self.command == "HEAD":
+                return
             last_stamp = None
             with lock:
-                clients[0] += 1
+                state["clients"] += 1
             try:
                 while True:
                     info = newest_frame_info(folder)
@@ -153,12 +210,14 @@ def make_handler(folder, fps=10.0):
                         self.wfile.write(data)
                         self.wfile.write(b"\r\n")
                         self.wfile.flush()
+                        with lock:
+                            state["frames_served"] += 1
                     time.sleep(delay)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
             finally:
                 with lock:
-                    clients[0] = max(0, clients[0] - 1)
+                    state["clients"] = max(0, state["clients"] - 1)
 
     return Handler
 
