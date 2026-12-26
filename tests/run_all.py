@@ -45,8 +45,7 @@ TESTS = ["test_agent_configs.py", "test_static.py", "test_run_all.py", "test_not
          "test_ideas_assets.py",
          "test_ideas_look.py",
          "test_ideas_pipeline.py", "test_snapshot.py",
-         "test_ideas_311_330.py",
-         "test_wave44.py", "test_wave49.py", "test_wave50.py", "test_wave51.py"]
+         "test_ideas_311_330.py"]
 
 # Files that time themselves (start of a command, answers in ms, memory growth, several
 # Blenders at once): with --jobs N they run after the others, one at a time.
@@ -274,6 +273,12 @@ def main(argv=None):
     print("{:d} checks passed in {:d} files, {:s}".format(
         total, len(rows), "something FAILED" if any(failed) else "nothing failed"))
     return 1 if any(failed) else 0
+
+
+# Tests added by the extension packs of this branch.
+for _extra in ("test_wave44.py", "test_wave49.py", "test_wave50.py", "test_wave51.py"):
+    if _extra not in TESTS:
+        TESTS.append(_extra)
 
 
 if __name__ == "__main__":
