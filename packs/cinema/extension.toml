@@ -1,0 +1,4 @@
+name = "cinema"
+version = "0.1.0"
+blender_min = "4.2"
+description = "Wave 50 Camera, Direction, Editing & Audio-Sync: VSE assembly, audio ducking, audio-reactive animation, foley markers, rack focus, vertigo zoom, car camera rigs, anamorphic, animatic, match cut"

@@ -275,5 +275,11 @@ def main(argv=None):
     return 1 if any(failed) else 0
 
 
+# Tests added by the extension packs of this branch.
+for _extra in ("test_wave44.py", "test_wave49.py", "test_wave50.py", "test_wave51.py"):
+    if _extra not in TESTS:
+        TESTS.append(_extra)
+
+
 if __name__ == "__main__":
     sys.exit(main())
