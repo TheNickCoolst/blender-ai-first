@@ -181,6 +181,154 @@ def test_inline_images_and_errors():
           resps[2]["error"]["code"] == -32602, str(resps))
 
 
+def test_cli_flag_compatibility_and_new_features():
+    import clientlib
+    parser = clientlib.build_parser()
+
+    samples = [
+        ("blender_start", {"name": "s1", "watch": True, "sandbox": True, "no_gpu": True}),
+        ("blender_stop", {"name": "s1"}),
+        ("blender_ping", {"name": "s1"}),
+        ("blender_doctor", {"fix": True}),
+        ("blender_help", {"topic": "extensions"}),
+        ("blender_reset", {"name": "s1"}),
+        ("blender_run", {"name": "s1", "code": "result = 1", "atomic": True, "dry": True,
+                         "quiet": True, "full": True, "timeout": 42}),
+        ("blender_do", {"name": "s1", "commands": "scene; check"}),
+        ("blender_scene", {"name": "s1", "diff": "cp1"}),
+        ("blender_inspect", {"name": "s1", "object_name": "Cube", "why": True}),
+        ("blender_measure", {"name": "s1", "first": "A", "second": "B", "third": "C"}),
+        ("blender_look", {"name": "s1", "path": "out/l.jpg", "width": 320, "fast": True,
+                          "frame": 5, "crop": "Cube", "shading": "cavity", "gray": True}),
+        ("blender_still", {"name": "s1", "file": "out/hero.png", "frame": 2, "transparent": True}),
+        ("blender_diff", {"name": "s1", "first": "a.png", "second": "b.png", "out": "out/d.png"}),
+        ("blender_critique", {"name": "s1", "file": "out/l.jpg", "frame": 3, "width": 240}),
+        ("blender_check", {"name": "s1", "frames_dir": "out/f", "video": "out/v.mp4",
+                           "frames": 10, "loop": True}),
+        ("blender_render", {"name": "s1", "out_dir": "out/f", "start": 1, "end": 10,
+                            "every": 2, "draft": True, "changed": True, "missing": True,
+                            "wait": True, "estimate": True}),
+        ("blender_video", {"name": "s1", "frames_dir": "out/f", "out_file": "out/v.mp4",
+                           "fps": 24, "quality": "high", "audio": "out/a.wav", "prores": False}),
+        ("blender_sheet", {"name": "s1", "source": "out/f", "out_file": "out/s.jpg",
+                           "count": 8, "columns": 4, "width": 240, "shots": True}),
+        ("blender_import", {"name": "s1", "file": "a.glb", "size": 2.0, "at": "1,2,3",
+                            "object_name": "Chair", "no_ground": True, "probe": True,
+                            "look": "out/i.jpg"}),
+        ("blender_export", {"name": "s1", "file": "out/a.glb", "objects": "Hero*",
+                            "no_modifiers": True, "from_file": "in.obj", "look": "out/e.jpg",
+                            "web": True, "target_for": "unity"}),
+        ("blender_save", {"name": "s1", "path": "out/s.blend"}),
+        ("blender_load", {"name": "s1", "path": "out/s.blend"}),
+        ("blender_snapshot", {"name": "s1", "file": "out/snap.json", "no_geometry": True}),
+        ("blender_history", {"name": "s1", "count": 5, "save": "out/hist.py"}),
+        ("blender_checkpoint", {"name": "s1", "checkpoint_name": "cp1"}),
+        ("blender_restore", {"name": "s1", "checkpoint_name": "cp1"}),
+        ("blender_undo", {"name": "s1", "steps": 2}),
+        ("blender_api", {"name": "s1", "args": ["find", "Emission"], "grep": "Em", "full": True}),
+        ("blender_recipe", {"recipe_name": "turntable"}),
+        ("blender_build", {"name": "s1", "file": "scene.yaml", "plan": True, "add": True,
+                           "code": True, "timeout": 120}),
+        ("blender_jobs", {"name": "s1", "cancel": "all"}),
+        ("blender_wait", {"name": "s1", "id": "j1", "timeout": 200}),
+        ("blender_cmd", {"name": "s1", "args": ["audit"]}),
+    ]
+    bad = []
+    for tool_name, arguments in samples:
+        cli_args, _img = mcp_server._build_cli_args(tool_name, arguments)
+        if arguments.get("name"):
+            if cli_args[:2] != ["--name", "s1"]:
+                bad.append("{}: --name not placed before subcommand: {}".format(tool_name, cli_args))
+        try:
+            parser.parse_args(cli_args)
+        except SystemExit as ex:
+            bad.append("{}: argparse rejected {}: exit {}".format(tool_name, cli_args, ex.code))
+    check("every MCP tool generates valid client.py CLI flags with --name before subcommand",
+          not bad, "; ".join(bad))
+
+    # Dynamic timeout propagation.
+    check("mcp_server scales subprocess timeout for long/explicit timeouts",
+          mcp_server._tool_timeout("blender_run", {"timeout": 300}) == 330.0 and
+          mcp_server._tool_timeout("blender_run", {"timeout": 0}) == 0 and
+          mcp_server._tool_timeout("blender_render", {}) >= 600 and
+          mcp_server._tool_timeout("blender_ping", {}) is None,
+          str((mcp_server._tool_timeout("blender_run", {"timeout": 300}),
+               mcp_server._tool_timeout("blender_run", {"timeout": 0}),
+               mcp_server._tool_timeout("blender_render", {}))))
+
+    # Image omission diagnostics (missing and oversized).
+    with tempfile.TemporaryDirectory() as tmp:
+        def ok_runner(args, workdir=None, timeout=None):
+            return 0, "ok"
+
+        missing = mcp_server.handle_message({
+            "jsonrpc": "2.0", "id": 30, "method": "tools/call",
+            "params": {"name": "blender_look", "arguments": {"path": "out/missing.png"}},
+        }, runner=ok_runner, workdir=tmp)
+        check("missing image appends diagnostic note instead of failing silently",
+              len(missing["result"]["content"]) == 1 and
+              "file not found" in missing["result"]["content"][0]["text"], str(missing))
+
+        big_path = os.path.join(tmp, "out", "big.png")
+        os.makedirs(os.path.dirname(big_path), exist_ok=True)
+        with open(big_path, "wb") as fh:
+            fh.write(b"x" * 2048)
+        old_env = os.environ.get("BLENDER_AI_FIRST_MAX_IMAGE_MB")
+        os.environ["BLENDER_AI_FIRST_MAX_IMAGE_MB"] = "0.001"
+        try:
+            oversized = mcp_server.handle_message({
+                "jsonrpc": "2.0", "id": 31, "method": "tools/call",
+                "params": {"name": "blender_look", "arguments": {"path": "out/big.png"}},
+            }, runner=ok_runner, workdir=tmp)
+        finally:
+            if old_env is None:
+                os.environ.pop("BLENDER_AI_FIRST_MAX_IMAGE_MB", None)
+            else:
+                os.environ["BLENDER_AI_FIRST_MAX_IMAGE_MB"] = old_env
+        check("oversized image appends size diagnostic note",
+              "limit" in oversized["result"]["content"][0]["text"], str(oversized))
+
+    # Resource templates, live resources, percent-decoding, and error propagation.
+    tmpl = mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 40, "method": "resources/templates/list"})
+    check("resources/templates/list exposes blender://objects/{name}",
+          any(t["uriTemplate"] == "blender://objects/{name}"
+              for t in tmpl["result"]["resourceTemplates"]), str(tmpl))
+
+    seen = []
+
+    def res_runner(args, workdir=None, timeout=None):
+        seen.append(args)
+        if args == ["inspect", "Missing"]:
+            return 1, "no such object: Missing"
+        return 0, "ok:" + " ".join(args)
+
+    obj_resp = mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 41, "method": "resources/read",
+         "params": {"uri": "blender://objects/Hero%20Box"}}, runner=res_runner)
+    err_resp = mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 42, "method": "resources/read",
+         "params": {"uri": "blender://objects/Missing"}}, runner=res_runner)
+    scene_resp = mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 43, "method": "resources/read",
+         "params": {"uri": "blender://scene"}}, runner=res_runner)
+    check("resources/read decodes object names, serves blender://scene, and propagates errors",
+          obj_resp["result"]["contents"][0]["text"] == "ok:inspect Hero Box" and
+          scene_resp["result"]["contents"][0]["text"] == "ok:scene" and
+          err_resp["error"]["code"] == -32603 and "Missing" in err_resp["error"]["message"],
+          str((obj_resp, scene_resp, err_resp)))
+
+    # New prompts.
+    prompts = mcp_server.handle_message({"jsonrpc": "2.0", "id": 50, "method": "prompts/list"})
+    pnames = {p["name"] for p in prompts["result"]["prompts"]}
+    prod = mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 51, "method": "prompts/get",
+         "params": {"name": "blender_product_shot", "arguments": {"product": "Watch"}}})
+    check("prompts include blender_product_shot and blender_review_scene",
+          {"blender_create_scene", "blender_product_shot", "blender_review_scene"} <= pnames and
+          "Watch" in prod["result"]["messages"][0]["content"]["text"], str(pnames))
+
+
 def test_agent_guides():
     guides = [
         "AGENTS.md",
@@ -200,6 +348,7 @@ def main():
     test_python38_syntax()
     test_stdio_protocol()
     test_inline_images_and_errors()
+    test_cli_flag_compatibility_and_new_features()
     test_agent_guides()
     return finish()
 

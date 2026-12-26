@@ -276,7 +276,10 @@ def main(argv=None):
 
 
 # Tests added by the extension packs of this branch.
-for _extra in ("test_wave44.py", "test_wave49.py", "test_wave50.py", "test_wave51.py"):
+for _extra in ("test_wave44.py", "test_wave44_extensions.py", "test_wave45.py",
+               "test_wave45_extensions.py", "test_wave46.py",
+               "test_wave47_extensions.py", "test_wave49.py", "test_wave50.py",
+               "test_wave51.py", "test_tools_and_fixes.py"):
     if _extra not in TESTS:
         TESTS.append(_extra)
 
