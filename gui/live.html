@@ -36,8 +36,32 @@
   #steps { overflow: auto; min-height: 0;
            background: var(--panel); border: 1px solid var(--line); border-radius: 6px; backdrop-filter: blur(6px);
            font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  #steps.closed .row { display: none; } #steps .head { padding: 4px 8px; color: var(--dim); cursor: pointer;
+  #steps .head { padding: 4px 8px; color: var(--dim); cursor: pointer; display: flex; gap: 8px; align-items: center;
            font-family: ui-sans-serif, system-ui, sans-serif; }
+  #steps .head .spacer { flex: 1; }
+  #sfilter { width: 140px; padding: 1px 6px; font: inherit; font-size: 11px; color: var(--fg);
+             background: rgba(0,0,0,.25); border: 1px solid var(--line); border-radius: 4px; }
+  #sfail { padding: 1px 6px; font-size: 11px; }
+  #steps.closed .row, #steps.closed #sfilter, #steps.closed #sfail { display: none; }
+  #card .meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 11px; color: var(--dim);
+                margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  #card .meta b { color: var(--fg); font-weight: 500; }
+  #card .actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  #card .actions button { padding: 2px 7px; font-size: 11px; }
+  #card .codewrap { position: relative; }
+  #card .copybtn { position: absolute; right: 4px; top: 4px; padding: 1px 6px; font-size: 10px; opacity: .7; }
+  #card .copybtn:hover { opacity: 1; }
+  #outliner .ohead { display: flex; gap: 4px; align-items: center; padding: 0 6px 4px; }
+  #outliner .ohead #ocount { flex: 1; padding: 0; }
+  #outliner .ohead button { padding: 1px 6px; font-size: 10px; }
+  #shortcuts { position: absolute; inset: 0; background: rgba(0,0,0,.7); display: grid; place-items: center; z-index: 6; }
+  #shortcuts .panel { background: #1d2026; border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px;
+                      min-width: 280px; max-width: 92%; box-shadow: 0 12px 36px rgba(0,0,0,.5); }
+  #shortcuts h3 { margin: 0 0 8px; font-size: 13px; }
+  #shortcuts table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  #shortcuts td { padding: 3px 6px; border-top: 1px solid var(--line); }
+  #shortcuts kbd { background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 4px;
+                   font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .row { display: flex; gap: 8px; padding: 1px 8px; border-top: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
   .row:hover { background: rgba(255,255,255,.04); }
   .row .n { color: var(--dim); width: 2.5em; text-align: right; flex: none; }
@@ -102,18 +126,41 @@
   <button id="objs" title="The objects of the scene (key O)">Objects</button>
   <span id="jobs" class="pill" hidden title="Renders in the background (python3 client.py jobs)"></span>
   <span class="spacer"></span>
-  <button id="cam" hidden title="Look through the scene camera, framed like the render (key C)">Camera</button>
-  <button id="wire" title="Wireframe">Wire</button>
+  <button id="cam" hidden title="Look through the scene camera, framed like the render (key C / 0)">Camera</button>
+  <button id="wire" title="Wireframe (key W)">Wire</button>
+  <button id="gridbtn" class="on" title="Toggle ground grid (key G)">Grid</button>
+  <button id="flashbtn" class="on" title="Highlight changed objects after each step">Diff</button>
   <button id="follow" class="on" title="Frame the scene after each change">Follow</button>
-  <button id="fit" title="Frame the whole scene">Fit</button>
+  <button id="spinbtn" title="Auto-orbit turntable (key T)">Spin</button>
+  <button id="fit" title="Frame selected object or whole scene (key F)">Fit</button>
+  <button id="snap" title="Download viewport screenshot as PNG">Snap</button>
+  <button id="dlglb" hidden title="Download current GLB revision">GLB</button>
+  <button id="helpbtn" title="Keyboard shortcuts (key ?)">?</button>
 </div>
 <div id="pic" hidden title="The newest picture or video of the agent: click to enlarge"><img alt=""><video muted loop autoplay playsinline hidden></video><div></div></div>
 <div id="big" hidden><img alt=""><video controls loop playsinline hidden></video></div>
 <div id="card" hidden></div>
 <div id="camlabel" class="pill" hidden></div>
+<div id="shortcuts" hidden>
+  <div class="panel">
+    <h3>Viewport shortcuts</h3>
+    <table>
+      <tr><td><kbd>1</kbd> / <kbd>3</kbd> / <kbd>7</kbd></td><td>Front / Right / Top view (+ <kbd>Shift</kbd> opposite)</td></tr>
+      <tr><td><kbd>9</kbd> / <kbd>R</kbd></td><td>Back / Reset 3/4 view</td></tr>
+      <tr><td><kbd>C</kbd> / <kbd>0</kbd></td><td>Toggle scene camera</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Frame selected (or whole scene)</td></tr>
+      <tr><td><kbd>O</kbd></td><td>Toggle Objects outliner</td></tr>
+      <tr><td><kbd>W</kbd> / <kbd>G</kbd></td><td>Toggle wireframe / grid</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Toggle turntable auto-orbit</td></tr>
+      <tr><td><kbd>H</kbd> / <kbd>Alt+H</kbd></td><td>Hide selected / Show all</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>Play or pause animation</td></tr>
+      <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>Shortcuts / Close &amp; deselect</td></tr>
+    </table>
+  </div>
+</div>
 <div id="outliner" hidden>
   <input id="ofilter" type="search" placeholder="Find object…" spellcheck="false">
-  <div id="ocount"></div>
+  <div class="ohead"><div id="ocount"></div><button id="showall" hidden title="Show all hidden objects (Alt+H)">Show all</button></div>
   <div id="olist"></div>
 </div>
 <div id="bottom">
@@ -127,7 +174,7 @@
     <span id="tlabel"></span>
     <button id="live" class="on" title="Back to the scene as it is now">Live</button>
   </div>
-  <div id="steps"><div class="head">Agent steps</div></div>
+  <div id="steps"><div class="head"><span id="shead">Agent steps</span><span class="spacer"></span><input id="sfilter" type="search" placeholder="Filter steps…" spellcheck="false"><button id="sfail" title="Show failed steps only">Failed</button></div></div>
 </div>
 <script type="module">
 // three.js r170 and the three addons below, one file, no network needed (vendor/README.md).
@@ -163,6 +210,20 @@ let frames = null, frame = 1, playing = false, clipEnd = 0, actions = [];
 // the render (bars around it), the grid hidden.
 let camInfo = null;
 let model = null, mixer = null, sceneCamera = null, useSceneCam = false, wire = false, follow = true;
+let showGrid = true, flashDiffs = true, failedOnly = false, autoSpin = false, lastState = null;
+const PREFS_KEY = "aif_live_prefs_v1";
+function savePrefs() {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ wire, showGrid, flashDiffs, follow })); } catch {}
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+  if (saved && typeof saved === "object") {
+    if (typeof saved.wire === "boolean") wire = saved.wire;
+    if (typeof saved.showGrid === "boolean") showGrid = saved.showGrid;
+    if (typeof saved.flashDiffs === "boolean") flashDiffs = saved.flashDiffs;
+    if (typeof saved.follow === "boolean") follow = saved.follow;
+  }
+} catch {}
 let shownRev = -1, newestRev = 0, firstModel = true, pinned = false, loadToken = 0, timeline = [];
 let selected = null, selBox = null;
 // The three.js objects that are Blender objects (glTF nodes; not the parts of a mesh of several
@@ -217,17 +278,84 @@ function objectNode(o) {
   return o;
 }
 
-// What each mesh looked like, by name: what is new or moved lights up after an update.
+// What each mesh looked like, keyed by stable Blender object name + child index (never uuid).
 function signature(root) {
   const out = new Map();
+  const seen = new Map();
   root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!o.isMesh) return;
+    const owner = objectNode(o) || o;
+    const base = blenderName(owner) + "/" + (o.name || "mesh");
+    const idx = seen.get(base) || 0;
+    seen.set(base, idx + 1);
+    const key = base + "#" + idx;
+    o.userData._sigKey = key;
     const e = o.matrixWorld.elements.map((v) => v.toFixed(4)).join(",");
-    out.set(o.name || o.uuid, e + "|" + (o.geometry.attributes.position?.count ?? 0) + "|" +
+    out.set(key, e + "|" + (o.geometry.attributes.position?.count ?? 0) + "|" +
             (o.material?.color?.getHexString?.() ?? ""));
   });
   return out;
+}
+
+function setViewPreset(dirVec) {
+  useSceneCam = false;
+  $("cam").classList.remove("on");
+  showCam();
+  const target = selected ? findByName(selected) : model;
+  if (!target) return;
+  const box = bounds(target);
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3()).length() || 1;
+  const center = box.getCenter(new THREE.Vector3());
+  const dist = size / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * (target === model ? 1.1 : 1.8);
+  const d = dirVec.clone().normalize();
+  camera.position.copy(center.clone().add(d.multiplyScalar(dist)));
+  controls.target.copy(center);
+  camera.near = Math.max(0.001, dist / 1000);
+  camera.far = dist * 100;
+  camera.updateProjectionMatrix();
+  controls.update();
+}
+
+function nodeStats(node) {
+  let verts = 0, tris = 0;
+  const mats = new Set();
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry?.attributes?.position;
+    if (pos) verts += pos.count;
+    if (o.geometry?.index) tris += Math.floor(o.geometry.index.count / 3);
+    else if (pos) tris += Math.floor(pos.count / 3);
+    for (const m of [].concat(o.material || [])) if (m?.name) mats.add(m.name);
+  });
+  const box = bounds(node);
+  const size = box.isEmpty() ? null : box.getSize(new THREE.Vector3());
+  const center = box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+  return { verts, tris, mats: mats.size, size, center };
+}
+
+function soloObject(name) {
+  const others = [...nodes].map(blenderName).filter((n) => n !== name);
+  const alreadySolo = others.length > 0 && others.every((n) => hiddenNames.has(n)) && !hiddenNames.has(name);
+  hiddenNames.clear();
+  if (!alreadySolo) {
+    for (const n of others) hiddenNames.add(n);
+  }
+  applyHidden();
+  showOutliner();
+  syncCardButtons();
+}
+
+function syncCardButtons() {
+  const btn = $("card").querySelector("[data-action='toggle-hide']");
+  if (btn && selected) btn.textContent = hiddenNames.has(selected) ? "Show" : "Hide";
+  const soloBtn = $("card").querySelector("[data-action='solo']");
+  if (soloBtn && selected) {
+    const others = [...nodes].map(blenderName).filter((n) => n !== selected);
+    const alreadySolo = others.length > 0 && others.every((n) => hiddenNames.has(n)) && !hiddenNames.has(selected);
+    soloBtn.textContent = alreadySolo ? "Unsolo" : "Solo";
+  }
 }
 
 function flash(meshes, color = 0xf5a524) {
@@ -267,9 +395,9 @@ async function loadRev(rev) {
     scene.add(model);
     applyWire();
     applyHidden();
-    if (before && !pinned) {
+    if (before && !pinned && flashDiffs) {
       const changed = [];
-      next.traverse((o) => { if (o.isMesh && before.get(o.name || o.uuid) !== after.get(o.name || o.uuid)) changed.push(o); });
+      next.traverse((o) => { if (o.isMesh && before.get(o.userData._sigKey) !== after.get(o.userData._sigKey)) changed.push(o); });
       if (changed.length && changed.length < 200) flash(changed);
     }
     mixer = null;
@@ -287,8 +415,13 @@ async function loadRev(rev) {
     if (firstModel || (follow && !pinned)) fit(model, !firstModel);
     firstModel = false;
     $("empty").hidden = true;
+    $("dlglb").hidden = false;
     shownRev = rev;
-    if (selected) select(findByName(selected), false);
+    if (selected) {
+      const kept = findByName(selected);
+      if (kept) select(kept, false);
+      else select(null, true);
+    }
     showOutliner();
     showTimeline();
   } catch (err) {
@@ -343,7 +476,34 @@ async function select(node, fetchInfo = true) {
   close.className = "x"; close.textContent = "✕"; close.onclick = () => select(null);
   const title = document.createElement("h3");
   title.textContent = selected;
-  card.append(close, title);
+  const stats = nodeStats(node);
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const addMeta = (k, v) => { const kl = document.createElement("span"); kl.textContent = k; const vl = document.createElement("b"); vl.textContent = v; meta.append(kl, vl); };
+  addMeta("Type", node.isCamera ? "CAMERA" : stats.tris ? "MESH" : "EMPTY");
+  if (stats.size) addMeta("Size", `${stats.size.x.toFixed(2)} × ${stats.size.z.toFixed(2)} × ${stats.size.y.toFixed(2)} m`);
+  if (stats.center) addMeta("Center", `${stats.center.x.toFixed(2)}, ${stats.center.z.toFixed(2)}, ${stats.center.y.toFixed(2)}`);
+  if (stats.verts) addMeta("Geo", `${stats.verts.toLocaleString()} verts · ${stats.tris.toLocaleString()} tris · ${stats.mats} mat`);
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const mkBtn = (label, fn, action) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    if (action) b.dataset.action = action;
+    b.onclick = fn;
+    return b;
+  };
+  actions.append(
+    mkBtn("Frame", () => fit(node, true)),
+    mkBtn(hiddenNames.has(selected) ? "Show" : "Hide", () => {
+      hiddenNames.has(selected) ? hiddenNames.delete(selected) : hiddenNames.add(selected);
+      applyHidden(); showOutliner(); syncCardButtons();
+    }, "toggle-hide"),
+    mkBtn("Solo", () => soloObject(selected), "solo"),
+    mkBtn("Copy name", (e) => { navigator.clipboard?.writeText(selected).catch(() => {}); e.target.textContent = "Copied"; setTimeout(() => { e.target.textContent = "Copy name"; }, 1000); })
+  );
+  card.append(close, title, meta, actions);
+  syncCardButtons();
   let info = null;
   try { info = (await (await fetch("objects")).json())[selected]; } catch { info = null; }
   const part = (label, step) => {
@@ -351,7 +511,14 @@ async function select(node, fetchInfo = true) {
     what.className = "what";
     what.textContent = step ? label + " in step " + step.n + " (" + step.time + ")" : label + " before live.py looked";
     card.append(what);
-    if (step) { const pre = document.createElement("pre"); pre.textContent = step.code; card.append(pre); }
+    if (step) {
+      const wrap = document.createElement("div"); wrap.className = "codewrap";
+      const pre = document.createElement("pre"); pre.textContent = step.code;
+      const cp = document.createElement("button"); cp.className = "copybtn"; cp.textContent = "Copy";
+      cp.onclick = () => { navigator.clipboard?.writeText(step.code).catch(() => {}); cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1000); };
+      wrap.append(pre, cp);
+      card.append(wrap);
+    }
   };
   if (!info) { part("Made", null); return; }
   part("Made", info.made);
@@ -378,7 +545,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   });
   select(hit ? objectNode(hit.object) : null);
 });
-addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); closeBig(); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { select(null); closeBig(); $("shortcuts").hidden = true; } });
 
 // The frames of the animation: glTF keeps a frame at frame / fps seconds (Blender's exporter),
 // so the slider counts in Blender's frames. Without a range from live.py: the clips' length.
@@ -451,6 +618,7 @@ function showOutliner() {
   }
   list.replaceChildren(...rows);
   $("ocount").textContent = (filter ? rows.length + " of " : "") + total + " objects" + (hiddenNames.size ? " · " + hiddenNames.size + " hidden" : "");
+  $("showall").hidden = hiddenNames.size === 0;
   markOutliner();
 }
 function markOutliner() {
@@ -470,12 +638,44 @@ function toggleOutliner() {
 $("objs").onclick = toggleOutliner;
 $("ofilter").oninput = showOutliner;
 $("ofilter").onkeydown = (e) => {
-  if (e.key === "Enter") { const first = $("olist").firstElementChild; if (first) { select(findByName(first.dataset.name)); fit(findByName(first.dataset.name), true); } }
+  const rows = [...$("olist").children];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!rows.length) return;
+    const idx = rows.findIndex((r) => r.dataset.name === selected);
+    const next = e.key === "ArrowDown"
+      ? rows[Math.min(rows.length - 1, idx < 0 ? 0 : idx + 1)]
+      : rows[Math.max(0, idx <= 0 ? 0 : idx - 1)];
+    const node = findByName(next.dataset.name);
+    if (node) { select(node); fit(node, true); }
+  } else if (e.key === "Enter") {
+    const target = rows.find((r) => r.dataset.name === selected) || rows[0];
+    if (target) { const n = findByName(target.dataset.name); if (n) { select(n); fit(n, true); } }
+  }
   e.stopPropagation();
 };
 addEventListener("keydown", (e) => {
-  if ((e.key === "o" || e.key === "O") && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== "INPUT") { e.preventDefault(); toggleOutliner(); }
-  if ((e.key === "f" || e.key === "F") && selected && e.target.tagName !== "INPUT") { const n = findByName(selected); if (n) fit(n, true); }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.ctrlKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (e.altKey) {
+    if (k === "h") { e.preventDefault(); hiddenNames.clear(); applyHidden(); showOutliner(); syncCardButtons(); }
+    return;
+  }
+  const code = e.code || "";
+  if (k === "o") { e.preventDefault(); toggleOutliner(); }
+  else if (k === "f") { const n = selected ? findByName(selected) : model; if (n) fit(n, true); }
+  else if (k === "w") $("wire").click();
+  else if (k === "g") $("gridbtn").click();
+  else if (k === "t") $("spinbtn").click();
+  else if (k === "h" && selected) { hiddenNames.add(selected); applyHidden(); showOutliner(); syncCardButtons(); }
+  else if (k === "r") setViewPreset(new THREE.Vector3(0.6, 0.45, 0.8));
+  else if (code === "Digit1" || (!e.shiftKey && k === "1")) setViewPreset(new THREE.Vector3(0, 0, e.shiftKey ? -1 : 1));
+  else if (code === "Digit3" || (!e.shiftKey && k === "3")) setViewPreset(new THREE.Vector3(e.shiftKey ? -1 : 1, 0, 0));
+  else if (code === "Digit7" || (!e.shiftKey && k === "7")) setViewPreset(new THREE.Vector3(0, e.shiftKey ? -1 : 1, 0.001));
+  else if (code === "Digit9" || (!e.shiftKey && k === "9")) setViewPreset(new THREE.Vector3(0, 0, -1));
+  else if ((code === "Digit0" || (!e.shiftKey && k === "0")) && sceneCamera) $("cam").click();
+  else if (e.key === "?") { e.preventDefault(); $("shortcuts").hidden = !$("shortcuts").hidden; }
 });
 
 // Click on a step: what it made or changed lights up.
@@ -548,40 +748,37 @@ function showJobs(jobs) {
     box.append(row);
   }
 }
-function show(state) {
-  const status = $("status");
-  status.textContent = state.busy ? "agent working…" : state.pid ? "Blender " + state.pid : state.state;
-  status.className = "pill " + (state.busy ? "busy" : state.pid ? "ok" : state.state.startsWith("lost") ? "bad" : "");
-  status.title = state.state;
-  const info = $("info");
-  info.hidden = !state.rev;
-  info.textContent = state.objects + " objects · " + state.export_ms + " ms";
-  $("error").hidden = !state.error;
-  $("error").textContent = state.error;
+function renderSteps(state) {
+  if (!state) return;
   const box = $("steps");
+  const filter = ($("sfilter").value || "").trim().toLowerCase();
   for (const r of box.querySelectorAll(".row")) r.remove();
   const last = state.steps.length ? state.steps[state.steps.length - 1].n : 0;
-  for (const s of state.steps) {
-    const row = document.createElement("div");
-    row.className = "row" + (s.changed ? " changed" : "") + (s.n > shownSteps && shownSteps ? " fresh" : "");
-    row.innerHTML = '<span class="n"></span><span class="t"></span><span class="c"></span>';
-    row.children[0].textContent = s.n; row.children[1].textContent = s.time; row.children[2].textContent = s.code;
-    row.title = "Click: light up what this step made or changed\n\n" + s.code;
-    row.onclick = () => showStep(s.n);
-    box.appendChild(row);
+  if (!failedOnly) {
+    for (const s of state.steps) {
+      if (filter && !s.code.toLowerCase().includes(filter) && !String(s.n).includes(filter)) continue;
+      const row = document.createElement("div");
+      row.className = "row" + (s.changed ? " changed" : "") + (s.n > shownSteps && shownSteps ? " fresh" : "");
+      row.innerHTML = '<span class="n"></span><span class="t"></span><span class="c"></span>';
+      row.children[0].textContent = s.n; row.children[1].textContent = s.time; row.children[2].textContent = s.code;
+      row.title = "Click: light up what this step made or changed\n\n" + s.code;
+      row.onclick = () => showStep(s.n);
+      box.appendChild(row);
+    }
   }
-  // Steps that failed, red, after the step that came before them.
   const first = state.steps.length ? state.steps[0].n : 1;
   let failedShown = 0;
   for (const f of state.failed || []) {
     if (f.after < first - 1) continue;
+    const summaryLine = f.code.split("\n").find((l) => l.trim() && !l.trim().startsWith("#")) ?? f.code;
+    if (filter && !summaryLine.toLowerCase().includes(filter) && !(f.error || "").toLowerCase().includes(filter)) continue;
     const row = document.createElement("div");
-    const key = f.time + "|" + f.after + "|" + f.code.length;
+    const key = f.time + "|" + f.after + "|" + f.code.slice(0, 64) + "|" + f.code.length;
     row.className = "row failed" + (seenFailed.size && !seenFailed.has(key) ? " fresh" : "");
     seenFailed.add(key);
     row.innerHTML = '<span class="n">✕</span><span class="t"></span><span class="c"></span>';
     row.children[1].textContent = f.time;
-    row.children[2].textContent = f.code.split("\n").find((l) => l.trim() && !l.trim().startsWith("#")) ?? f.code;
+    row.children[2].textContent = summaryLine;
     row.title = "This step failed: " + f.error + "\n\nClick: the code and the error";
     row.onclick = () => showFailed(f);
     const before = [...box.querySelectorAll(".row:not(.failed)")].find((r) => +r.children[0].textContent > f.after);
@@ -589,10 +786,24 @@ function show(state) {
     failedShown++;
   }
   if (!seenFailed.size) seenFailed.add("");
-  box.querySelector(".head").textContent = "Agent steps" + (last ? " (" + last + ")" : "") +
+  $("shead").textContent = "Agent steps" + (last ? " (" + last + ")" : "") +
     (failedShown ? " · " + failedShown + " failed" : "");
   box.scrollTop = box.scrollHeight;
   shownSteps = last;
+}
+
+function show(state) {
+  lastState = state;
+  const status = $("status");
+  status.textContent = state.busy ? "agent working…" : state.pid ? "Blender " + state.pid : state.state;
+  status.className = "pill " + (state.busy ? "busy" : state.pid ? "ok" : state.state.startsWith("lost") ? "bad" : "");
+  status.title = state.state;
+  const info = $("info");
+  info.hidden = !state.rev;
+  info.textContent = "rev #" + state.rev + " · " + state.objects + " objects · " + state.export_ms + " ms";
+  $("error").hidden = !state.error;
+  $("error").textContent = state.error;
+  renderSteps(state);
   timeline = state.timeline || [];
   if (JSON.stringify(state.frames) !== JSON.stringify(frames)) { frames = state.frames; showAnim(); }
   if (JSON.stringify(state.camera) !== JSON.stringify(camInfo)) {
@@ -611,18 +822,62 @@ function show(state) {
   showTimeline();
 }
 
+let reconnectDelay = 1000;
+let activeSource = null;
 function connect() {
+  if (activeSource) { activeSource.close(); activeSource = null; }
   const events = new EventSource("events");
-  events.onmessage = (e) => show(JSON.parse(e.data));
+  activeSource = events;
+  events.onopen = () => { reconnectDelay = 1000; };
+  events.onmessage = (e) => { reconnectDelay = 1000; show(JSON.parse(e.data)); };
   events.onerror = () => {
-    $("status").textContent = "live.py not reachable"; $("status").className = "pill bad";
+    events.close();
+    const waitS = Math.round(reconnectDelay / 1000);
+    $("status").textContent = "reconnecting in " + waitS + "s…";
+    $("status").className = "pill bad";
+    setTimeout(connect, reconnectDelay);
+    reconnectDelay = Math.min(10000, reconnectDelay * 2);
   };
 }
 connect();
 
-$("fit").onclick = () => model && fit(model, true);
-$("follow").onclick = (e) => { follow = !follow; e.target.classList.toggle("on", follow); };
-$("wire").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire); applyWire(); };
+$("follow").classList.toggle("on", follow);
+$("wire").classList.toggle("on", wire);
+$("gridbtn").classList.toggle("on", showGrid);
+$("flashbtn").classList.toggle("on", flashDiffs);
+controls.autoRotate = false;
+controls.autoRotateSpeed = 1.5;
+
+$("fit").onclick = () => { const n = selected ? findByName(selected) : model; if (n) fit(n, true); };
+$("follow").onclick = (e) => { follow = !follow; e.target.classList.toggle("on", follow); savePrefs(); };
+$("spinbtn").onclick = (e) => {
+  autoSpin = !autoSpin;
+  controls.autoRotate = autoSpin && !(useSceneCam && sceneCamera);
+  e.target.classList.toggle("on", autoSpin);
+};
+$("wire").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire); applyWire(); savePrefs(); };
+$("gridbtn").onclick = (e) => { showGrid = !showGrid; grid.visible = showGrid && !(useSceneCam && sceneCamera); e.target.classList.toggle("on", showGrid); savePrefs(); };
+$("flashbtn").onclick = (e) => { flashDiffs = !flashDiffs; e.target.classList.toggle("on", flashDiffs); savePrefs(); };
+$("snap").onclick = () => {
+  const link = document.createElement("a");
+  link.download = "blender-live-rev" + (shownRev > 0 ? shownRev : 0) + ".png";
+  link.href = renderer.domElement.toDataURL("image/png");
+  link.click();
+};
+$("dlglb").onclick = () => {
+  if (shownRev <= 0) return;
+  const link = document.createElement("a");
+  link.href = "scene.glb?rev=" + shownRev + "&download=1";
+  link.download = "scene-rev" + shownRev + ".glb";
+  link.click();
+};
+$("helpbtn").onclick = () => { $("shortcuts").hidden = !$("shortcuts").hidden; };
+$("shortcuts").onclick = (e) => { if (e.target.id === "shortcuts") $("shortcuts").hidden = true; };
+$("showall").onclick = () => { hiddenNames.clear(); applyHidden(); showOutliner(); syncCardButtons(); };
+$("sfilter").onclick = (e) => e.stopPropagation();
+$("sfilter").oninput = () => renderSteps(lastState);
+$("sfilter").onkeydown = (e) => e.stopPropagation();
+$("sfail").onclick = (e) => { e.stopPropagation(); failedOnly = !failedOnly; e.target.classList.toggle("on", failedOnly); renderSteps(lastState); };
 $("cam").onclick = (e) => { useSceneCam = !useSceneCam; e.target.classList.toggle("on", useSceneCam); showCam(); };
 addEventListener("keydown", (e) => {
   if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && sceneCamera && e.target.tagName !== "INPUT") $("cam").click();
@@ -685,6 +940,7 @@ renderer.setAnimationLoop(() => {
     f.mat.emissive.copy(f.mat.userData.baseEmissive).lerp(f.color, 0.8 * (1 - k));
   }
   if (selBox) selBox.update();
+  controls.autoRotate = autoSpin && !(useSceneCam && sceneCamera);
   controls.update();
   if (useSceneCam && sceneCamera) {
     // The picture of the render, letterboxed: what is outside it stays dark.
@@ -695,9 +951,10 @@ renderer.setAnimationLoop(() => {
     renderer.setScissor(r.x, H - r.y - r.h, r.w, r.h); renderer.setViewport(r.x, H - r.y - r.h, r.w, r.h);
     grid.visible = false;
     renderer.render(scene, sceneCamera);
-    grid.visible = true;
+    grid.visible = showGrid;
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
   } else {
+    grid.visible = showGrid;
     renderer.render(scene, camera);
   }
 });

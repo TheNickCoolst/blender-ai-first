@@ -142,7 +142,8 @@ def build_html(entries):
         rows.append(
             '<tr id="{anchor}" data-g="{g}" data-q="{q}">'
             '<td><span class="tag">{g_txt}</span>{src}</td>'
-            '<td><a class="anchor" href="#{anchor}"><code>{sig}</code></a></td>'
+            '<td><div class="sigrow"><a class="anchor" href="#{anchor}"><code>{sig}</code></a>'
+            '<button class="copy" data-sig="{sig_attr}" title="Copy signature">Copy</button></div></td>'
             '<td>{summary}</td></tr>'.format(
                 anchor=html.escape(grp.replace(":", "-") + "-" + name, quote=True),
                 g=html.escape(grp, quote=True),
@@ -150,6 +151,7 @@ def build_html(entries):
                 src=src_html,
                 q=html.escape(q, quote=True),
                 sig=html.escape(item["sig"]),
+                sig_attr=html.escape(item["sig"], quote=True),
                 summary=summary_html,
             )
         )
@@ -160,31 +162,41 @@ def build_html(entries):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>blender-ai-first API Reference</title>
 <style>
-:root{{color-scheme:dark}}
-body{{font-family:system-ui,-apple-system,sans-serif;max-width:1180px;margin:1.5rem auto;padding:0 1rem;background:#0f1115;color:#e6e8ec;line-height:1.45}}
-header{{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}}
+:root{{--bg:#0f1115;--fg:#e6e8ec;--dim:#9ca3af;--card:#171b22;--line:#2b313d;--row:#232833;--code:#7dd3fc;--tagbg:#1f2937;--tagfg:#a5b4fc;color-scheme:dark}}
+:root.light{{--bg:#f8fafc;--fg:#0f172a;--dim:#475569;--card:#ffffff;--line:#cbd5e1;--row:#e2e8f0;--code:#0369a1;--tagbg:#e0e7ff;--tagfg:#3730a3;color-scheme:light}}
+body{{font-family:system-ui,-apple-system,sans-serif;max-width:1180px;margin:1.5rem auto;padding:0 1rem;background:var(--bg);color:var(--fg);line-height:1.45}}
+header{{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}}
 h1{{margin:0;font-size:1.5rem}}
-#meta{{color:#9ca3af;font-size:.9rem}}
-input{{width:100%;padding:.7rem 1rem;font-size:1rem;border-radius:8px;border:1px solid #2b313d;background:#171b22;color:#fff;margin-bottom:.75rem;box-sizing:border-box}}
+.hright{{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}}
+#meta{{color:var(--dim);font-size:.9rem}}
+#theme{{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:.25rem .6rem;font-size:.82rem;cursor:pointer}}
+input{{width:100%;padding:.7rem 1rem;font-size:1rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);margin-bottom:.75rem;box-sizing:border-box}}
 .chips{{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}}
-.chip{{border:1px solid #2b313d;background:#171b22;color:#cbd5e1;border-radius:999px;padding:.25rem .7rem;font-size:.82rem;cursor:pointer}}
-.chip.active{{background:#312e81;border-color:#6366f1;color:#fff}}
+.chip{{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:.25rem .7rem;font-size:.82rem;cursor:pointer;opacity:.85}}
+.chip.active{{background:#312e81;border-color:#6366f1;color:#fff;opacity:1}}
 table{{width:100%;border-collapse:collapse;font-size:.9rem}}
-th,td{{text-align:left;padding:.55rem .6rem;border-bottom:1px solid #232833;vertical-align:top}}
-th{{position:sticky;top:0;background:#0f1115;color:#9ca3af;font-weight:600;border-bottom-color:#374151}}
-code{{color:#7dd3fc;word-break:break-word}}
+th,td{{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--row);vertical-align:top}}
+th{{position:sticky;top:0;background:var(--bg);color:var(--dim);font-weight:600;border-bottom-color:var(--line)}}
+tr.hi td{{background:rgba(99,102,241,.16)}}
+.sigrow{{display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem}}
+.copy{{flex:none;border:1px solid var(--line);background:var(--card);color:var(--dim);border-radius:4px;padding:.1rem .4rem;font-size:.72rem;cursor:pointer;opacity:.65}}
+.copy:hover{{opacity:1;color:var(--fg)}}
+code{{color:var(--code);word-break:break-word}}
 a.anchor{{text-decoration:none}}
 a.anchor:hover code{{text-decoration:underline}}
-.tag{{display:inline-block;padding:.15rem .45rem;border-radius:4px;background:#1f2937;color:#a5b4fc;font-size:.78rem;white-space:nowrap}}
-.src{{color:#6b7280;font-size:.74rem;margin-top:.2rem}}
+.tag{{display:inline-block;padding:.15rem .45rem;border-radius:4px;background:var(--tagbg);color:var(--tagfg);font-size:.78rem;white-space:nowrap}}
+.src{{color:var(--dim);font-size:.74rem;margin-top:.2rem}}
 details summary{{cursor:pointer}}
-details pre{{white-space:pre-wrap;background:#171b22;padding:.6rem;border-radius:6px;margin:.4rem 0 0;font-size:.82rem;color:#d1d5db}}
+details pre{{white-space:pre-wrap;background:var(--card);border:1px solid var(--row);padding:.6rem;border-radius:6px;margin:.4rem 0 0;font-size:.82rem;color:var(--fg)}}
 </style>
 </head>
 <body>
 <header>
   <h1>blender-ai-first Reference ({count} entries)</h1>
-  <div id="meta">Showing {count} of {count} &middot; press / to search</div>
+  <div class="hright">
+    <div id="meta">Showing {count} of {count} &middot; press / to search</div>
+    <button id="theme" type="button" title="Toggle light/dark theme">Theme</button>
+  </div>
 </header>
 <input id="q" placeholder="Filter functions, commands, modules, or descriptions..." autofocus>
 <div class="chips" id="chips">{chips}</div>
@@ -192,8 +204,14 @@ details pre{{white-space:pre-wrap;background:#171b22;padding:.6rem;border-radius
 <tbody id="rows">{rows}</tbody></table>
 <script>
 const q=document.getElementById('q'),meta=document.getElementById('meta'),
-rows=[...document.querySelectorAll('#rows tr')],chips=[...document.querySelectorAll('.chip')];
+rows=[...document.querySelectorAll('#rows tr')],chips=[...document.querySelectorAll('.chip')],
+themeBtn=document.getElementById('theme');
 let group='';
+try{{if(localStorage.getItem('aif_docs_theme')==='light')document.documentElement.classList.add('light');}}catch(e){{}}
+themeBtn.addEventListener('click',()=>{{
+  const light=document.documentElement.classList.toggle('light');
+  try{{localStorage.setItem('aif_docs_theme',light?'light':'dark');}}catch(e){{}}
+}});
 function apply(){{
   const s=q.value.trim().toLowerCase();let shown=0;
   for(const r of rows){{
@@ -202,14 +220,32 @@ function apply(){{
   }}
   meta.textContent='Showing '+shown+' of '+rows.length+' · press / to search';
 }}
+function focusHash(){{
+  const id=decodeURIComponent((location.hash||'').slice(1));
+  for(const r of rows)r.classList.remove('hi');
+  if(!id)return;
+  const target=document.getElementById(id);
+  if(!target)return;
+  if(target.style.display==='none'){{group='';q.value='';for(const x of chips)x.classList.toggle('active',x.dataset.g==='');apply();}}
+  target.classList.add('hi');
+  target.scrollIntoView({{block:'center'}});
+}}
 q.addEventListener('input',apply);
 for(const c of chips)c.addEventListener('click',()=>{{
   group=c.dataset.g;for(const x of chips)x.classList.toggle('active',x===c);apply();
 }});
+document.getElementById('rows').addEventListener('click',(e)=>{{
+  const btn=e.target.closest('.copy');if(!btn)return;
+  const sig=btn.dataset.sig||'';
+  if(navigator.clipboard)navigator.clipboard.writeText(sig).catch(()=>{{}});
+  btn.textContent='Copied';setTimeout(()=>{{btn.textContent='Copy';}},1000);
+}});
+window.addEventListener('hashchange',focusHash);
 document.addEventListener('keydown',(e)=>{{
   if(e.key==='/'&&document.activeElement!==q){{e.preventDefault();q.focus();}}
   else if(e.key==='Escape'&&document.activeElement===q){{q.value='';apply();q.blur();}}
 }});
+focusHash();
 </script>
 </body>
 </html>
@@ -249,9 +285,12 @@ def gather_default_entries():
 
 
 def main(argv=None):
+    import json
     parser = argparse.ArgumentParser(description="Generate static HTML API reference.")
     parser.add_argument("-o", "--output", default=os.path.join(ROOT, "out", "docs", "index.html"),
                         help="output HTML path")
+    parser.add_argument("--json", dest="json_out", default="",
+                        help="also write structured JSON index to PATH")
     args = parser.parse_args(argv)
     entries = gather_default_entries()
     page = build_html(entries)
@@ -260,6 +299,12 @@ def main(argv=None):
         os.makedirs(out_dir, exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as fh:
         fh.write(page)
+    if args.json_out:
+        jdir = os.path.dirname(os.path.abspath(args.json_out))
+        if jdir:
+            os.makedirs(jdir, exist_ok=True)
+        with open(args.json_out, "w", encoding="utf-8") as fh:
+            json.dump({"count": len(entries), "entries": entries}, fh, indent=2, sort_keys=True)
     print("Generated reference ({} entries) at {}".format(len(entries), args.output))
     return 0
 

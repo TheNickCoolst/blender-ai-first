@@ -194,6 +194,7 @@ TOOLS = [
         "inputSchema": _schema({
             "blender": {"type": "string", "description": "Path to Blender executable or Python with bpy."},
             "fix": {"type": "boolean", "description": "Apply automatic fixes (e.g. fallback to CPU Cycles)."},
+            "json": {"type": "boolean", "description": "Emit structured JSON report (--json)."},
         }),
     },
     {
@@ -201,6 +202,7 @@ TOOLS = [
         "description": "Read the concise command and helper reference. Call once per session or with a topic/name.",
         "inputSchema": _schema({
             "topic": {"type": "string", "description": "Optional topic or helper name (e.g. 'recipes', 'camera', 'extensions')."},
+            "json": {"type": "boolean", "description": "Emit structured JSON (--json)."},
         }),
     },
     {
@@ -410,11 +412,20 @@ TOOLS = [
     },
     {
         "name": "blender_snapshot",
-        "description": "Write or load a deterministic JSON scene snapshot suitable for git diffing.",
+        "description": "Write, load, summarize, or structurally diff deterministic JSON scene snapshots.",
         "inputSchema": _schema({
             "file": {"type": "string", "description": "Output snapshot JSON path (omit to print JSON)."},
             "load": {"type": "string", "description": "Load and replace the scene from this snapshot file (--load)."},
             "no_geometry": {"type": "boolean", "description": "Omit vertex/face arrays while keeping hashes (--no-geometry)."},
+            "summary": {"type": "string", "description": "Summarize a snapshot file offline, no Blender needed (--summary)."},
+            "diff": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Structurally diff two snapshot files [A, B] offline (--diff).",
+            },
+            "json": {"type": "boolean", "description": "Emit JSON output with summary or diff (--json)."},
             "name": _NAME_PROP,
         }),
     },
@@ -467,9 +478,10 @@ TOOLS = [
     },
     {
         "name": "blender_recipe",
-        "description": "List tested scene recipes or print the code of a specific recipe.",
+        "description": "List tested scene recipes, search them by keyword, or print the code of a specific recipe.",
         "inputSchema": _schema({
             "recipe_name": {"type": "string", "description": "Optional recipe name to inspect."},
+            "search": {"type": "string", "description": "Filter recipes matching keyword TEXT (--search)."},
         }),
     },
     {
@@ -477,7 +489,8 @@ TOOLS = [
         "description": "Build a scene declaratively from a YAML or JSON specification file.",
         "inputSchema": _schema({
             "file": {"type": "string", "description": "Path to YAML or JSON scene file."},
-            "plan": {"type": "boolean", "description": "Print build plan without executing (--plan)."},
+            "plan": {"type": "boolean", "description": "Print build plan without executing; works offline (--plan)."},
+            "json": {"type": "boolean", "description": "Emit structured JSON with plan=true (--json)."},
             "add": {"type": "boolean", "description": "Add into the existing scene instead of resetting (--add)."},
             "code": {"type": "boolean", "description": "Print the generated helper calls (--code)."},
             "timeout": {"type": "number", "description": "Build timeout in seconds."},
@@ -655,12 +668,16 @@ def _build_cli_args(tool_name, arguments):
             cmd += ["--blender", str(args["blender"])]
         if args.get("fix"):
             cmd.append("--fix")
+        if args.get("json"):
+            cmd.append("--json")
         return cmd, None
 
     if tool_name == "blender_help":
         cmd = ["help"]
         if args.get("topic"):
             cmd.append(str(args["topic"]))
+        if args.get("json"):
+            cmd.append("--json")
         return cmd, None
 
     if tool_name == "blender_reset":
@@ -909,6 +926,23 @@ def _build_cli_args(tool_name, arguments):
         return prefix + ["run", "-c", code], None
 
     if tool_name == "blender_snapshot":
+        summary = args.get("summary")
+        diff = args.get("diff")
+        if summary and diff:
+            raise ValueError("blender_snapshot accepts 'summary' or 'diff', not both")
+        if summary or diff:
+            if args.get("file") or args.get("load"):
+                raise ValueError("blender_snapshot offline 'summary'/'diff' cannot be combined with 'file' or 'load'")
+            cmd = ["snapshot"]
+            if summary:
+                cmd += ["--summary", str(summary)]
+            else:
+                if not isinstance(diff, list) or len(diff) != 2:
+                    raise ValueError("blender_snapshot 'diff' requires exactly two file paths")
+                cmd += ["--diff", str(diff[0]), str(diff[1])]
+            if args.get("json"):
+                cmd.append("--json")
+            return cmd, None
         if args.get("file") and args.get("load"):
             raise ValueError("blender_snapshot accepts 'file' or 'load', not both")
         cmd = prefix + ["snapshot"]
@@ -959,7 +993,9 @@ def _build_cli_args(tool_name, arguments):
 
     if tool_name == "blender_recipe":
         cmd = ["recipe"]
-        if args.get("recipe_name"):
+        if args.get("search"):
+            cmd += ["--search", str(args["search"])]
+        elif args.get("recipe_name"):
             cmd.append(str(args["recipe_name"]))
         return cmd, None
 
@@ -967,9 +1003,14 @@ def _build_cli_args(tool_name, arguments):
         spec = args.get("file")
         if not spec:
             raise ValueError("blender_build requires 'file'")
+        if args.get("json") and not args.get("plan"):
+            raise ValueError("blender_build 'json' requires plan=true")
         cmd = prefix + ["build", str(spec)]
         if args.get("plan"):
             cmd.append("--plan")
+            if args.get("json"):
+                cmd.append("--json")
+            return cmd, None
         if args.get("add"):
             cmd.append("--add")
         if args.get("code"):
@@ -1210,6 +1251,27 @@ def handle_message(message, runner=None, workdir=None):
     return _error(req_id, -32601, "Method not found: {}".format(method))
 
 
+def _dispatch_message(message, runner=None, workdir=None):
+    if isinstance(message, list):
+        if not message:
+            return _error(None, -32600, "Invalid Request: empty batch")
+        responses = []
+        for item in message:
+            try:
+                resp = handle_message(item, runner=runner, workdir=workdir)
+            except Exception as ex:
+                req_id = item.get("id") if isinstance(item, dict) else None
+                resp = _error(req_id, -32603, "Internal error: {}".format(ex))
+            if resp is not None:
+                responses.append(resp)
+        return responses if responses else None
+    try:
+        return handle_message(message, runner=runner, workdir=workdir)
+    except Exception as ex:
+        req_id = message.get("id") if isinstance(message, dict) else None
+        return _error(req_id, -32603, "Internal error: {}".format(ex))
+
+
 def serve(stdin=None, stdout=None, runner=None, workdir=None):
     """Run the newline-delimited JSON-RPC 2.0 stdio loop until EOF."""
     inp = sys.stdin if stdin is None else stdin
@@ -1223,11 +1285,7 @@ def serve(stdin=None, stdout=None, runner=None, workdir=None):
         except json.JSONDecodeError as ex:
             response = _error(None, -32700, "Parse error: {}".format(ex))
         else:
-            try:
-                response = handle_message(message, runner=runner, workdir=workdir)
-            except Exception as ex:
-                req_id = message.get("id") if isinstance(message, dict) else None
-                response = _error(req_id, -32603, "Internal error: {}".format(ex))
+            response = _dispatch_message(message, runner=runner, workdir=workdir)
         if response is not None:
             out.write(json.dumps(response, ensure_ascii=False) + "\n")
             out.flush()
@@ -1241,7 +1299,15 @@ def main(argv=None):
             "blender-ai-first MCP stdio server (JSON-RPC 2.0 over stdin/stdout).\n"
             "Configure in Claude Desktop, Cursor, VS Code, or Claude Code:\n"
             "  python3 mcp_server.py\n"
+            "Options: --version, --list-tools, --help\n"
         )
+        return 0
+    if "--version" in args:
+        sys.stdout.write("{} {}\n".format(SERVER_NAME, SERVER_VERSION))
+        return 0
+    if "--list-tools" in args:
+        for tool in TOOLS:
+            sys.stdout.write("{}\n".format(tool["name"]))
         return 0
     return serve()
 

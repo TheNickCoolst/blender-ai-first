@@ -863,25 +863,373 @@ def read_side(path, out, stdin):
     return None
 
 
-def show_recipe(name, to, out):
-    """`recipe`: the list, or the code of one, also written to `to`. Returns the exit code."""
+def show_recipe(name, to, out, search=None, as_json=False):
+    """`recipe`: the list, keyword search, or the code of one, also written to `to`.
+    Returns the exit code."""
+    brief_desc = "a scene file with a shot list and criteria: recipe brief --to brief.yaml"
+    if search:
+        needle = search.strip().lower()
+        matches = []
+        for rname, entry in RECIPES.items():
+            desc = entry[0]
+            hay = " ".join((rname,) + tuple(str(x) for x in entry)).lower()
+            if needle in hay:
+                matches.append((rname, desc))
+        if needle in "brief " + brief_desc.lower():
+            matches.append(("brief", brief_desc))
+        if as_json:
+            out(json.dumps({
+                "ok": bool(matches),
+                "query": search,
+                "matches": [{"name": n, "description": d} for n, d in matches],
+            }, indent=2, sort_keys=True))
+            return 0 if matches else 1
+        if not matches:
+            out("No recipe matching {!r}".format(search), sys.stderr)
+            return 1
+        width = max(len(n) for n, _d in matches)
+        out("Recipes matching {!r}:\n".format(search) + "\n".join(
+            "  {:<{:d}s}  {:s}".format(n, width, d) for n, d in matches))
+        return 0
     if not name:
+        if as_json:
+            items = [{"name": n, "description": RECIPES[n][0]} for n in RECIPES]
+            items.append({"name": "brief", "description": brief_desc})
+            out(json.dumps({"recipes": items}, indent=2, sort_keys=True))
+            return 0
         width = max(len(n) for n in RECIPES)
         out("Recipes, code to start from: recipe NAME [--to out/step.py]\n" + "\n".join(
             "  {:<{:d}s}  {:s}".format(n, width, RECIPES[n][0]) for n in RECIPES) +
-            "\n  {:<{:d}s}  {:s}".format("brief", width, "a scene file with a shot list and "
-                                         "criteria: recipe brief --to brief.yaml"))
+            "\n  {:<{:d}s}  {:s}".format("brief", width, brief_desc))
         return 0
     key = name.strip().lower()
     if key not in RECIPES and key != "brief":
-        out("No recipe {:s}, there are: {:s} brief".format(name, " ".join(RECIPES)), sys.stderr)
+        msg = "No recipe {:s}, there are: {:s} brief".format(name, " ".join(RECIPES))
+        if as_json:
+            out(json.dumps({"ok": False, "name": name, "message": msg}, indent=2, sort_keys=True))
+        else:
+            out(msg, sys.stderr)
         return 1
     text = recipe_text(key)
     if to:
         with open(target(to), "w", encoding="utf-8") as fh:
             fh.write(text)
+    if as_json:
+        desc = brief_desc if key == "brief" else RECIPES[key][0]
+        out(json.dumps({
+            "ok": True,
+            "name": key,
+            "description": desc,
+            "code": text,
+            "written_to": to or None,
+        }, indent=2, sort_keys=True))
+        return 0
     out(text.rstrip("\n") + ("\n# written to {:s}: run {:s}".format(to, to) if to else ""))
     return 0
+
+
+def show_build_plan(args, out):
+    """Handle `build FILE --plan` offline without requiring a running Blender."""
+    as_json = bool(getattr(args, "json", False))
+    try:
+        with open(args.file, encoding="utf-8-sig") as fh:
+            text = fh.read()
+        spec = parse_scene_file(text, args.file)
+    except (OSError, UnicodeDecodeError) as ex:
+        msg = "{:s}: {:s}".format(args.file, getattr(ex, "strerror", None) or
+                                  "not UTF-8 text: " + str(ex))
+        if as_json:
+            out(json.dumps({"ok": False, "file": args.file, "problem": "io", "lines": [msg]},
+                           indent=2, sort_keys=True))
+        else:
+            out(msg, sys.stderr)
+        return 1
+    except SceneFileError as ex:
+        msg = str(ex)
+        if as_json:
+            out(json.dumps({"ok": False, "file": args.file, "problem": "syntax", "lines": [msg]},
+                           indent=2, sort_keys=True))
+        else:
+            out(msg, sys.stderr)
+        return 1
+    problem, lines = scene_plan(spec)
+    if as_json:
+        out(json.dumps({
+            "ok": problem is None,
+            "file": args.file,
+            "problem": problem,
+            "parts": sorted(spec.keys()) if isinstance(spec, dict) else [],
+            "lines": lines,
+        }, indent=2, sort_keys=True))
+        return 1 if problem else 0
+    out("\n".join(lines), sys.stderr if problem else None)
+    return 1 if problem else 0
+
+
+def _load_snapshot_file(path):
+    """Read and parse a snapshot JSON file, returning (data, file_bytes)."""
+    with open(path, encoding="utf-8") as fh:
+        raw = fh.read()
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object in snapshot file: {:s}".format(path))
+    return data, len(raw.encode("utf-8"))
+
+
+def snapshot_summary_data(path):
+    """Summarize a snapshot JSON file offline (idea 392, no Blender needed)."""
+    data, size_bytes = _load_snapshot_file(path)
+    objects = data.get("objects") if isinstance(data.get("objects"), dict) else {}
+    meshes = data.get("meshes") if isinstance(data.get("meshes"), dict) else {}
+    materials = data.get("materials") if isinstance(data.get("materials"), dict) else {}
+    by_type = {}
+    animated = 0
+    drivers = 0
+    for ob in objects.values():
+        if not isinstance(ob, dict):
+            continue
+        kind = str(ob.get("type") or "OTHER")
+        by_type[kind] = by_type.get(kind, 0) + 1
+        if ob.get("animation") or ob.get("data_animation") or ob.get("pose_animation"):
+            animated += 1
+        if ob.get("drivers") or ob.get("data_drivers"):
+            drivers += 1
+    vertices = 0
+    faces = 0
+    has_geometry = False
+    for mesh in meshes.values():
+        if not isinstance(mesh, dict):
+            continue
+        verts = mesh.get("vertices")
+        polys = mesh.get("faces") if "faces" in mesh else mesh.get("polygons")
+        if isinstance(verts, list):
+            vertices += len(verts)
+            has_geometry = True
+        else:
+            vertices += int(mesh.get("vertex_count") or mesh.get("vertices_count") or 0)
+        if isinstance(polys, list):
+            faces += len(polys)
+            has_geometry = True
+        else:
+            faces += int(mesh.get("face_count") or mesh.get("polygon_count") or
+                         mesh.get("faces_count") or 0)
+    render = data.get("render") if isinstance(data.get("render"), dict) else {}
+    scene = data.get("scene") if isinstance(data.get("scene"), dict) else {}
+    return {
+        "file": path,
+        "bytes": size_bytes,
+        "format": str(data.get("format") or "unknown"),
+        "objects": len(objects),
+        "types": {k: by_type[k] for k in sorted(by_type)},
+        "meshes": len(meshes),
+        "vertices": vertices,
+        "faces": faces,
+        "has_geometry": has_geometry,
+        "materials": len(materials),
+        "lights": len(data.get("lights") or {}),
+        "cameras": len(data.get("cameras") or {}),
+        "curves": len(data.get("curves") or {}),
+        "fonts": len(data.get("fonts") or {}),
+        "armatures": len(data.get("armatures") or {}),
+        "animated_objects": animated,
+        "driven_objects": drivers,
+        "scene": scene,
+        "render": render,
+    }
+
+
+def snapshot_summary_text(info):
+    """Human-readable multi-line summary for `snapshot --summary FILE`."""
+    kb = info["bytes"] / 1024.0
+    types_str = ", ".join("{:s}={:d}".format(k, v) for k, v in info["types"].items()) or "none"
+    lines = [
+        "{:s} ({:.1f} KB, {:s})".format(info["file"], kb, info["format"]),
+        "objects: {:d} ({:s})".format(info["objects"], types_str),
+        "data: {:d} meshes ({:d} verts, {:d} faces{:s}), {:d} materials, {:d} lights, "
+        "{:d} cameras, {:d} curves, {:d} fonts, {:d} armatures".format(
+            info["meshes"], info["vertices"], info["faces"],
+            "" if info["has_geometry"] else ", metadata only",
+            info["materials"], info["lights"], info["cameras"],
+            info["curves"], info["fonts"], info["armatures"]),
+    ]
+    if info["animated_objects"] or info["driven_objects"]:
+        lines.append("motion: {:d} animated object(s), {:d} with drivers".format(
+            info["animated_objects"], info["driven_objects"]))
+    render = info.get("render") or {}
+    if render:
+        engine = render.get("engine") or "?"
+        resolution = render.get("resolution")
+        if isinstance(resolution, (list, tuple)) and len(resolution) >= 2:
+            rx, ry = resolution[0], resolution[1]
+        else:
+            rx = render.get("resolution_x") or render.get("width")
+            ry = render.get("resolution_y") or render.get("height")
+        res = "{:}x{:}".format(rx, ry) if rx and ry else "?"
+        pct = render.get("percentage")
+        if pct is not None and pct != 100:
+            res = "{:s} ({:}%)".format(res, pct)
+        samples = render.get("samples")
+        lines.append("render: {:s}, {:s}{:s}".format(
+            str(engine), res, ", {:} samples".format(samples) if samples is not None else ""))
+    scene = info.get("scene") or {}
+    if scene:
+        frames = scene.get("frames")
+        if isinstance(frames, (list, tuple)) and len(frames) >= 2:
+            fs, fe = frames[0], frames[1]
+        else:
+            fs = scene.get("frame_start")
+            fe = scene.get("frame_end")
+        fps = scene.get("fps")
+        cam = scene.get("camera")
+        parts = []
+        if fs is not None and fe is not None:
+            parts.append("frames {:}-{:}".format(fs, fe))
+        if fps is not None:
+            parts.append("{:} fps".format(fps))
+        if cam:
+            parts.append("camera {:s}".format(str(cam)))
+        if parts:
+            lines.append("scene: " + ", ".join(parts))
+    return "\n".join(lines)
+
+
+def _changed_fields(before, after):
+    """Sorted top-level keys where two dicts differ."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return [] if before == after else ["value"]
+    return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+
+
+def _short_val(val, limit=48):
+    """Compact human-readable representation of a JSON value for snapshot diffs."""
+    if isinstance(val, list) and len(val) > 6:
+        return "<list len={:d}>".format(len(val))
+    if isinstance(val, dict) and len(val) > 4:
+        return "<dict keys={:d}>".format(len(val))
+    try:
+        text = json.dumps(val, separators=(", ", ": "), sort_keys=True)
+    except (TypeError, ValueError):
+        text = repr(val)
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def _field_deltas(before, after, fields):
+    """Concise before -> after strings for each changed field."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return {"value": "{:s} -> {:s}".format(_short_val(before), _short_val(after))}
+    out = {}
+    for key in fields:
+        if key not in before:
+            out[key] = "+ " + _short_val(after.get(key))
+        elif key not in after:
+            out[key] = "- " + _short_val(before.get(key))
+        else:
+            out[key] = "{:s} -> {:s}".format(_short_val(before.get(key)),
+                                             _short_val(after.get(key)))
+    return out
+
+
+def snapshot_diff_data(path_a, path_b):
+    """Semantic structural diff between two snapshot JSON files (idea 391, no Blender)."""
+    left, _size_a = _load_snapshot_file(path_a)
+    right, _size_b = _load_snapshot_file(path_b)
+    sections = {}
+    for section in ("objects", "meshes", "materials", "lights", "cameras", "curves",
+                    "fonts", "armatures"):
+        a = left.get(section) if isinstance(left.get(section), dict) else {}
+        b = right.get(section) if isinstance(right.get(section), dict) else {}
+        added = sorted(set(b) - set(a))
+        removed = sorted(set(a) - set(b))
+        changed = {}
+        changes = {}
+        for name in sorted(set(a) & set(b)):
+            if a[name] != b[name]:
+                fields = _changed_fields(a[name], b[name])
+                changed[name] = fields
+                changes[name] = _field_deltas(a[name], b[name], fields)
+        if added or removed or changed:
+            sections[section] = {
+                "added": added,
+                "removed": removed,
+                "changed": changed,
+                "changes": changes,
+            }
+    globals_changed = {}
+    globals_changes = {}
+    for key in ("format", "scene", "render", "world"):
+        if left.get(key) != right.get(key):
+            fields = _changed_fields(left.get(key), right.get(key))
+            globals_changed[key] = fields
+            globals_changes[key] = _field_deltas(left.get(key), right.get(key), fields)
+    same = not sections and not globals_changed
+    return {
+        "left": path_a,
+        "right": path_b,
+        "same": same,
+        "globals": globals_changed,
+        "globals_changes": globals_changes,
+        "sections": sections,
+    }
+
+
+def snapshot_diff_text(diff, max_lines=120):
+    """Readable summary of snapshot_diff_data() with compact value deltas."""
+    if diff["same"]:
+        return "no differences between {:s} and {:s}".format(diff["left"], diff["right"])
+    lines = ["diff {:s} -> {:s}".format(diff["left"], diff["right"])]
+    g_deltas = diff.get("globals_changes") or {}
+    for key in sorted(diff["globals"]):
+        fields = diff["globals"][key]
+        deltas = g_deltas.get(key) or {}
+        if deltas:
+            detail = ", ".join("{:s}: {:s}".format(f, deltas[f]) for f in fields if f in deltas)
+        else:
+            detail = ", ".join(fields) or "changed"
+        lines.append("~ {:s}: {:s}".format(key, detail))
+    for section in sorted(diff["sections"]):
+        part = diff["sections"][section]
+        for name in part["added"]:
+            lines.append("+ {:s}/{:s}".format(section, name))
+        for name in part["removed"]:
+            lines.append("- {:s}/{:s}".format(section, name))
+        s_deltas = part.get("changes") or {}
+        for name, fields in part["changed"].items():
+            deltas = s_deltas.get(name) or {}
+            if deltas:
+                detail = ", ".join("{:s}: {:s}".format(f, deltas[f]) for f in fields if f in deltas)
+            else:
+                detail = ", ".join(fields)
+            lines.append("~ {:s}/{:s}: {:s}".format(section, name, detail))
+    if len(lines) > max_lines:
+        extra = len(lines) - max_lines
+        lines = lines[:max_lines] + ["... {:d} more lines".format(extra)]
+    return "\n".join(lines)
+
+
+def show_snapshot_offline(args, out):
+    """Handle `snapshot --summary` and `snapshot --diff` without Blender."""
+    if args.summary and args.diff:
+        out("snapshot: --summary or --diff, not both", sys.stderr)
+        return 2
+    if args.file or args.load:
+        out("snapshot: --summary/--diff cannot be combined with FILE or --load", sys.stderr)
+        return 2
+    as_json = bool(getattr(args, "json", False))
+    try:
+        if args.summary:
+            info = snapshot_summary_data(args.summary)
+            out(json.dumps(info, indent=2, sort_keys=True) if as_json
+                else snapshot_summary_text(info))
+            return 0
+        if args.diff:
+            diff = snapshot_diff_data(args.diff[0], args.diff[1])
+            out(json.dumps(diff, indent=2, sort_keys=True) if as_json
+                else snapshot_diff_text(diff))
+            return 0 if diff["same"] else 1
+    except (OSError, ValueError) as ex:
+        out("snapshot: {:s}".format(str(ex)), sys.stderr)
+        return 1
+    return 2
 
 # Scene files for `build`: YAML of the kind a scene needs, without a YAML library (Blender's
 # Python and many others have none). Block mappings and lists by indentation, flow [..] and
@@ -1227,28 +1575,63 @@ def init_folder(directory, force, out):
     return 0
 
 
-def show_help(names, out):
+def show_help(names, out, as_json=False):
     """`help`: the core, or each topic or entry named. Returns the exit code, 1 when a name
-    is unknown: it gets one line on stderr with what comes close."""
+    is unknown: it gets one line on stderr with what comes close. With `as_json`, emits a
+    single machine-readable JSON object for tools and agents."""
     ref = reference()
     if not names:
+        if as_json:
+            payload = {
+                "core": ref.text,
+                "commands": ref.commands(),
+                "topics": {
+                    topic: ref.topic(topic) for topic in ref.listed()
+                },
+            }
+            out(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
         out(ref.core())
         return 0
     code = 0
+    results = []
+    unknown = []
     for name in names:
         # add() as written in code, or Add.
         key = name.strip().lower()
         key = key[:-2] if key.endswith("()") else key
         if key in ref.topics:
-            out(ref.topic(key))
+            text = ref.topic(key)
+            if as_json:
+                results.append({"query": name, "kind": "topic", "name": key, "text": text})
+            else:
+                out(text)
         elif key in ref.entries:
-            out(ref.entry(key))
+            text = ref.entry(key)
             example = recipe_example(key)
-            if example:
-                out(example)
+            if as_json:
+                results.append({
+                    "query": name,
+                    "kind": "entry",
+                    "name": key,
+                    "topic": ref.entries[key][0][0],
+                    "text": text,
+                    "example": example or None,
+                })
+            else:
+                out(text)
+                if example:
+                    out(example)
         else:
-            out(ref.unknown(key), sys.stderr)
+            msg = ref.unknown(key)
+            if as_json:
+                unknown.append({"query": name, "name": key, "message": msg})
+            else:
+                out(msg, sys.stderr)
             code = 1
+    if as_json:
+        out(json.dumps({"ok": code == 0, "results": results, "unknown": unknown},
+                       indent=2, sort_keys=True))
     return code
 
 
@@ -3220,8 +3603,11 @@ def build_parser():
                                "takes")
     doctor_parser.add_argument("--fix", action="store_true", help="repair what can be: the "
                                "session folder, a GPU that cannot draw")
-    commands.add_parser("help", help="the core reference; or topics, helpers and commands "
-                        "named").add_argument("names", nargs="*", metavar="TOPIC|NAME")
+    doctor_parser.add_argument("--json", action="store_true", help="emit structured JSON report")
+    help_parser = commands.add_parser("help", help="the core reference; or topics, helpers and "
+                                      "commands named")
+    help_parser.add_argument("names", nargs="*", metavar="TOPIC|NAME")
+    help_parser.add_argument("--json", action="store_true", help="emit structured JSON")
     init = commands.add_parser("init", help="a folder for an agent: client.py, CLAUDE.md, "
                                "settings")
     init.add_argument("directory", nargs="?", default=".")
@@ -3232,12 +3618,15 @@ def build_parser():
     build.add_argument("--code", action="store_true", help="print the code it ran")
     build.add_argument("--to", metavar="FILE", help="write the code it ran to FILE")
     build.add_argument("--plan", action="store_true", help="say what it would build, build "
-                       "nothing")
+                       "nothing (works offline)")
+    build.add_argument("--json", action="store_true", help="emit structured JSON with --plan")
     build.add_argument("--timeout", type=float, default=RUN_TIMEOUT, metavar="S",
                        help="stop it after S seconds, 0 for no limit (%(default)g)")
     recipe = commands.add_parser("recipe", help="code to start a common scene from")
     recipe.add_argument("name", nargs="?", help="no name: the list")
     recipe.add_argument("--to", metavar="FILE", help="write the code to FILE too")
+    recipe.add_argument("--search", metavar="TEXT", help="search recipes by keyword")
+    recipe.add_argument("--json", action="store_true", help="emit structured JSON output")
     scene = commands.add_parser("scene", help="short summary of the scene")
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
@@ -3248,6 +3637,12 @@ def build_parser():
     snap.add_argument("--load", metavar="FILE", help="replace the scene with the snapshot in FILE")
     snap.add_argument("--no-geometry", action="store_true", help="leave mesh vertices and "
                       "faces out (counts and geometry_sha256 stay)")
+    snap.add_argument("--summary", metavar="FILE",
+                      help="summarize a snapshot file offline (no Blender needed)")
+    snap.add_argument("--diff", nargs=2, metavar=("A", "B"),
+                      help="structurally diff two snapshot files offline (no Blender needed)")
+    snap.add_argument("--json", action="store_true",
+                      help="emit JSON output with --summary or --diff")
     diff_tokens = commands.add_parser("diff-tokens", help="what differs between two files, and "
                                        "what it costs the agent to read")
     diff_tokens.add_argument("left", metavar="A", help="a file, or - for stdin")
@@ -3506,6 +3901,8 @@ def build_parser():
                         "when the report is written (a webhook; never fails the run)")
     report.add_argument("--notify-title", metavar="TEXT", help="the title of the notification "
                         "(default: the name of the report)")
+    report.add_argument("--json", action="store_true", help="write structured JSON instead of "
+                        "Markdown")
 
     point = commands.add_parser("checkpoint", help="keep the scene to go back to it later")
     point.add_argument("name", nargs="?", help="letters, digits, _ and -; none: list them")
@@ -3751,6 +4148,9 @@ def command(args, blender, out, stdin):
             autosave(blender)
         return 0, extra
     elif name == "build":
+        if getattr(args, "json", False) and not args.plan:
+            out("build: --json only applies with --plan", sys.stderr)
+            return 2, 0
         try:
             with open(args.file, encoding="utf-8-sig") as fh:
                 text = fh.read()
@@ -3883,6 +4283,9 @@ def command(args, blender, out, stdin):
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
     elif name == "snapshot":
+        if args.json:
+            out("snapshot: --json only applies with --summary or --diff", sys.stderr)
+            return 2, 0
         if args.file and args.load:
             out("snapshot: FILE or --load FILE, not both", sys.stderr)
             return 2, 0
@@ -4201,21 +4604,52 @@ def command(args, blender, out, stdin):
         found = blender.run("result = _aif['qc_run']({!r}, {!r}, None)".format(
             args.frames and os.path.abspath(args.frames),
             args.video and os.path.abspath(args.video)), kit=True)
-        text = report_text(path, blender.run("result = _aif['aif_summary']()", kit=True),
-                           history_steps(blender.key()), found, Usage(blender).text(),
-                           blender.ping().get("result") or {}, args)
+        summary = blender.run("result = _aif['aif_summary']()", kit=True)
+        steps = history_steps(blender.key())
+        usage_obj = Usage(blender)
+        usage_text = usage_obj.text()
+        state = blender.ping().get("result") or {}
+        errors = sum(level == "E" for level, _code, _text in found)
+        warnings_count = sum(level == "W" for level, _code, _text in found)
+        if getattr(args, "json", False):
+            folder = os.path.dirname(path)
+            files, folders = report_files(folder, path)
+            title = os.path.splitext(os.path.basename(state.get("file") or path))[0]
+            if title.lower() == "report":
+                title = ""
+            payload = {
+                "title": title,
+                "ready": errors == 0,
+                "time": time.strftime("%Y-%m-%d %H:%M"),
+                "blender": state.get("blender"),
+                "up_s": state.get("up_s"),
+                "steps_total": len(steps),
+                "changed_steps": sum(bool(step.get("changed")) for step in steps),
+                "errors": errors,
+                "warnings": warnings_count,
+                "problems": [{"level": lv, "code": cd, "text": tx} for lv, cd, tx in found],
+                "scene": summary,
+                "files": [{"name": nm, "kind": kd, "bytes": sz} for nm, kd, sz, _mt in files],
+                "folders": [{"name": nm, "frames": cnt} for nm, cnt in folders],
+                "steps": steps[-max(1, args.steps):] if steps else [],
+                "usage": usage_text,
+                "tokens": Usage.tokens(usage_obj.read()),
+            }
+            text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+            pic_count = sum(1 for _nm, kd, _sz, _mt in files if kd == "picture")
+        else:
+            text = report_text(path, summary, steps, found, usage_text, state, args)
+            pic_count = text.count("\n![")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-        errors = sum(level == "E" for level, _code, _text in found)
         out("wrote {:s}: {:d} steps, {:d} problems{:s}, {:d} pictures".format(
-            args.file, len(history_steps(blender.key())), len(found),
-            " ({:d} E)".format(errors) if errors else "", text.count("\n![")))
+            args.file, len(steps), len(found),
+            " ({:d} E)".format(errors) if errors else "", pic_count))
         if args.notify:
             title = args.notify_title or os.path.splitext(os.path.basename(args.file))[0]
-            warnings_count = sum(level == "W" for level, _code, _text in found)
             payload = {"event": "report-finished", "title": title, "file": args.file,
                        "video": args.video or None, "frames": args.frames or None,
-                       "steps": len(history_steps(blender.key())),
+                       "steps": len(steps),
                        "problems": {"E": errors, "W": warnings_count, "all": len(found)}}
             ok, detail = notify(args.notify, payload)
             out("notified {:s} ({:s})".format(args.notify, detail) if ok else
@@ -5464,13 +5898,30 @@ def probe_lines(executable, probe, cores, gpu_off=None):
 
 def doctor(args, out):
     """Prints a line for each thing this machine needs, E and W say what to change. --fix repairs
-    what it can first; the lines then say how things are after it."""
+    what it can first; the lines then say how things are after it. --json emits JSON."""
     facts = doctor_facts(args, out)
     fixed = doctor_fix(facts) if args.fix else []
     lines = doctor_lines(facts)
-    out("\n".join(["{:s} {:s}: {:s}".format(*line) for line in lines] +
-                  ["fixed " + text for text in fixed]))
-    return 1 if any(level == "E" for level, _name, _text in lines) else 0
+    errors = sum(1 for level, _name, _text in lines if level == "E")
+    warnings_count = sum(1 for level, _name, _text in lines if level == "W")
+    if getattr(args, "json", False):
+        payload = {
+            "ok": errors == 0,
+            "errors": errors,
+            "warnings": warnings_count,
+            "checks": [{"level": level, "name": name, "message": text}
+                       for level, name, text in lines],
+            "fixed": fixed,
+            "executable": facts.get("executable"),
+            "cores": facts.get("cores"),
+            "cwd": facts.get("cwd"),
+            "running": facts.get("running"),
+        }
+        out(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        out("\n".join(["{:s} {:s}: {:s}".format(*line) for line in lines] +
+                      ["fixed " + text for text in fixed]))
+    return 1 if errors else 0
 
 
 def batch_parts(text):
@@ -5589,7 +6040,10 @@ def main(argv=None, stdin=None):
 
 
 def main_command(args, argv, out, stdin):
-    if args.command not in ("help", "recipe", "diff-tokens", "doctor", "init"):
+    offline_snap = args.command == "snapshot" and (args.summary or args.diff)
+    offline_plan = args.command == "build" and bool(getattr(args, "plan", False))
+    if args.command not in ("help", "recipe", "diff-tokens", "doctor", "init") and \
+            not offline_snap and not offline_plan:
         restart_wait()
     note = watch_note()
     if note:
@@ -5609,11 +6063,17 @@ def main_command(args, argv, out, stdin):
     if args.command == "diff-tokens":
         # Two files read here: no Blender, like help and recipe.
         return show_diff_tokens(args, out, stdin)
+    if offline_snap:
+        return show_snapshot_offline(args, out)
+    if offline_plan:
+        return show_build_plan(args, out)
     if args.command == "help":
         # From kit.py, so it works without a Blender. One that runs counts it in `stats`.
-        args.help_exit = show_help(args.names, out)
+        args.help_exit = show_help(args.names, out, as_json=getattr(args, "json", False))
     if args.command == "recipe":
-        args.help_exit = show_recipe(args.name, args.to, out)
+        args.help_exit = show_recipe(args.name, args.to, out,
+                                     search=getattr(args, "search", None),
+                                     as_json=getattr(args, "json", False))
     if args.command in EXTENSIONS and not EXTENSIONS[args.command].blender:
         return EXTENSIONS[args.command].call(args, None, out)[0]
     try:

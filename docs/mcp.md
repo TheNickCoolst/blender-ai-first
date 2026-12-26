@@ -49,18 +49,46 @@ If installed via `pip install blender-ai-first`:
 }
 ```
 
-## Available Tools
+## Available Tools (34)
 
 | Category | Tools |
 |---|---|
-| Lifecycle | `blender_start`, `blender_stop`, `blender_ping`, `blender_doctor` |
-| Discovery | `blender_help`, `blender_api`, `blender_recipe` |
-| Build & State | `blender_run`, `blender_do`, `blender_build`, `blender_save`, `blender_load`, `blender_checkpoint`, `blender_restore`, `blender_undo` |
-| Inspection & QC | `blender_scene`, `blender_inspect`, `blender_look` *(inline image)*, `blender_critique`, `blender_check` |
+| Lifecycle | `blender_start`, `blender_stop`, `blender_ping`, `blender_doctor` *(supports `json`)* |
+| Discovery | `blender_help` *(supports `json`)*, `blender_api`, `blender_recipe` *(supports `search`)* |
+| Build & State | `blender_reset`, `blender_run`, `blender_do`, `blender_build` *(offline `plan` + `json`)*, `blender_import`, `blender_export`, `blender_save`, `blender_load`, `blender_snapshot` *(offline `summary` / `diff` + `json`)*, `blender_history`, `blender_checkpoint`, `blender_restore`, `blender_undo` |
+| Inspection & QC | `blender_scene`, `blender_inspect`, `blender_measure`, `blender_look` *(inline image)*, `blender_still` *(inline image)*, `blender_diff` *(inline image)*, `blender_critique`, `blender_check` |
 | Render & Delivery | `blender_render`, `blender_video`, `blender_sheet` *(inline image)*, `blender_jobs`, `blender_wait` |
 | Escape Hatch | `blender_cmd` (any `client.py` command + optional `image_path`) |
 
-## Resources & Prompts
+## Offline Capabilities
 
-- **Resources**: `blender://guide` (operating guide), `blender://recipes` (starter recipes)
-- **Prompts**: `blender_create_scene` (guided step-by-step workflow for a target scene)
+These work without a running Blender session:
+
+- `blender_doctor` (`json: true`) — check Blender, FFmpeg, GPU, and disk readiness.
+- `blender_help` (`topic`, `json: true`) — search reference topics and helpers.
+- `blender_recipe` (`search`, `recipe_name`) — discover starter recipes by keyword.
+- `blender_build` (`file`, `plan: true`, `json: true`) — validate YAML/JSON scene files and inspect the build plan.
+- `blender_snapshot` (`summary`, `diff: [A, B]`, `json: true`) — summarize or structurally diff saved snapshot JSON files.
+
+## Resources, Templates & Prompts
+
+- **Resources**:
+  - `blender://guide` — operating guide (`AGENTS.md` / `CLAUDE.md`)
+  - `blender://recipes` — starter recipes list
+  - `blender://scene` — live summary of the active scene
+  - `blender://extensions` — loaded extensions reference
+  - `blender://doctor` — environment diagnostics
+- **Resource Templates**:
+  - `blender://objects/{name}` — inspect transform, bounds, modifiers, and materials of a named object
+- **Prompts**:
+  - `blender_create_scene` — step-by-step build, check, and render workflow
+  - `blender_product_shot` — studio product lighting, framing, and delivery workflow
+  - `blender_review_scene` — scene inspection, critique, and audit workflow
+
+## CLI Flags
+
+- `python3 mcp_server.py --version` — print server name and version
+- `python3 mcp_server.py --list-tools` — list all registered MCP tool names
+- `python3 mcp_server.py --help` — show usage summary
+
+The stdio loop also supports JSON-RPC 2.0 batch request arrays.
