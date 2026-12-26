@@ -1,13 +1,6 @@
 """Product photography & packaging helpers (Ideas 218, 258)."""
 import bmesh
 
-REFERENCE = """\
-  studio_cyclorama(width=6.0, depth=6.0, height=3.5, radius=1.0, name="Cyclorama")   seamless studio backdrop sweep
-  packaging_box(width=0.12, depth=0.08, height=0.18, bevel=0.004, name="Box")        parametric product box with beveled edges
-  bottle_mesh(radius=0.04, height=0.22, neck_radius=0.015, name="Bottle")            lathe-revolved studio bottle mesh
-  turntable_rig(target, frames=72, name="Turntable")                                 360-degree linear rotation parent rig
-"""
-
 
 def studio_cyclorama(width=6.0, depth=6.0, height=3.5, radius=1.0, segments=16, name="Cyclorama"):
     """Create a seamless studio infinity backdrop (cyclorama)."""
@@ -118,8 +111,6 @@ def turntable_rig(target, frames=72, name="Turntable"):
     bpy.context.collection.objects.link(rig)
     ob.parent = rig
     ob.location = (0.0, 0.0, 0.0)
-    rig.rotation_euler = (0.0, 0.0, 0.0)
-    rig.keyframe_insert(data_path="rotation_euler", frame=1)
-    rig.rotation_euler = (0.0, 0.0, 2.0 * math.pi)
-    rig.keyframe_insert(data_path="rotation_euler", frame=max(2, int(frames)))
+    key(rig, 1, rot_z=0)
+    key(rig, max(2, int(frames)), rot_z=360)
     return rig

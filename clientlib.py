@@ -3413,6 +3413,8 @@ def detach_spec(text):
 EXTENSION_KIT = ".blender.py"
 # name: Extension, filled by load_extensions().
 EXTENSIONS = {}
+# Empty until loading starts, then holds the list of per-file REFERENCE blocks.
+# Keep them with the loaded flag so resetting the loader also resets helper-only help.
 _EXTENSIONS_LOADED = []
 # The extension being loaded: what its @command calls are filed under.
 _EXTENSION_LOADING = []
@@ -3470,8 +3472,6 @@ class Extension:
         self.blender = blender
         self.reference = reference
         self.origin = origin
-        # The REFERENCE of its file: lines for `help`, the helpers of its Blender side.
-        self.notes = None
 
     def synopsis(self):
         """hello WHO [--loud]: as the entries of the built-in commands begin."""
@@ -3517,7 +3517,8 @@ def load_extensions():
     add. One that fails is left out with a line on stderr; the rest and the tool go on."""
     if _EXTENSIONS_LOADED:
         return EXTENSIONS
-    _EXTENSIONS_LOADED.append(True)
+    notes = []
+    _EXTENSIONS_LOADED.append(notes)
     module = sys.modules[__name__]
     for name, path in extension_files():
         namespace = {"__name__": "aif_extension_" + name.replace("-", "_"), "__file__": path,
@@ -3533,10 +3534,12 @@ def load_extensions():
             EXTENSIONS.update(before)
             print("extension {:s} not loaded: {:s}: {:s}".format(name, type(ex).__name__, str(ex)),
                   file=sys.stderr)
+        else:
+            text = namespace.get("REFERENCE")
+            if isinstance(text, str) and text and text not in notes:
+                notes.append(text)
         finally:
             _EXTENSION_LOADING.pop()
-        for added in set(EXTENSIONS) - set(before):
-            EXTENSIONS[added].notes = namespace.get("REFERENCE")
     return EXTENSIONS
 
 
@@ -3546,16 +3549,9 @@ def extension_reference():
     REFERENCE replace the auto-generated synopsis line instead of repeating it.
     Empty without extensions."""
     extensions = load_extensions()
-    if not extensions:
-        return ""
-    notes = []
-    for extension in extensions.values():
-        text = getattr(extension, "notes", None)
-        if text and text not in notes:
-            notes.append(text)
     cmd_docs = {}
     helper_lines = []
-    for text in notes:
+    for text in _EXTENSIONS_LOADED[0]:
         for raw in text.strip("\n").split("\n"):
             if not raw.strip():
                 continue
@@ -3573,6 +3569,8 @@ def extension_reference():
             if line.strip():
                 lines.append("      " + line.strip())
     lines.extend(helper_lines)
+    if not lines:
+        return ""
     return "\n## extensions: commands and helpers of extensions/ (docs/extensions.md)\n" + \
         "\n".join(lines) + "\n"
 
