@@ -20,6 +20,7 @@ def cli(*argv, directory=None):
     """Run client.py with extensions_pack enabled. Returns (exit_code, stdout, stderr)."""
     env = dict(os.environ)
     env["BLENDER_AI_FIRST_EXTENSIONS"] = PACK
+    env["BLENDER_AI_FIRST_EXTENSIONS_ONLY"] = "1"
     if directory:
         env["BLENDER_AI_FIRST_DIR"] = directory
     done = subprocess.run([sys.executable, CLIENT, *argv], capture_output=True, text=True,
@@ -39,6 +40,7 @@ def test_with_blender(blender):
         os.chmod(directory, 0o700)
         environ = dict(os.environ)
         os.environ["BLENDER_AI_FIRST_EXTENSIONS"] = PACK
+        os.environ["BLENDER_AI_FIRST_EXTENSIONS_ONLY"] = "1"
         try:
             process, _session = start(blender, directory)
         finally:

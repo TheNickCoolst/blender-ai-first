@@ -6,9 +6,12 @@ is gui/stream.py, the scene.yaml watcher tools/scene_live.py.
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+
+EXT_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 REFERENCE = """\
 click-prompt X Y [--width 480] [--frame F]   idea 291: what the camera sees at a pixel as a prompt line
@@ -134,11 +137,12 @@ def ext(args, blender, out):
         out("ext: {:s} needs a git URL or a name".format(args.action), sys.stderr)
         return 2
     if args.action == "install":
-        name = args.name or os.path.basename(args.target.rstrip("/"))
+        name = args.name or os.path.basename(args.target.rstrip("/\\"))
         if name.endswith(".git"):
             name = name[:-4]
-        if not name:
-            out("ext: no name for the extension; use --name", sys.stderr)
+        if not name or not EXT_NAME_RE.match(name):
+            out("ext: invalid extension name {!r}; use letters, digits, _ or -".format(name),
+                sys.stderr)
             return 2
         if name in installed:
             out("ext: {:s} is installed already; remove it first".format(name), sys.stderr)
@@ -146,8 +150,12 @@ def ext(args, blender, out):
         import tempfile
         os.makedirs(folder, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="aif-ext-") as checkout:
-            done = subprocess.run(["git", "clone", "--depth", "1", args.target, checkout],
-                                  capture_output=True, text=True)
+            try:
+                done = subprocess.run(["git", "clone", "--depth", "1", args.target, checkout],
+                                      capture_output=True, text=True)
+            except OSError as ex:
+                out("ext: cannot run git: {:s}".format(ex), sys.stderr)
+                return 1
             if done.returncode != 0:
                 tail = (done.stderr or "").strip().splitlines()
                 out("ext: git clone failed: {:s}".format(
@@ -248,11 +256,16 @@ def batch_variants(args, blender, out):
                   "color": row.get("color") or "#c0392b",
                   "x": row.get("x") or "0", "y": row.get("y") or "0", "z": row.get("z") or "1"}
         values.update(row)
+        raw_name = str(values["name"]).strip()
+        if not raw_name or not EXT_NAME_RE.match(raw_name):
+            out("batch-variants: row {:d} has unsafe variant name {!r}".format(
+                index, raw_name), sys.stderr)
+            return 2
         text = string.Template(template).safe_substitute(values)
-        path = os.path.join(folder, "{:s}.yaml".format(values["name"]))
+        path = os.path.join(folder, "{:s}.yaml".format(raw_name))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-        made.append({"name": values["name"], "file": path, "row": row})
+        made.append({"name": raw_name, "file": path, "row": row})
     with open(os.path.join(folder, "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump({"variants": made, "csv": os.path.abspath(args.csv)}, fh, indent=1)
     out("variants: {:d} briefs in {:s}".format(len(made), folder))
@@ -263,7 +276,7 @@ def batch_variants(args, blender, out):
     failed = 0
     for item in made:
         done = subprocess.run([sys.executable, os.path.join(root, "client.py"), "build",
-                               item["file"]], cwd=root, capture_output=True, text=True)
+                               item["file"]], cwd=os.getcwd(), capture_output=True, text=True)
         if done.returncode != 0:
             failed += 1
             out("failed: {:s}: {:s}".format(item["name"],
@@ -278,8 +291,7 @@ def batch_variants(args, blender, out):
          arguments=[(("--session",), dict(default=None, metavar="DIR"))])
 def cost_report(args, blender, out):
     value = blender.run("result = cost_report({!r})".format(args.session), kit=True)
-    out("sessions: {:d}  files: {:d}  folder: {:s}".format(
-        value["files"], value["files"], value["folder"]))
+    out("files: {:d}  folder: {:s}".format(value["files"], value["folder"]))
     for key in ("commands", "requests", "written", "read", "pictures", "pixels"):
         out("{:>9s}: {:d}".format(key, value[key]))
     out("estimated tokens: {:d}  estimated USD: {:.4f}  pixels per picture: {:.1f}".format(

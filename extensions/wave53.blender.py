@@ -363,8 +363,6 @@ def s3_upload(file=None, bucket=None, key=None, endpoint=None, region=None,
     with open(file, "rb") as fh:
         payload = fh.read()
     url = "{:s}/{:s}/{:s}".format(endpoint, bucket, key.lstrip("/"))
-    if endpoint.endswith(".r2.cloudflarestorage.com"):
-        url = "{:s}/{:s}/{:s}".format(endpoint, bucket, key.lstrip("/"))
     digest = hashlib.sha256(payload).hexdigest()
     signed = s3_sign("PUT", url, {"content-type": content_type}, digest, access_key,
                      secret_key, region)
@@ -443,24 +441,13 @@ def usd_layer(path=None, prim="Scene", attributes=None, sublayers=None, export=T
                 os.path.basename(main)))
     layers = [base_name] + [(item if item.endswith(".usda") else item + ".usda")
                             for item in (sublayers or [])]
-    lines = ["#usda 1.0", "(", "    subLayers = ["]
+    lines = ["#usda 1.0", "("]
+    if name:
+        lines.append('    doc = "{:s}"'.format(str(name).replace('"', "'")))
+    lines.append("    subLayers = [")
     lines += ["        @{:s}@{:s}".format(item, "," if index + 1 < len(layers) else "")
               for index, item in enumerate(layers)]
     lines += ["    ]", ")", ""]
-    if name:
-        lines.insert(1, "    doc = \"{:s}\"".format(str(name).replace('"', "'")))
-        lines.insert(1, "(")
-        lines.insert(2, "    doc = \"{:s}\"".format(str(name).replace('"', "'")))
-        lines.pop(1)
-        lines[0:4] = ["#usda 1.0", "(", "    doc = \"{:s}\"".format(str(name).replace('"', "'")),
-                      "    subLayers = ["]
-        lines = [line for idx, line in enumerate(lines)
-                 if not (idx > 3 and line == ")" and lines[idx - 1] == "(")]
-        lines = ["#usda 1.0", "(", "    doc = \"{:s}\"".format(str(name).replace('"', "'")),
-                 "    subLayers = ["]
-        lines += ["        @{:s}@{:s}".format(item, "," if index + 1 < len(layers) else "")
-                  for index, item in enumerate(layers)]
-        lines += ["    ]", ")", ""]
     lines += ["over \"{:s}\"".format(prim), "{"]
     for key, value in (attributes or {}).items():
         if isinstance(value, bool):

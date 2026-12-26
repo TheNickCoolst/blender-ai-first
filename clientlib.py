@@ -3037,12 +3037,18 @@ _EXTENSION_LOADING = []
 
 def extension_dirs():
     """The folders extensions come from: extensions/ next to this file, then those of
-    BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts."""
+    BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts.
+    With BLENDER_AI_FIRST_EXTENSIONS_ONLY=1 (or true/yes), only BLENDER_AI_FIRST_EXTENSIONS
+    are loaded, so isolated packs can run without colliding with bundled extensions."""
+    extra = [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
+             if path.strip()]
+    only = os.environ.get("BLENDER_AI_FIRST_EXTENSIONS_ONLY", "").strip().lower()
+    if only in ("1", "true", "yes"):
+        return extra
     dirs = [os.path.join(HERE, "extensions")]
     # Extensions installed with `client.py ext install` (idea 297).
     dirs.append(os.path.join(session_dir(), "extensions"))
-    dirs += [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
-             if path.strip()]
+    dirs += extra
     return dirs
 
 
@@ -3153,21 +3159,37 @@ def load_extensions():
 
 def extension_reference():
     """The topic `extensions` of `help`: an entry for each command the extensions add, and the
-    lines an extension gives in its REFERENCE (its helpers). Empty without extensions."""
+    lines an extension gives in its REFERENCE (its helpers). Duplicate command lines from
+    REFERENCE replace the auto-generated synopsis line instead of repeating it.
+    Empty without extensions."""
     extensions = load_extensions()
     if not extensions:
         return ""
-    lines, notes = [], []
+    notes = []
     for extension in extensions.values():
-        lines.append("  {:s}   {:s}".format(extension.synopsis(), extension.help))
-        for line in (extension.reference or "").strip("\n").split("\n"):
-            if line.strip():
-                lines.append("      " + line.strip())
         text = getattr(extension, "notes", None)
         if text and text not in notes:
             notes.append(text)
+    cmd_docs = {}
+    helper_lines = []
     for text in notes:
-        lines += [line for line in text.strip("\n").split("\n") if line.strip()]
+        for raw in text.strip("\n").split("\n"):
+            if not raw.strip():
+                continue
+            head = re.match(r"^([a-z][a-z0-9-]*)(?:\s|$)", raw)
+            if head and head.group(1) in extensions and "   " in raw:
+                cmd_docs.setdefault(head.group(1), raw.strip())
+            else:
+                helper_lines.append(raw)
+    lines = []
+    for extension in extensions.values():
+        rich = cmd_docs.get(extension.name)
+        lines.append("  {:s}".format(rich if rich else "{:s}   {:s}".format(
+            extension.synopsis(), extension.help)))
+        for line in (extension.reference or "").strip("\n").split("\n"):
+            if line.strip():
+                lines.append("      " + line.strip())
+    lines.extend(helper_lines)
     return "\n## extensions: commands and helpers of extensions/ (docs/extensions.md)\n" + \
         "\n".join(lines) + "\n"
 

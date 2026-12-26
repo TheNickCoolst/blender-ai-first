@@ -95,8 +95,10 @@ def preflight(args, blender, out):
     if args.files:
         paths = [os.path.abspath(item) for item in args.files]
     else:
+        kit_parts = sorted(name for name in os.listdir(root)
+                           if name.startswith("kit_") and name.endswith(".py"))
         paths = [os.path.join(root, name) for name in
-                 ("kit.py", "qc.py", "clientlib.py", "server.py", "mcp_server.py")]
+                 kit_parts + ["kit.py", "qc.py", "clientlib.py", "server.py", "mcp_server.py"]]
         folder = os.path.join(root, "extensions")
         if os.path.isdir(folder):
             paths += [os.path.join(folder, name) for name in sorted(os.listdir(folder))
@@ -127,7 +129,8 @@ def preflight(args, blender, out):
         except SyntaxError as ex:
             errors.append("{:s}:{:s}: syntax error: {:s}".format(path, ex.lineno, ex.msg))
             continue
-        if os.path.basename(path) in ("kit.py", "qc.py"):
+        base = os.path.basename(path)
+        if base in ("kit.py", "qc.py") or (base.startswith("kit_") and base.endswith(".py")):
             core_names |= {name for name in defined_names(tree) if not name.startswith("_")}
         if path.endswith(".blender.py"):
             extensions.append((path, defined_names(tree)))
