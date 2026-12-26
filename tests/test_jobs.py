@@ -17,7 +17,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from harness import blender_path, check, check_drawn, finish, start, stop  # noqa: E402
-from test_helpers import get, new_scene  # noqa: E402
+from support import get, new_scene  # noqa: E402
 from test_qc import cli  # noqa: E402
 import client  # noqa: E402
 
@@ -129,7 +129,8 @@ def job_pid(job, least_done=0, timeout=90):
                 if state["id"] == job and state["state"] == "running" and \
                         state.get("done", 0) >= least_done and state.get("pid"):
                     return state["pid"]
-            time.sleep(0.2)
+            # Fast machines finish a small Cycles job in a fraction of a second: look often.
+            time.sleep(0.02)
     finally:
         blender.close()
     return None

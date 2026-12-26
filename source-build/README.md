@@ -52,8 +52,9 @@ Das holt beim ersten Mal die Bibliotheken, konfiguriert mit `blender_ai.cmake` u
 `build_ai/bin/Blender.app/Contents/MacOS/Blender`. Es hat kein Fenster.
 
 `build.sh --libs` holt nur die Bibliotheken, `build.sh --configure` hört nach CMake auf,
-weitere Argumente (`-DWITH_...=OFF`) gehen an CMake. `BLENDER_AI_BUILD_DIR` nennt einen anderen
-Build-Ordner.
+`build.sh --slim` baut mit `blender_ai_slim.cmake` (ohne Cycles, FFmpeg, Audio, Fluid, Alembic
+und Bullet; konfiguriert, nicht ausprobiert), weitere Argumente (`-DWITH_...=OFF`) gehen an
+CMake. `BLENDER_AI_BUILD_DIR` nennt einen anderen Build-Ordner.
 
 ## Benutzen
 
@@ -95,7 +96,12 @@ Kommt eine weitere Datei von Blender dazu oder eine neue hinein, gehört sie in 
 ```sh
 python3 source-build/upstream.py             # holt v5.2.5 (350 MB) und vergleicht
 python3 source-build/upstream.py --patch     # die Änderungen an Blenders Dateien als Patch
+python3 source-build/upstream.py --write-patch ai.patch   # der Patch in eine Datei
+python3 source-build/upstream.py --apply ai.patch DIR     # den Patch auf einen v5.2.5-Checkout anwenden
 ```
+
+`source-build/native/ai_socket_loop.cpp` ist ein kleiner C++-Ringpuffer-Test für den
+Socket-Loop (TCP_NODELAY, poll) neben `socket_tune()`; er gehört nicht zum Blender-Build.
 
 Auf eine neuere Blender-Version: mit `--patch` den Patch schreiben, die neuen Dateien (`ADDED`)
 beiseitelegen, `blender/` durch den neuen Quellcode ersetzen (ohne `tests/files/`, LFS-Dateien

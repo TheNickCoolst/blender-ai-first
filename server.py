@@ -2856,6 +2856,14 @@ def _memory_return():
         pass
 
 
+def _close_stream(stream):
+    """Close the stream of a connection whose thread leaves while a job still holds it."""
+    try:
+        stream.close()
+    except OSError:
+        pass
+
+
 def _close_after_answer(connection, wait=1.0):
     """
     End a connection whose answer ends it (refused, not JSON, a wrong token): read what the
@@ -2967,6 +2975,11 @@ def _connection_handle(state, connection):
             close = response is not None
             job = None
             if response is None:
+                if _hung_up(connection):
+                    # The client shut its writing side after its request: it counts as left,
+                    # its step is not run and it gets no answer.
+                    _close_stream(stream)
+                    return
                 job = {
                     "request": request,
                     "done": _Done(),
@@ -3001,6 +3014,10 @@ def _connection_handle(state, connection):
                     if _hung_up(connection):
                         _client_left(state, job)
                         job["sent"].set()
+                        # The job keeps `stream` (job["stream"]), which holds the socket open:
+                        # close it here, or a client that only shut its writing side waits for
+                        # an answer that never comes (until a next job drops the job).
+                        _close_stream(stream)
                         return
                     line = _progress_line(job, sent, time.monotonic()) if request.get(
                         "stream") else None
@@ -3012,17 +3029,24 @@ def _connection_handle(state, connection):
                         except OSError:
                             _client_left(state, job)
                             job["sent"].set()
+                            _close_stream(stream)
                             return
                 response = job["response"]
                 if response is None:
                     response = {"ok": False, "error": "The channel was closed"}
                     close = True
 
+            if job is not None and _hung_up(connection):
+                # It left while its step ran (perhaps only its writing side): drop the answer.
+                job["sent"].set()
+                _close_stream(stream)
+                return
             try:
                 stream.write(json.dumps(response).encode("utf-8") + b"\n")
                 stream.flush()
             except OSError:
                 # The client hung up while its request ran. Its answer is dropped.
+                _close_stream(stream)
                 return
             finally:
                 if job is not None:

@@ -26,14 +26,20 @@ from harness import blender_path, check, finish, start, stop  # noqa: E402
 LIMIT = 16 * 1024 * 1024
 
 
-def raw(session, request, timeout=30, payload=None):
+def raw(session, request, timeout=30, payload=None, shutdown=None):
     """One request on a connection of its own, past the client. The request is a dict sent as
-    JSON + newline, or `payload` the exact bytes. Returns (answer or None, what came back)."""
+    JSON + newline, or `payload` the exact bytes. Returns (answer or None, what came back).
+    The writing side is closed after a frame without a newline (the server waits for the end
+    of the line), and when `shutdown` says so: a half-closed connection counts as a client
+    that left, its step is not run."""
     with socket.create_connection(("127.0.0.1", session["port"]), timeout=timeout) as sock:
         body = payload if payload is not None else \
             json.dumps(request).encode("utf-8") + b"\n"
         sock.sendall(body)
-        sock.shutdown(socket.SHUT_WR)
+        if shutdown is None:
+            shutdown = not body.endswith(b"\n")
+        if shutdown:
+            sock.shutdown(socket.SHUT_WR)
         data = sock.makefile("rb").readline()
     try:
         return json.loads(data), data
@@ -62,7 +68,7 @@ def abuse(name, session, make):
     check("{:s}: Blender still answers a ping".format(name), alive(session)[0], str(detail)[:160])
 
 
-def test_fuzz(session):
+def test_fuzz(session, directory):
     token = session["token"]
 
     abuse("a length field of more than 16 MB", session, lambda: raw(
@@ -103,15 +109,59 @@ def test_fuzz(session):
                  for _ in range(40)]
         try:
             time.sleep(0.3)
-            return "{:d} connections at once".format(len(socks))
+            detail = "{:d} connections at once".format(len(socks))
         finally:
             for sock in socks:
                 sock.close()
+        # The server needs a moment to reap the connections just closed (32 open, the rest
+        # refused); on a slow machine a ping right after the close hits "Too many
+        # connections". Poll until it answers again, at most 5 s.
+        end = time.monotonic() + 5.0
+        while not alive(session)[0] and time.monotonic() < end:
+            time.sleep(0.05)
+        return detail
     abuse("40 connections at once", session, many)
 
     # The server needs a moment to reap the connections just closed; pinging too soon can hit
     # the "Too many connections" refusal and look like a failure the frame did not cause.
     time.sleep(0.3)
+
+    # A client that closes its writing side after the request (a half-close) counts as gone:
+    # the step is not run, and its connection must be closed, not left waiting for an answer.
+    began = time.monotonic()
+    half, half_data = None, b""
+    try:
+        half, half_data = raw(session, {"token": token, "type": "exec", "code": "result = 1"},
+                              timeout=10, shutdown=True)
+        half_error = ""
+    except (OSError, ValueError) as ex:
+        half_error = repr(ex)
+    took = time.monotonic() - began
+    check("a client that half-closes after its request is not left hanging",
+          not half_error and took < 5 and (half is None or half.get("ok") is False),
+          "{:.1f} s {}".format(took, half_error or half_data[:120]))
+
+    # A half-closed request is stopped before its step writes anything: the step polls
+    # _cancelled() (the server's client-gone check) instead of writing at once, so the check
+    # does not race the moment the server sees the close (Windows CI failed it once).
+    marker = os.path.join(directory, "half-close-ran.txt")
+    half2 = "no answer"
+    step = ("import time\n"
+            "for _ in range(50):\n"
+            "    if _aif['_cancelled']():\n"
+            "        break\n"
+            "    time.sleep(0.05)\n"
+            "else:\n"
+            "    open(%r, 'w').write('ran')" % marker)
+    try:
+        half2, _ = raw(session, {"token": token, "type": "exec", "cwd": directory,
+                                 "code": step}, timeout=10, shutdown=True)
+    except (OSError, ValueError) as ex:
+        half2 = repr(ex)
+    check("a half-closed request is stopped, its step writes nothing",
+          not os.path.exists(marker) and (half2 is None or
+                                          (isinstance(half2, dict) and half2.get("ok") is False)),
+          "marker: {} answer: {}".format(os.path.exists(marker), str(half2)[:100]))
 
     # After all of it one real request still runs and returns its value.
     answer, _data = raw(session, {"token": token, "type": "exec", "code": "result = 6 * 7"})
@@ -127,7 +177,7 @@ def main():
         os.environ.update(BLENDER_AI_FIRST_DIR=directory, BLENDER_AI_FIRST_PORT="0")
         process, session = start(blender, directory)
         try:
-            test_fuzz(session)
+            test_fuzz(session, directory)
         except (RuntimeError, OSError, ValueError, KeyError, IndexError) as ex:
             check("the fuzz test got its answers", False, repr(ex))
         finally:

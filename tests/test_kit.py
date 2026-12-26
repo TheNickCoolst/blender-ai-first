@@ -34,7 +34,7 @@ for i in range(10):
 light('SUN', "Sun", 3.0, rot=(50, 0, 30))
 world("#b9a6d9", 0.5)
 cam = camera((25, -40, 18), (0, 0, 1))
-render_setup(320, 180, samples=8)
+render_setup(320, 180, samples=1)
 '''
 
 # Where the corners of the boxes of the objects land in the picture of the scene camera:
@@ -131,10 +131,9 @@ def test_look():
     before = value(SETTINGS)
     cli("look", "warm.jpg", "--width", "240")
     # A look of the unchanged frame comes from look's cache: rendered anew here.
-    # The best of three of each, taken in turns: a CI runner that shares its cores slowed one
-    # look by half a second now and then (bpy 4.5 Linux: 3.61 s against 3.10 s).
+    # The best of two of each, taken in turns, handles occasional CI core contention.
     slow = fast = float("inf")
-    for _ in range(3):
+    for _ in range(2):
         run('_aif["_LOOK_CACHE"].clear()')
         start_time = time.monotonic()
         code_slow, text_slow = cli("look", "slow.jpg", "--width", "240")

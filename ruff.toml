@@ -1,5 +1,5 @@
 # Lint for the code outside the kit (C9). Start small: syntax errors (E9) and pyflakes (F).
-# kit.py and its parts are left out until the split into kit_*.py has landed.
+# kit.py and its parts (kit_*.py) are left out: they run in Blender's namespace, not as modules.
 # blender/ is Blender's own source tree with its own rules (blender/pyproject.toml).
 extend-exclude = ["kit.py", "kit_*.py", "kit/", "source-build/", "blender/", "build_ai/", "out/"]
 
@@ -9,4 +9,6 @@ select = ["E9", "F"]
 [lint.per-file-ignores]
 # Extensions get `command` and `clientlib` given (client side), bpy and the helpers (Blender side).
 "extensions/*.py" = ["F821"]
+"extensions_pack/*.py" = ["F821"]
 "docs/extensions/*.py" = ["F821"]
+"packs/**/*.py" = ["F821"]

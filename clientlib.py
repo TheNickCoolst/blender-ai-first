@@ -59,7 +59,8 @@ import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.path.join(HERE, "server.py")
-BLENDER_SIDE = ("kit.py", "qc.py")
+# The kit is split into the parts kit_*.py next to kit.py (see there); qc.py runs after them.
+KIT_QC = "qc.py"
 # What an agent types in front of every command, counted as written by it.
 COMMAND_PREFIX = "python3 client.py "
 OUTPUT_LIMIT = 1500
@@ -263,13 +264,22 @@ def _aif_kit_load(version, directory, sources=None, keep=8):
 '''
 
 
+def kit_part_files():
+    """The parts of kit.py in load order: kit_00_reference.py to kit_95_api.py."""
+    return sorted(name for name in os.listdir(HERE)
+                  if name.startswith("kit_") and name.endswith(".py"))
+
+
 def kit_sources():
-    """[(name, text)] of kit.py and qc.py, then the Blender side of each extension
-    (extensions/NAME.blender.py): they run after the kit, in its namespace."""
+    """[(name, text)] of the kit parts and qc.py, then the Blender side of each extension
+    (extensions/NAME.blender.py): they run after the kit, in its namespace. Every kit part
+    is named "kit.py": tracebacks show the kit's helpers as kit.py, as before the split."""
     sources = []
-    for name in BLENDER_SIDE:
+    for name in kit_part_files():
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
-            sources.append((name, fh.read()))
+            sources.append(("kit.py", fh.read()))
+    with open(os.path.join(HERE, KIT_QC), encoding="utf-8") as fh:
+        sources.append((KIT_QC, fh.read()))
     for name, path in extension_files(EXTENSION_KIT):
         try:
             with open(path, encoding="utf-8") as fh:
@@ -315,17 +325,18 @@ def reference():
     """What an agent reads to use the helpers and commands, taken from kit.py without running
     it, so `help` needs no Blender. A Reference."""
     import ast
-    with open(os.path.join(HERE, "kit.py"), encoding="utf-8") as fh:
-        source = fh.read()
-    # Only the string, up to the next three quotes: parsing all of kit.py took 100 ms.
-    start = source.find('\nREFERENCE = """') + len("\nREFERENCE = ")
-    end = source.find('"""', start + 3)
-    if not (start >= len("\nREFERENCE = ") and end > 0):
+    for name in kit_part_files() + ["kit.py"]:
+        with open(os.path.join(HERE, name), encoding="utf-8") as fh:
+            source = fh.read()
+        # Only the string, up to the next three quotes: parsing all of the kit took 100 ms.
+        start = source.find('\nREFERENCE = """') + len("\nREFERENCE = ")
+        end = source.find('"""', start + 3)
+        if start >= len("\nREFERENCE = ") and end > 0:
+            return Reference(ast.literal_eval(source[start:end + 3]) + extension_reference())
         for node in ast.parse(source).body:
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REFERENCE":
                 return Reference(node.value.value + extension_reference())
-        raise RuntimeError("kit.py has no REFERENCE")
-    return Reference(ast.literal_eval(source[start:end + 3]) + extension_reference())
+    raise RuntimeError("kit.py has no REFERENCE")
 
 
 class Reference:
@@ -3028,6 +3039,8 @@ def extension_dirs():
     """The folders extensions come from: extensions/ next to this file, then those of
     BLENDER_AI_FIRST_EXTENSIONS. A name found twice: the first one counts."""
     dirs = [os.path.join(HERE, "extensions")]
+    # Extensions installed with `client.py ext install` (idea 297).
+    dirs.append(os.path.join(session_dir(), "extensions"))
     dirs += [path for path in os.environ.get("BLENDER_AI_FIRST_EXTENSIONS", "").split(os.pathsep)
              if path.strip()]
     return dirs
@@ -3207,6 +3220,12 @@ def build_parser():
     scene.add_argument("--diff", metavar="NAME", help="what changed since checkpoint NAME or "
                        "a file of scene --text")
     scene.add_argument("--text", metavar="FILE", help="the scene as text for git: a line each")
+    snap = commands.add_parser("snapshot", help="the whole scene as deterministic text for git, "
+                               "or load one (idea 210)")
+    snap.add_argument("file", nargs="?", help="write the scene's snapshot text to FILE")
+    snap.add_argument("--load", metavar="FILE", help="replace the scene with the snapshot in FILE")
+    snap.add_argument("--no-geometry", action="store_true", help="leave mesh vertices and "
+                      "faces out (counts and geometry_sha256 stay)")
     diff_tokens = commands.add_parser("diff-tokens", help="what differs between two files, and "
                                        "what it costs the agent to read")
     diff_tokens.add_argument("left", metavar="A", help="a file, or - for stdin")
@@ -3841,6 +3860,31 @@ def command(args, blender, out, stdin):
                                                          .format(target(args.text)), kit=True)))
     elif name == "scene":
         out(blender.run("result = _aif['aif_summary']()", kit=True))
+    elif name == "snapshot":
+        if args.file and args.load:
+            out("snapshot: FILE or --load FILE, not both", sys.stderr)
+            return 2, 0
+        if args.load:
+            out(blender.run("result = _aif['scene_snapshot_load']({!r})"
+                            .format(os.path.abspath(args.load)), kit=True))
+        elif args.file:
+            out("{:s}: {:s}".format(args.file, blender.run(
+                "result = _aif['aif_scene_snapshot']({!r}, {!r})".format(
+                    target(args.file), not args.no_geometry), kit=True)))
+        else:
+            # Through a file: a snapshot of a real scene is past the channel's result size.
+            import tempfile
+            folder = target_folder("out")
+            handle, temporary = tempfile.mkstemp(prefix=".snapshot-", suffix=".json",
+                                                 dir=folder)
+            os.close(handle)
+            try:
+                blender.run("result = _aif['aif_scene_snapshot']({!r}, {!r})".format(
+                    temporary, not args.no_geometry), kit=True)
+                with open(temporary, encoding="utf-8") as fh:
+                    out(fh.read().rstrip("\n"))
+            finally:
+                os.remove(temporary)
     elif name == "vars":
         out(blender.run("result = _aif['aif_vars'](globals())", kit=True))
     elif name == "look":
@@ -4239,9 +4283,11 @@ try:
     kit = _aif_kit_load(JOB["kit"], JOB["cache"])
     if kit is None:
         sources = []
-        for name in ("kit.py", "qc.py"):
+        for name in sorted(os.listdir(JOB["here"])):
+            if not ((name.startswith("kit_") and name.endswith(".py")) or name == "qc.py"):
+                continue
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
-                sources.append((name, fh.read()))
+                sources.append(("qc.py" if name == "qc.py" else "kit.py", fh.read()))
         kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
     scene = bpy.context.scene
     if scene.render.engine == 'CYCLES' and scene.cycles.device == 'GPU':
@@ -4338,7 +4384,9 @@ try:
     write(state="starting", done=0)
     remote = run(SSH + ["mktemp -d"], "ssh").strip().splitlines()[-1]
     files = [os.path.join(JOB["stage"], name) for name in ("scene.blend", "job.py")]
-    files += [os.path.join(JOB["here"], name) for name in ("kit.py", "qc.py")]
+    kit_names = sorted(name for name in os.listdir(JOB["here"])
+                       if (name.startswith("kit_") and name.endswith(".py")) or name == "qc.py")
+    files += [os.path.join(JOB["here"], name) for name in kit_names]
     run(SCP + files + [JOB["host"] + ":" + remote + "/"], "scp")
     blender = JOB["blender"]
     command = [blender, "job.py"] if os.path.basename(blender).startswith("python") else \
@@ -4570,9 +4618,11 @@ try:
     kit = _aif_kit_load(JOB["kit"], JOB["cache"])
     if kit is None:
         sources = []
-        for name in ("kit.py", "qc.py"):
+        for name in sorted(os.listdir(JOB["here"])):
+            if not ((name.startswith("kit_") and name.endswith(".py")) or name == "qc.py"):
+                continue
             with open(os.path.join(JOB["here"], name), encoding="utf-8") as fh:
-                sources.append((name, fh.read()))
+                sources.append(("qc.py" if name == "qc.py" else "kit.py", fh.read()))
         kit = _aif_kit_load(JOB["kit"], JOB["cache"], sources)
 
     def progress(scene, *rest):
@@ -4957,9 +5007,11 @@ except Exception as ex:
     facts["cycles"] = "{}: {}".format(type(ex).__name__, ex)
 kit = {"__name__": "aif_kit"}
 try:
-    for name in ("kit.py", "qc.py"):
+    kit_names = sorted(name for name in os.listdir(HERE)
+                       if name.startswith("kit_") and name.endswith(".py"))
+    for name in kit_names + ["qc.py"]:
         with open(os.path.join(HERE, name), encoding="utf-8") as fh:
-            exec(compile(fh.read(), "<" + name + ">", "exec"), kit)
+            exec(compile(fh.read(), "<qc.py>" if name == "qc.py" else "<kit.py>", "exec"), kit)
     facts["kit"] = len([n for n in kit if n.startswith("aif_")])
 except Exception as ex:
     facts["kit_error"] = "{}: {}".format(type(ex).__name__, ex)

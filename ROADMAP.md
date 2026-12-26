@@ -6,7 +6,9 @@ at once, each on files no other agent of the wave touches. Each improvement has 
 `tests/` that fails without it; the lead merges, reviews and pushes. Nothing for people at a screen: only what
 an agent needs to do Blender work alone, with few tokens.
 
-Done: all waves, 1 to 38. 1 AI only (patch, window, overlay, labels, demo gone) · 2 headless
+Done: all waves, 1 to 39 in the table, and ideas 211 to 310 (waves 44 to 53) as extensions in
+`extensions/` ([docs/ideas-211-310.md](docs/ideas-211-310.md)); items 136 to 207 and 209 are in
+the repository too. 1 AI only (patch, window, overlay, labels, demo gone) · 2 headless
 server, start/stop, sessions, checkpoints, timeout, frame, inspect, look --fast,
 server/client/kit/qc rounds · 4 Blender's own GUI layer stripped at startup (removed again in
 24: measured, it gave nothing) · 3 and 5 to 20 as in the table. Tested with the bpy module of Blender 5.3, 5.2, 4.5, 4.4 and 4.2: `tests/run_all.py`
@@ -18,8 +20,8 @@ briefs (`tests/test_bench.py`) done by a scripted agent at 500 to 1100 tokens an
 Wave 22 measured with real agents (`tests/agent_bench.py`, Claude Code `claude -p`, proofs on
 what they delivered): Haiku 10 of 10 runs of five briefs (median 19k fresh tokens, 0.09 USD
 all), Sonnet 8 of 8 briefs, three of them without a recipe (median 15k fresh, 1.00 USD all).
-Still open: items 156 to 210 (wave 39 has 156 to 160 and 163 to 167) of the list of ideas (11 to 18 are wave 24, 19 to 28 wave 25, 29 to 35 wave 26, 36 to 45 wave 27, 46 to 55 wave 28, 56 to 65 wave 29, 66 to 75 wave 30, 76 to 85 wave 31, 86 to 95 wave 32, 96 to 105 wave 33, 106 to 115 wave 34, 116 to 125 wave 35, 126 to 135 wave 36, 136 to 145 wave 37, 146 to 155 wave 38: script to scene came in after a look at how people hand Claude a script: shot lists and acceptance criteria).
-All 210 ideas by number, with their wave and state: [IDEAS.md](IDEAS.md).
+Still open: items 208 and 210 of the list of ideas (208 waits for a Kaggle key, see OPEN.md). The wave of every other number: 11 to 18 are wave 24, 19 to 28 wave 25, 29 to 35 wave 26, 36 to 45 wave 27, 46 to 55 wave 28, 56 to 65 wave 29, 66 to 75 wave 30, 76 to 85 wave 31, 86 to 95 wave 32, 96 to 105 wave 33, 106 to 115 wave 34, 116 to 125 wave 35, 126 to 135 wave 36, 136 to 145 wave 37, 146 to 155 wave 38: script to scene came in after a look at how people hand Claude a script: shot lists and acceptance criteria).
+All 310 ideas by number, with their wave and state: [IDEAS.md](IDEAS.md).
 
 | Wave | Area | Items (each with a failing-without check) | Files |
 |---|---|---|---|
