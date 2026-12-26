@@ -46,6 +46,9 @@ streng nacheinander.
   (`source-build/native/ai_socket_loop.cpp`) und der Slim-Build (`build.sh --slim`) sind
   nicht kompiliert, `s3_upload` ist nicht gegen einen echten Bucket gelaufen (Signieren ist
   getestet), `import_cad` ist mit OBJ getestet, nicht mit STEP, `cost_report` schätzt.
+- **Wellen 41 und 42, was fehlt:** `--terse` und `explain` (Welle 41) sind nicht in `main`; `do`
+  kennt `try` und `||`, aber kein `if`/`unless`. Den Benchmark mit Aufträgen (Welle 42,
+  `tests/agent_bench.py`) gibt es seit der Verkleinerung der Testsuite (PR #146) nicht mehr.
 - **Kanal, Half-Close:** ein Client, der seine Schreibseite nach der Anfrage schließt
   (halbe Verbindung), gilt als gegangen: der Schritt läuft nicht, und eine Antwort an einen
   inzwischen gegangenen Client wird verworfen (`server.py`, `tests/test_fuzz.py`).

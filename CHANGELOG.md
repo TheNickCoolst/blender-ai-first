@@ -20,6 +20,14 @@ come from its summary. Item numbers refer to the list of ideas.
   - `clientlib.extension_dirs()` also loads extensions installed with `client.py ext install` from `<session>/extensions`; `tests/test_clientlib.py` knows that folder.
   - Tests: `tests/test_ideas_runtime.py`, `tests/test_ideas_assets.py`, `tests/test_ideas_look.py`, `tests/test_ideas_pipeline.py`, all in `tests/run_all.py`.
   - Limits: the native C++ loop and the slim CMake preset were not compiled here; `s3_upload` was not run against a live bucket (signing is tested); `import_cad` was tested with OBJ, the STEP path depends on `wm.step_import`; `cost_report` is an estimate; the idea checks report `W code` lines through `audit` and do not add codes to `qc.py`'s `check`; idea 296 (MCP resources and prompts) was already in `mcp_server.py`.
+- Since wave 39:
+  - `rotate [--every N]`: a fresh session token, the old one stops at once; `--every N` rotates again after N steps that change the scene. `ping` reports `token_age_s` and `rotate_every`, `doctor` prints a `token` line, `BLENDER_AI_FIRST_ROTATE` and `BLENDER_AI_FIRST_TOKEN_AGE` set the defaults at start.
+  - `diff-tokens A B [--context N] [--max-tokens N] [--json]`: a unified diff of two text files and what the change costs in tokens; no Blender needed.
+  - `report FILE --notify URL` posts the result to a webhook (`http`/`https` only); one that is down is no error of the report.
+  - Channel: a fuzzer (`tests/test_fuzz.py`); when a client hangs up mid-step its connection is now closed at once instead of leaving the client waiting for an answer.
+  - Tests: `run_all.py --jobs N` runs files side by side; helpers `tests/coverage.py`, `tests/flaky.py`, `tests/throttle.py`, `tests/changelog.py`, `tests/perf_report.py`.
+  - `.github/workflows/prompt-to-video.yml`: a prompt in, a video out as an artifact.
+  - `mcp_server.py` (zero-dependency MCP stdio server with the same commands, `docs/mcp.md`), `AGENTS.md`, `GEMINI.md`, `.cursor` and `.claude` aligned, `README.en.md`.
 - Blender itself is in the repository: `blender/` is the source tree of Blender v5.2.5 with the changes for the AI in it (before: a patch and files to copy into a checkout of Blender next to this one).
   - `source-build/build.sh` fetches Blender's precompiled libraries into `blender/lib/` at the commit v5.2.5 names and builds into `build_ai/`.
   - `source-build/upstream.py` compares `blender/` with the original and names every file that differs (7 changed, 7 added); `--patch` writes the changes as a patch.
@@ -67,6 +75,38 @@ come from its summary. Item numbers refer to the list of ideas.
 - `room()` with doors or windows no longer leaves an empty material slot (check said `no-material`).
 - `animal()`: dog, cat, horse, cow (spotted), sheep (woolly), pig and fish, rigged with the same bone names for all four-legged ones; `gait()` walks one along its way in a trot (diagonal legs together, tail swaying) or lets the fish swim.
 - `surface()`: 22 materials by name (concrete, brick, tiles, asphalt, leather, ceramic, rubber, paper, brushed steel, rusty iron, painted metal, terracotta, marble, wood, grass, sand, snow, water, ice, velvet, carpet, gold) with their patterns and bumps.
+
+## Wave 43: Channel, tests, agents and delivery (ideas 198 to 207, plus 209 and 210)
+- Channel fuzzer `tests/test_fuzz.py`; `run_all.py --jobs N` runs test files side by side.
+- Helpers `tests/coverage.py`, `tests/flaky.py` (a test three times), `tests/throttle.py` (suite under CPU load), `tests/changelog.py` (changelog from commits).
+- `CLAUDE.md` variants for other agents (`AGENTS.md`, `GEMINI.md`, `.cursor`), short English `README.en.md`, MCP server `mcp_server.py`.
+- GitHub Action `prompt-to-video.yml`: a prompt in, a video out.
+- Idea 209: `report FILE` posts to a webhook. Idea 210, first step: `scene --text FILE` writes the scene as text for git; `scene --diff NAME` compares with a checkpoint or such a file (`snapshot`, above, holds the whole scene).
+
+## Wave 42: Try first, then do (ideas 188 to 197, most of it)
+- `look --gray` (values and dark/middle/light shares for layout checks), `run --dry` (what the code would change, then back).
+- Jobs: `jobs --cancel all`, `render ... --missing` fills in what a crashed job left; background jobs run at a lower priority than the agent's Blender (`BLENDER_AI_FIRST_JOB_PRIORITY=normal`: the same); progress while baking; `checkpoint --prune` removes checkpoints of Blenders that are gone.
+- Not on `main`: the benchmark with 24 tasks.
+
+## Wave 41: Compare and save tokens (ideas 178 to 187, partly)
+- On `main`: `imgstats --at X Y`, `scene --diff NAME`, examples under `help NAME`, errors with the fixed line (`fix:`), `vars`, `stats --budget`, `try` and `||` in `do`.
+- Missing on `main`: `--terse`, `explain`, and `if`/`unless` in `do`.
+
+## Wave 40: Judging the picture (ideas 168 to 177)
+- `relief()`, `reference()`, `silhouette()`, `match_camera()`: how the picture reads, the outline against a photo, the camera turned to it.
+- `critique` finds clipping, one color, an empty picture and noise; `imgstats` measures noise; `check` finds `W flicker-region`; `measure A B C` (the angle at B); the target of a light or camera can be a name.
+
+## Wave 39: Compositing looks and exchange (ideas 156 to 160, 163 to 167)
+- `post(flare=, defocus=)`, `backdrop()`, `shadow_catcher()`, `shot_color()` and `shot(color=)`; checks `W defocus-twice`, `W catcher-engine`, `E backdrop-missing`.
+- `export` reads back bones and shape keys, `--for unity unreal godot print`, `printable()`, `library()`.
+
+## Wave 38: Delivery and looks (ideas 146 to 155)
+- `video --prores`, `passes()` with multilayer EXR and `exr_channels()`, `camera_360()`, `stereo()`, `social()`, `product_sheet()`, `watermark()`.
+- `inbetween`, `check DIR --loop`, `thumbnail`, `tone()`, `grade` with `.cube` LUTs.
+
+## Wave 37: Text, 2D and output (ideas 136 to 145)
+- Checks `E node-error`, `api NODE` and `api examples`; `title_card()`, `subtitles()`, `lower_third()`, `credits()`, `titles()`; `sheet` of a video file.
+- `draw()`, `chart()`, `video` to GIF, WebM, MOV and MKV; `check --video` compares frames without titles and reads GIFs.
 
 ## Wave 36: Simulations and Geometry Nodes (ideas 126 to 135)
 - `grass()`, `hair()`, `soft()` (soft bodies), `shatter()` (Voronoi pieces as rigid bodies, breakable joints).

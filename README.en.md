@@ -78,6 +78,8 @@ python3 client.py start --blender build_ai/bin/Blender.app/Contents/MacOS/Blende
 | `kit.py`, `kit_*.py` | helper functions the client loads into Blender once; `kit.py` is the entry point, the parts `kit_00_reference.py` to `kit_95_api.py` lie next to it by area |
 | `qc.py` | quality check for scene, pictures and video |
 | `extensions/` | your own commands and helpers, without editing the files above ([docs/extensions.md](docs/extensions.md)) |
+| `mcp_server.py` | the same commands as an MCP stdio server ([docs/mcp.md](docs/mcp.md)) |
+| `AGENTS.md`, `GEMINI.md`, `.cursor/`, `.claude/` | instructions and permissions for other agents (Claude Code, Gemini, Cursor) |
 | `ROADMAP.md`, `IDEAS.md`, `OPEN.md` | what came in which wave, all ideas with their state, open points |
 | `docs/ideas-211-310.md` | ideas 211 to 310 (waves 44 to 53) with helper, command and limits |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | changes per wave; how to work on this folder |
