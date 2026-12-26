@@ -1,13 +1,6 @@
 """Agent ergonomics helpers (Ideas 221, 222, 223, 229)."""
 import json
 
-REFERENCE = """\
-  scene_tree()                        compact ASCII hierarchy with location, bounds, and material
-  inspect_object(name)                full structured profile of one object (bounds, mods, mats, anim)
-  find_objects(query)                 fuzzy search by object name, material name, or collection
-  scene_note(text=None, clear=False)  store or list persistent agent notes inside the .blend file
-"""
-
 
 def _fmt_vec(vec):
     return "({:.2f},{:.2f},{:.2f})".format(vec[0], vec[1], vec[2])

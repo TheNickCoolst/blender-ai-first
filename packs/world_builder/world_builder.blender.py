@@ -1,21 +1,8 @@
 """Procedural world-building helpers (Ideas 251, 257, 259)."""
 import bmesh
 
-REFERENCE = """\
-  building(floors=3, width=6.0, depth=4.0, floor_h=3.0, name="Building")   procedural multi-story building with roof parapet
-  cable(a, b, sag=0.4, radius=0.02, segments=24, name="Cable")             catenary cable/rope between 3D points a and b
-  neon_sign(text, color="#ff2a85", size=1.0, strength=8.0, name="Neon")    glowing 3D neon sign with emission shader
-"""
 
-
-def _wb_hex_to_rgba(hex_color):
-    h = str(hex_color).lstrip("#")
-    if len(h) == 6:
-        return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, 1.0)
-    return (1.0, 0.2, 0.5, 1.0)
-
-
-def building(floors=3, width=6.0, depth=4.0, floor_h=3.0, name="Building"):
+def world_building(floors=3, width=6.0, depth=4.0, floor_h=3.0, name="Building"):
     """Create a procedural multi-story building with floor ledges and roof parapet."""
     total_h = max(1, int(floors)) * float(floor_h)
     root = bpy.data.objects.new(name, None)
@@ -47,7 +34,7 @@ def building(floors=3, width=6.0, depth=4.0, floor_h=3.0, name="Building"):
     return root
 
 
-def cable(a, b, sag=0.4, radius=0.02, segments=24, name="Cable"):
+def world_cable(a, b, sag=0.4, radius=0.02, segments=24, name="Cable"):
     """Create a catenary-approximated hanging cable between 3D points a and b."""
     n = max(4, int(segments))
     curve = bpy.data.curves.new(name + "_curve", "CURVE")
@@ -86,8 +73,12 @@ def neon_sign(text, color="#ff2a85", size=1.0, strength=8.0, name="Neon"):
     nt.nodes.clear()
     out_node = nt.nodes.new("ShaderNodeOutputMaterial")
     em_node = nt.nodes.new("ShaderNodeEmission")
-    em_node.inputs["Color"].default_value = _wb_hex_to_rgba(color)
+    em_node.inputs["Color"].default_value = (*col(color), 1.0)
     em_node.inputs["Strength"].default_value = float(strength)
     nt.links.new(em_node.outputs["Emission"], out_node.inputs["Surface"])
     ob.data.materials.append(mat)
     return ob
+
+
+# Keep the standalone spelling without replacing the bundled multi-point cable.
+globals().setdefault("cable", world_cable)

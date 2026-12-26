@@ -1,13 +1,6 @@
 """Architectural building helpers (Idea 217)."""
 import bmesh
 
-REFERENCE = """\
-  window_frame(width=1.2, height=1.4, depth=0.14, frame=0.06, name="Window")   parametric window with glass pane
-  door_frame(width=0.9, height=2.1, depth=0.14, open_deg=0.0, name="Door")     parametric door with frame and leaf
-  baseboard(points, height=0.1, thickness=0.02, name="Baseboard")              skirting board along (x, y) wall points
-  floorplan_walls(segments, height=2.7, thickness=0.18, name="Walls")          extruded wall segments from [(x1,y1,x2,y2), ...]
-"""
-
 
 def _arch_box(name, size, loc=(0.0, 0.0, 0.0), mat=None):
     mesh = bpy.data.meshes.new(name + "_mesh")

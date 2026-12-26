@@ -1,6 +1,13 @@
 """Client commands for agent ergonomics (Ideas 221, 222, 223, 229)."""
 import json
 
+REFERENCE = """\
+  scene_tree()                        compact ASCII hierarchy with location, bounds, and material
+  inspect_object(name)                full structured profile of one object (bounds, mods, mats, anim)
+  find_objects(query)                 fuzzy search by object name, material name, or collection
+  scene_note(text=None, clear=False)  store or list persistent agent notes inside the .blend file
+"""
+
 
 @command("scene-tree", help="compact ASCII hierarchy of the current scene")
 def cmd_scene_tree(args, blender, out):

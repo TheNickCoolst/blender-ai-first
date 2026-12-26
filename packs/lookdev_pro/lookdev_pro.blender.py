@@ -1,19 +1,6 @@
 """Wave 49 Look-Dev & Lighting Physics helpers (Ideas 261-270)."""
 import colorsys
 
-REFERENCE = """\
-  weathering(obj, dirt=0.3, edge_wear=0.3, moss=0.0)                      procedural AO dirt, edge wear, and top moss
-  triplanar(mat, scale=1.0, blend=0.2)                                    seamless object-space box/triplanar mapping
-  caustics(obj, enable=True)                                              enable Cycles shadow caustics on object & lights
-  ies_light(profile="spot", kelvin=4500, power=500.0, location=(0,0,3))   shaped light cone with Kelvin temperature
-  gobo(light, pattern="blinds", scale=4.0, contrast=0.85)                 procedural light stencil (blinds/leaves/window/dots)
-  sky_preset(mood="golden", strength=1.0)                                 world & sun mood (golden/blue_hour/overcast/studio_soft/night_moon)
-  material_variant(mat, hue_shift=0.05, roughness_delta=0.08)             clone material with subtle HSV and roughness variation
-  subsurface_preset(kind="wax", color=None, name=None)                    calibrated SSS shader (wax/jade/milk/leaf/marble/skin_warm)
-  anisotropic_metal(color="#d8dce0", roughness=0.22, anisotropy=0.75)     brushed metal shader with directional micro-grain
-  color_harmony(base_hex, scheme="triadic", apply_to=None)                harmonic palette generator & optional collection assignment
-"""
-
 
 def _ld_hex_to_rgb(hex_color):
     h = str(hex_color).lstrip("#")
@@ -100,13 +87,17 @@ def weathering(obj, dirt=0.3, edge_wear=0.3, moss=0.0):
     if dirt > 0.0:
         ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
         ao.inputs["Distance"].default_value = 0.35
-        mix_node, fac_in, in_a, in_b, out_col = _ld_mix_rgba(nt, min(1.0, float(dirt)))
+        # Mix from dirt to the original surface. Even full occlusion gets at most dirt.
+        clean = nt.nodes.new("ShaderNodeMapRange")
+        clean.inputs["To Min"].default_value = 1.0 - min(1.0, float(dirt))
+        nt.links.new(ao.outputs["AO"], clean.inputs["Value"])
+        mix_node, fac_in, in_a, in_b, out_col = _ld_mix_rgba(nt)
         in_a.default_value = (0.08, 0.06, 0.04, 1.0)
         if current_socket is not None:
             nt.links.new(current_socket, in_b)
         else:
             in_b.default_value = base_rgba
-        nt.links.new(ao.outputs["AO"], fac_in)
+        nt.links.new(clean.outputs["Result"], fac_in)
         current_socket = out_col
 
     if edge_wear > 0.0:
@@ -146,7 +137,7 @@ def weathering(obj, dirt=0.3, edge_wear=0.3, moss=0.0):
     return mat
 
 
-def triplanar(mat, scale=1.0, blend=0.2):
+def lookdev_triplanar(mat, scale=1.0, blend=0.2):
     """Apply seamless object-space box/triplanar projection to a material."""
     m = _ld_resolve_mat(mat)
     nt, bsdf = _ld_ensure_bsdf(m)
@@ -173,7 +164,7 @@ def triplanar(mat, scale=1.0, blend=0.2):
     return m
 
 
-def caustics(obj, enable=True):
+def lookdev_caustics(obj, enable=True):
     """Enable or disable Cycles shadow caustics on an object and scene lights."""
     ob = _ld_resolve_obj(obj)
     flag = bool(enable)
@@ -209,12 +200,9 @@ def ies_light(profile="spot", kelvin=4500, power=500.0, location=(0.0, 0.0, 3.0)
     ldata.spot_size = spot_size
     ldata.spot_blend = spot_blend
     ldata.shadow_soft_size = radius
+    # Cycles multiplies emission by the light color. Keep the default white emission.
     if hasattr(ldata, "use_nodes"):
         ldata.use_nodes = True
-        nt = ldata.node_tree
-        em = next((n for n in nt.nodes if n.type == "EMISSION"), None)
-        if em is not None:
-            em.inputs["Color"].default_value = (*ldata.color, 1.0)
     ob = bpy.data.objects.new(name, ldata)
     ob.location = location
     bpy.context.collection.objects.link(ob)
@@ -236,7 +224,6 @@ def gobo(light, pattern="blinds", scale=4.0, contrast=0.85):
         nt.nodes.clear()
         out_node = nt.nodes.new("ShaderNodeOutputLight")
         em = nt.nodes.new("ShaderNodeEmission")
-        em.inputs["Color"].default_value = (*ldata.color, 1.0)
         geom = nt.nodes.new("ShaderNodeNewGeometry")
         ramp = nt.nodes.new("ShaderNodeValToRGB")
         lo = max(0.05, 0.5 - (1.0 - float(contrast)) * 0.45)
@@ -353,7 +340,7 @@ def subsurface_preset(kind="wax", color=None, name=None):
         ))
     rgb, rough, sss_w, sss_rad, sss_scale, ior = presets[kind]
     if color is not None:
-        rgb = _ld_hex_to_rgb(color) if isinstance(color, str) else tuple(color[:3])
+        rgb = col(color) if isinstance(color, str) else tuple(color[:3])
     mat = bpy.data.materials.new(name or ("SSS_" + kind))
     _nt, bsdf = _ld_ensure_bsdf(mat)
     bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
@@ -372,7 +359,7 @@ def subsurface_preset(kind="wax", color=None, name=None):
 def anisotropic_metal(color="#d8dce0", roughness=0.22, anisotropy=0.75, brush_axis="Z",
                       name="BrushedMetal"):
     """Create a brushed anisotropic metal material with directional micro-grain."""
-    rgb = _ld_hex_to_rgb(color) if isinstance(color, str) else tuple(color[:3])
+    rgb = col(color) if isinstance(color, str) else tuple(color[:3])
     rot_map = {"Z": 0.0, "X": 0.25, "Y": 0.5}
     axis = str(brush_axis).upper()
     if axis not in rot_map:
@@ -422,8 +409,8 @@ def color_harmony(base_hex, scheme="triadic", apply_to=None):
 
     if apply_to is not None:
         if isinstance(apply_to, str):
-            col = bpy.data.collections.get(apply_to)
-            targets = list(col.objects) if col is not None else [
+            collection = bpy.data.collections.get(apply_to)
+            targets = list(collection.objects) if collection is not None else [
                 o for o in bpy.context.scene.objects if o.name == apply_to
             ]
         elif hasattr(apply_to, "objects"):
@@ -434,7 +421,7 @@ def color_harmony(base_hex, scheme="triadic", apply_to=None):
         for idx, hex_val in enumerate(palette):
             m = bpy.data.materials.new("Harmony_{}_{}".format(scheme, idx))
             _nt, bsdf = _ld_ensure_bsdf(m)
-            bsdf.inputs["Base Color"].default_value = (*_ld_hex_to_rgb(hex_val), 1.0)
+            bsdf.inputs["Base Color"].default_value = (*col(hex_val), 1.0)
             mats.append(m)
         for idx, ob in enumerate(targets):
             if getattr(ob.data, "materials", None) is not None:
@@ -444,3 +431,8 @@ def color_harmony(base_hex, scheme="triadic", apply_to=None):
                 else:
                     ob.data.materials.append(m)
     return palette
+
+
+# Standalone scripts can still use the short names when the bundled helpers are absent.
+globals().setdefault("triplanar", lookdev_triplanar)
+globals().setdefault("caustics", lookdev_caustics)

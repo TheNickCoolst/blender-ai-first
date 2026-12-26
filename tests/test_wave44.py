@@ -14,11 +14,12 @@ sys.path.insert(0, HERE)
 from harness import ROOT, blender_path, check, finish, start, stop  # noqa: E402
 
 CLIENT = os.path.join(ROOT, "client.py")
+WORLD_BUILDER = os.path.join(ROOT, "packs", "world_builder")
 PACKS = [
     os.path.join(ROOT, "packs", "archviz"),
     os.path.join(ROOT, "packs", "product_pack"),
     os.path.join(ROOT, "packs", "agent_ergo"),
-    os.path.join(ROOT, "packs", "world_builder"),
+    WORLD_BUILDER,
 ]
 
 
@@ -28,11 +29,13 @@ def run_py(script, *argv):
     return done.returncode, done.stdout, done.stderr
 
 
-def client(*argv, extensions=None, directory=None):
+def client(*argv, extensions=None, directory=None, isolated=False):
     env = dict(os.environ)
     env.pop("BLENDER_AI_FIRST_EXTENSIONS", None)
     if extensions:
         env["BLENDER_AI_FIRST_EXTENSIONS"] = os.pathsep.join(extensions)
+    if isolated:
+        env["BLENDER_AI_FIRST_EXTENSIONS_ONLY"] = "1"
     if directory:
         env["BLENDER_AI_FIRST_DIR"] = directory
     done = subprocess.run([sys.executable, CLIENT, *argv], capture_output=True, text=True,
@@ -55,6 +58,8 @@ def test_tools():
         check("ext_manager disable prefixes files with _disabled_",
               code == 0 and os.path.isfile(os.path.join(ext_dir, "_disabled_archviz.blender.py")),
               out + err)
+        code, out, err = client("help", "window_frame", extensions=[ext_dir])
+        check("disabled helpers disappear from help", code == 1 and "window_frame" in err, out + err)
 
         code, out, err = run_py("tools/ext_manager.py", "--ext-dir", ext_dir, "enable", "archviz")
         check("ext_manager enable restores files",
@@ -65,6 +70,14 @@ def test_tools():
               code == 0 and os.path.isfile(os.path.join(ext_dir, "demo_ext.py")) and
               os.path.isfile(os.path.join(ext_dir, "demo_ext.blender.py")) and
               os.path.isfile(os.path.join(ext_dir, "demo_ext.toml")), out + err)
+
+        code, out, err = client("help", "window_frame", "demo_ext_hello", extensions=[ext_dir])
+        check("enabled and scaffolded helpers have CLI help",
+              code == 0 and "window_frame(" in out and "demo_ext_hello()" in out, out + err)
+        code, out, err = client("help", "world_building", "world_cable", "neon_sign",
+                                extensions=[WORLD_BUILDER], isolated=True)
+        check("helper-only pack contributes help without any commands",
+              code == 0 and "world_building(" in out and "neon_sign(" in out, out + err)
 
         stub_path = os.path.join(tmp, "kit.pyi")
         code, out, err = run_py("tools/gen_stubs.py", "-o", stub_path)
@@ -99,12 +112,17 @@ def test_packs_in_blender(blender):
         try:
             code, out, err = client("archviz-room", extensions=PACKS, directory=directory)
             check("archviz-room builds walls, window, door and baseboard",
-                  code == 0 and "archviz room" in out, out + err)
+                  code == 0 and "archviz room 4.5x3.8x2.7m created" in out, out + err)
 
-            code, out, err = client("product-stage", "--kind", "bottle", "--frames", "24",
+            code, out, err = client("product-stage", "--kind", "bottle", "--frames", "25",
                                     extensions=PACKS, directory=directory)
             check("product-stage creates cyclorama, bottle and turntable",
                   code == 0 and "product stage (bottle) ready" in out, out + err)
+            code, out, err = client("run", "-c", "bpy.context.scene.frame_set(7)\n"
+                                    "result = math.degrees(bpy.data.objects['HeroTurntable'].rotation_euler.z)",
+                                    extensions=PACKS, directory=directory)
+            check("turntable rotates 90 degrees in a quarter of its duration",
+                  code == 0 and abs(json.loads(out) - 90.0) < 0.001, out + err)
 
             code, out, err = client("scene-tree", extensions=PACKS, directory=directory)
             check("scene-tree prints compact ASCII hierarchy",
@@ -129,14 +147,19 @@ def test_packs_in_blender(blender):
                   code == 0 and "Check lighting later" in out, out + err)
 
             wb_code = (
-                "b = building(floors=3, name='Tower')\n"
-                "c = cable((0, 0, 3), (4, 0, 3), sag=0.5, name='Wire')\n"
-                "n = neon_sign('AI', color='#00f0ff', name='Sign')\n"
-                "result = [b.name, c.name, n.name]\n"
+                "b = world_building(floors=3, floor_h=2.8, name='Tower')\n"
+                "c = world_cable((0, 0, 3), (4, 0, 3), sag=0.5, name='Wire')\n"
+                "n = neon_sign('AI', color='#808080', name='Sign')\n"
+                "em = next(node for node in n.active_material.node_tree.nodes if node.type == 'EMISSION')\n"
+                "result = [b.name, c.name, n.name, round(em.inputs['Color'].default_value[0], 4)]\n"
             )
             code, out, err = client("run", "-c", wb_code, extensions=PACKS, directory=directory)
-            check("world_builder helpers create building, cable and neon_sign",
-                  code == 0 and "Tower" in out and "Wire" in out and "Sign" in out, out + err)
+            check("world_builder creates a tower, cable and scene-linear neon sign",
+                  code == 0 and json.loads(out) == ["Tower", "Wire", "Sign", 0.2159], out + err)
+            code, out, err = client("run", "-c", "result = town(blocks=(1, 1), lots=1, parks=0).name",
+                                    extensions=PACKS, directory=directory)
+            check("town can still call the kit building helper with world_builder enabled",
+                  code == 0 and json.loads(out) == "Town", out + err)
         finally:
             stop(process)
 

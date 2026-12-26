@@ -67,8 +67,9 @@ the next command.
 ## Help
 
 Every command of an extension gets an entry in `help` (the topic `extensions`), made from its
-arguments and `help=`; `reference=` adds lines below it. Helpers are documented in the file's
-`REFERENCE`, in kit.py's format:
+arguments and `help=`; `reference=` adds lines below it. Document helpers in the client file
+`NAME.py` using kit.py's `REFERENCE` format. A helper-only extension can put just this block
+in `NAME.py`:
 
 ```python
 REFERENCE = """\

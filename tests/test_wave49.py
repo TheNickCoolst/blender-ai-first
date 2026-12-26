@@ -68,15 +68,39 @@ ob = bpy.data.objects.new('LookCube', m)
 bpy.context.collection.objects.link(ob)
 
 w_mat = weathering(ob, dirt=0.4, edge_wear=0.3, moss=0.25)
-triplanar(w_mat, scale=2.0, blend=0.3)
-c_info = caustics(ob, enable=True)
+ao = next(n for n in w_mat.node_tree.nodes if n.type == 'AMBIENT_OCCLUSION')
+mask = ao.outputs['AO'].links[0].to_node
+dirt_range = (mask.type == 'MAP_RANGE' and
+              abs(mask.inputs['To Min'].default_value - 0.6) < 1e-6 and
+              mask.inputs['To Max'].default_value == 1.0 and
+              mask.outputs['Result'].links[0].to_socket.name == 'Factor')
+lookdev_triplanar(w_mat, scale=2.0, blend=0.3)
+c_info = lookdev_caustics(ob, enable=True)
+
+def white_emission(light):
+    em = next(n for n in light.node_tree.nodes if n.type == 'EMISSION')
+    return tuple(em.inputs['Color'].default_value[:3]) == (1.0, 1.0, 1.0)
+
+light_data = bpy.data.objects['Wash1'].data
+tint = tuple(light_data.color)
+white_ies = white_emission(light_data)
 g_light = gobo('Wash1', pattern='blinds', scale=5.0, contrast=0.9)
 v_mat = material_variant(w_mat, hue_shift=0.1, roughness_delta=0.05, name='LookCubeVar')
-sss_mat = subsurface_preset('jade', name='JadeMat')
+sss_mat = subsurface_preset('jade', color='#808080', name='JadeMat')
 metal_mat = anisotropic_metal('#cccccc', roughness=0.2, anisotropy=0.8, brush_axis='X', name='SteelMat')
-pal = color_harmony('#e63946', scheme='complementary', apply_to=['LookCube'])
+pal = color_harmony('#e63946', scheme='complementary', apply_to='LookCube')
+
+def has_color(mat, hex_color):
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    rgba = bsdf.inputs['Base Color'].default_value
+    return all(abs(a - b) < 1e-6 for a, b in zip(rgba, col(hex_color)))
 
 result = {
+    'dirt_range': dirt_range,
+    'single_tint': (tint[0] > tint[2] and tuple(g_light.data.color) == tint and
+                    white_ies and white_emission(g_light.data)),
+    'linear_hex': (pal[0] == '#e63946' and has_color(ob.active_material, pal[0]) and
+                   has_color(sss_mat, '#808080') and has_color(metal_mat, '#cccccc')),
     'weathered_nodes': len(w_mat.node_tree.nodes),
     'caustics_enabled': c_info['enabled'],
     'gobo_light': g_light.name,
@@ -87,19 +111,15 @@ result = {
 }
 """
             code, out, err = client("run", "-c", helpers_code, extensions=[PACK], directory=directory)
-            ok_helpers = False
-            if code == 0:
-                data = json.loads(out)
-                ok_helpers = (
-                    data.get("weathered_nodes", 0) >= 6 and
-                    data.get("caustics_enabled") is True and
-                    data.get("gobo_light") == "Wash1" and
-                    data.get("variant") == "LookCubeVar" and
-                    data.get("sss") == "JadeMat" and
-                    data.get("metal") == "SteelMat" and
-                    data.get("palette_len") == 2
-                )
-            check("all 10 Wave 49 helpers run cleanly in headless Blender", ok_helpers, out + err)
+            data = json.loads(out) if code == 0 else {}
+            check("AO limits dirt to the requested amount", data.get("dirt_range"), out + err)
+            check("IES and gobo apply the light tint once", data.get("single_tint"), out + err)
+            check("hex palettes stay sRGB and shader colors are linear", data.get("linear_hex"), out + err)
+            check("all 10 Wave 49 helpers run cleanly in headless Blender",
+                  data.get("weathered_nodes", 0) >= 6 and data.get("caustics_enabled") is True and
+                  data.get("gobo_light") == "Wash1" and data.get("variant") == "LookCubeVar" and
+                  data.get("sss") == "JadeMat" and data.get("metal") == "SteelMat" and
+                  data.get("palette_len") == 2, out + err)
         finally:
             stop(process)
 

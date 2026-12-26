@@ -1,6 +1,19 @@
 """Client commands for Wave 49 lookdev_pro extension pack (Ideas 264, 266, 270)."""
 import json
 
+REFERENCE = """\
+  weathering(obj, dirt=0.3, edge_wear=0.3, moss=0.0)                      procedural AO dirt, edge wear, and top moss
+  lookdev_triplanar(mat, scale=1.0, blend=0.2)                            seamless object-space box/triplanar mapping
+  lookdev_caustics(obj, enable=True)                                      enable Cycles shadow caustics on object & lights
+  ies_light(profile="spot", kelvin=4500, power=500.0, location=(0,0,3))   shaped light cone with Kelvin temperature
+  gobo(light, pattern="blinds", scale=4.0, contrast=0.85)                 procedural light stencil (blinds/leaves/window/dots)
+  sky_preset(mood="golden", strength=1.0)                                 world & sun mood (golden/blue_hour/overcast/studio_soft/night_moon)
+  material_variant(mat, hue_shift=0.05, roughness_delta=0.08)             clone material with subtle HSV and roughness variation
+  subsurface_preset(kind="wax", color=None, name=None)                    calibrated SSS shader (wax/jade/milk/leaf/marble/skin_warm)
+  anisotropic_metal(color="#d8dce0", roughness=0.22, anisotropy=0.75)     brushed metal shader with directional micro-grain
+  color_harmony(base_hex, scheme="triadic", apply_to=None)                harmonic palette generator & optional collection assignment
+"""
+
 
 @command("sky-preset", help="apply a world and sun lighting mood preset",
          arguments=[("mood", dict(choices=("golden", "blue_hour", "overcast", "studio_soft", "night_moon"))),

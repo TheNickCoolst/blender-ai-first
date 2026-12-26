@@ -441,7 +441,10 @@ def cmd_new(args):
 
     with open(client_path, "w", encoding="utf-8") as fh:
         fh.write(
-            '"""Client command for extension {name}."""\n\n\n'
+            '"""Client command for extension {name}."""\n\n'
+            'REFERENCE = """\\\n'
+            '  {fn}_hello()   example helper from extension {name}\n'
+            '"""\n\n\n'
             '@command("{cmd}", help="run {name} helper in Blender")\n'
             'def {fn}(args, blender, out):\n'
             '    out(str(blender.run("result = {fn}_hello()", kit=True)))\n'.format(
@@ -450,10 +453,7 @@ def cmd_new(args):
         )
     with open(blender_path, "w", encoding="utf-8") as fh:
         fh.write(
-            '"""Blender helpers for extension {name}."""\n\n'
-            'REFERENCE = """\\\n'
-            '  {fn}_hello()   example helper from extension {name}\n'
-            '"""\n\n\n'
+            '"""Blender helpers for extension {name}."""\n\n\n'
             'def {fn}_hello():\n'
             '    """Return a status line from Blender."""\n'
             '    return "{name} active on Blender " + bpy.app.version_string\n'.format(
